@@ -15,8 +15,16 @@ from urllib.parse import quote
 
 from prompt_hub.config import Settings
 from prompt_hub.database import EntryInput, PromptDatabase
-from prompt_hub.local_sources import local_source_mapping, mapped_catalogue_path, mapped_source_path
+from prompt_hub.local_sources import (
+    SODA_WILDCARDS_CATALOG,
+    SODA_WILDCARDS_ID,
+    local_source_mapping,
+    mapped_catalogue_path,
+    mapped_source_path,
+    soda_wildcards_root,
+)
 from prompt_hub.media import build_kisega_thumbnails
+from prompt_hub.soda_wildcards import load_soda_catalog
 from prompt_hub.style_explorers import discover_style_explorers, load_style_entries
 
 
@@ -109,7 +117,9 @@ _ANIMADEX_EYE_COLORS = {
 }
 
 
-def discover_sources(settings: Settings) -> list[SourceSpec]:
+def discover_sources(
+    settings: Settings, *, include_unconfigured_local: bool = False
+) -> list[SourceSpec]:
     root = settings.git_sources_root
     sources = [
         SourceSpec(
@@ -190,6 +200,24 @@ def discover_sources(settings: Settings) -> list[SourceSpec]:
         for source in discover_style_explorers(settings)
     )
     mappings, error = local_source_mapping(settings)
+    soda_root = soda_wildcards_root(settings)
+    if (
+        include_unconfigured_local
+        or SODA_WILDCARDS_ID in mappings
+        or (soda_root / SODA_WILDCARDS_CATALOG).is_file()
+    ):
+        sources.append(
+            SourceSpec(
+                source_id=SODA_WILDCARDS_ID,
+                name="Soda-Wildcards",
+                url="",
+                path=soda_root,
+                license_name="unknown",
+                notes="本地三模型词库。就地读取目录与 WebP 预览图。",
+                importer=SODA_WILDCARDS_ID,
+                local_only=True,
+            )
+        )
     return [
         replace(
             spec,
@@ -232,6 +260,7 @@ def _local_revision(spec: SourceSpec) -> str:
         "wildcards": ["**/*.txt"],
         "kisega": ["images*/*.desc.txt"],
         "animadex": ["samples/*.csv", "config.toml"],
+        SODA_WILDCARDS_ID: [SODA_WILDCARDS_CATALOG],
     }
     digest = hashlib.sha256()
     for pattern in patterns[spec.importer]:
@@ -239,7 +268,12 @@ def _local_revision(spec: SourceSpec) -> str:
             if path.is_file() and path.resolve().is_relative_to(spec.path.resolve()):
                 digest.update(path.relative_to(spec.path).as_posix().encode())
                 digest.update(path.read_bytes())
-    if spec.data_path is not None:
+    if spec.importer == SODA_WILDCARDS_ID:
+        for family in ("krea2", "anima"):
+            for path in sorted((spec.path / "previews" / family).glob("*.webp")):
+                if path.is_file() and path.resolve().is_relative_to(spec.path.resolve()):
+                    digest.update(path.relative_to(spec.path).as_posix().encode() + b"\0")
+    if spec.data_path is not None and spec.importer == "animadex":
         for name in ("characters.csv", "artists.csv"):
             digest.update((spec.data_path / "import" / name).read_bytes())
     return "local:" + digest.hexdigest()
@@ -319,7 +353,12 @@ def _import_one(spec: SourceSpec, database: PromptDatabase, previous_count: int)
             notes=spec.notes,
             connection=connection,
         )
-        count = database.replace_source_entries(spec.source_id, entries, connection=connection)
+        write_entries = (
+            database.sync_source_entries
+            if spec.importer == SODA_WILDCARDS_ID
+            else database.replace_source_entries
+        )
+        count = write_entries(spec.source_id, entries, connection=connection)
         connection.commit()
     return {**outcome, "status": "imported", "count": count, "message": ""}
 
@@ -337,6 +376,8 @@ def _error_message(error: Exception) -> str:
 
 
 def _load_entries(spec: SourceSpec, commit_hash: str) -> list[EntryInput]:
+    if spec.importer == SODA_WILDCARDS_ID:
+        return load_soda_catalog(spec.path)
     if spec.importer == "style-explorer":
         return load_style_entries(
             spec.source_id,

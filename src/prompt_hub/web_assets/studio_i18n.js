@@ -89,6 +89,17 @@
     ["填寫角色、服裝、姿勢與場景。可插入 __詞庫名稱__", "填写角色、服装、姿势与场景。可插入 __词库名称__", "Enter the character, outfit, pose, and setting. Insert __wildcard_name__ as needed."],
     ["分行啟停與排序", "分行启停与排序", "Enable and reorder lines"],
     ["抽詞方式", "抽词方式", "Prompt selection"],
+    ["Soda-Wildcards 新主力池", "Soda-Wildcards 新主力池", "Soda-Wildcards pools"],
+    ["整句詞池", "整句词池", "Full-prompt pool"],
+    ["重新掃描詞池", "重新扫描词池", "Rescan pools"],
+    ["21:9 寬畫幅變體", "21:9 宽画幅变体", "21:9 widescreen variant"],
+    ["展開方式", "展开方式", "Expansion method"],
+    ["本地展開", "本地展开", "Expand locally"],
+    ["正在讀取詞池…", "正在读取词池…", "Loading pools…"],
+    ["無法讀取 Soda-Wildcards 詞池，請檢查 ComfyUI 根目錄後重新掃描。", "无法读取 Soda-Wildcards 词池，请检查 ComfyUI 根目录后重新扫描。", "Could not read the Soda-Wildcards pools. Check the ComfyUI root and rescan."],
+    ["目前模型沒有 Soda-Wildcards 詞池。", "当前模型没有 Soda-Wildcards 词池。", "No Soda-Wildcards pools were found for this model."],
+    ["已保存的詞池不存在，請選擇其他詞池。", "已保存的词池不存在，请选择其他词池。", "The saved pool is missing. Choose another pool."],
+    ["已保存的畫幅變體不存在，請切換畫幅或詞池。", "已保存的画幅变体不存在，请切换画幅或词池。", "The saved aspect variant is missing. Change the aspect or pool."],
     ["手寫", "手写", "Manual"],
     ["插入詞庫", "插入词库", "Insert wildcard"],
     ["選擇詞庫", "选择词库", "Choose wildcard"],
@@ -376,7 +387,31 @@
     [/^正在標注第 (\d+) 張圖片$/, m => [`正在标注第 ${m[1]} 张图片`, `Captioning image ${m[1]}`]],
     [/^目前：(資料集工作臺|資料集生成)$/, m => [`当前：${lookup.get(m[1])["zh-CN"]}`, `Current: ${lookup.get(m[1]).en}`]],
   ];
+  // Display names only. Pool keys and available variants come from the local discovery API.
+  const sodaPoolNames = {
+    all_pure_2d:["純 2D 全隨機", "纯 2D 全随机", "All pure 2D"],
+    probe_15:["驗證探針", "验证探针", "Verification probes"],
+    all:["全隨機", "全随机", "All"],
+    cinema_style:["電影構圖", "电影构图", "Cinema composition"],
+    photobook_magazine:["寫真畫報", "写真画报", "Photobook and magazine"],
+    anime_in_real:["破次元日常溶圖", "破次元日常溶图", "Anime in real life"],
+    decenter_anti:["去中心與反套路", "去中心与反套路", "Off-center and unconventional"],
+    geometry_depth:["幾何透視與縱深", "几何透视与纵深", "Geometry and depth"],
+    narrative_stills:["電影敘事劇照", "电影叙事剧照", "Narrative stills"],
+    empty_worlds:["無人空鏡", "无人空镜", "Empty worlds"],
+    fantasy_spectacle:["奇幻奇觀", "奇幻奇观", "Fantasy spectacle"],
+    material_still_life:["材質靜物", "材质静物", "Material still life"],
+    candid_air:["空氣感抓拍", "空气感抓拍", "Airy candids"],
+    magazine_editorial:["時裝雜誌大片", "时装杂志大片", "Magazine editorial"],
+    duo_life:["雙人生活切片", "双人生活切片", "Everyday duos"],
+    home_intimate:["居家日常", "居家日常", "Intimate home life"],
+    street_crowd:["街頭人群", "街头人群", "Street crowds"],
+    transit_public:["公共交通", "公共交通", "Public transit"],
+  };
   window.promptHubStudioI18n = {
+    sodaPoolName(key, locale) {
+      return Object.hasOwn(sodaPoolNames, key) ? sodaPoolNames[key][locale === "en" ? 2 : locale === "zh-TW" ? 0 : 1] : key;
+    },
     translate(value, locale) {
       const entry = lookup.get(value);
       if (entry) return entry[locale];

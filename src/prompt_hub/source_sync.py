@@ -6,7 +6,12 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
 from prompt_hub.importers import SourceSpec, discover_sources, import_report
-from prompt_hub.local_sources import local_source_mapping, save_local_source_mapping
+from prompt_hub.local_sources import (
+    SODA_WILDCARDS_CATALOG,
+    SODA_WILDCARDS_ID,
+    local_source_mapping,
+    save_local_source_mapping,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -38,16 +43,18 @@ class SourceSyncService:
         self._sources = list(sources) if sources is not None else None
         self._reindexer = reindexer
 
-    def status(self) -> list[dict[str, Any]]:
+    def status(self, *, include_unconfigured_local: bool = False) -> list[dict[str, Any]]:
         mappings, _ = local_source_mapping(self.settings)
         rows = []
-        for spec in self._configured_sources():
+        for spec in self._configured_sources(include_unconfigured_local=include_unconfigured_local):
             row = self._source_status(spec)
             saved = mappings.get(spec.source_id, {})
             if isinstance(saved, dict):
                 row["mapping_path"] = saved.get("path", "")
                 row["mapping_data_path"] = saved.get("data_path", "")
             row["source_mode"] = "local" if spec.local_only else "remote"
+            if spec.source_id == SODA_WILDCARDS_ID and not saved and row["status"] == "missing":
+                row["path"] = ""
             rows.append(row)
         return rows
 
@@ -104,7 +111,12 @@ class SourceSyncService:
         self, source_id: str, path: Path, data_path: Path | None = None
     ) -> dict[str, Any]:
         spec = next(
-            (item for item in self._configured_sources() if item.source_id == source_id), None
+            (
+                item
+                for item in self._configured_sources(include_unconfigured_local=True)
+                if item.source_id == source_id
+            ),
+            None,
         )
         if spec is None:
             message = "资料源不在预设清单中"
@@ -118,6 +130,7 @@ class SourceSyncService:
             message = "外部资料目录仅用于 AnimaDex，且必须是可访问的绝对目录"
             raise ValueError(message)
         patterns = {
+            SODA_WILDCARDS_ID: (SODA_WILDCARDS_CATALOG,),
             "style-explorer": ("app/data.js",),
             "neons_styles": ("styles/*.json",),
             "clio": ("styles.json",),
@@ -145,24 +158,33 @@ class SourceSyncService:
         return {"source_id": source_id, "path": str(path), "saved": True}
 
     def use_remote_source(self, source_id: str) -> dict[str, Any]:
+        if source_id == SODA_WILDCARDS_ID:
+            message = "Soda-Wildcards 仅支持本地只读目录"
+            raise ValueError(message)
         if source_id not in self.configured_source_ids():
             message = "资料源不在预设清单中"
             raise ValueError(message)
         save_local_source_mapping(self.settings, source_id, None, mode="remote")
         return {"source_id": source_id, "source_mode": "remote", "saved": True}
 
-    def _configured_sources(self) -> list[SourceSpec]:
-        return list(self._sources) if self._sources is not None else discover_sources(self.settings)
+    def _configured_sources(self, *, include_unconfigured_local: bool = False) -> list[SourceSpec]:
+        if self._sources is not None:
+            return list(self._sources)
+        return discover_sources(
+            self.settings, include_unconfigured_local=include_unconfigured_local
+        )
 
     def _source_status(self, spec: SourceSpec) -> dict[str, Any]:
         if spec.local_error:
             return _result(spec, "failed", message=spec.local_error)
         if spec.local_only:
-            return _result(
-                spec,
-                "local" if spec.path.is_dir() else "missing",
-                message="本地只读映射。不会联网拉取或修改资料目录。",
-            )
+            available = spec.path.is_dir()
+            message = "本地只读映射。不会联网拉取或修改资料目录。"
+            if spec.importer == SODA_WILDCARDS_ID:
+                available = (spec.path / SODA_WILDCARDS_CATALOG).is_file()
+                if not available:
+                    message = "请选择包含 dist/review_catalog.json 的词库根目录。"
+            return _result(spec, "local" if available else "missing", message=message)
         if not spec.path.is_dir():
             return _result(spec, "missing", message="本地仓库不存在")
         if not (spec.path / ".git").exists():
@@ -309,6 +331,8 @@ def _git(
 
 
 def _progress_label(spec: SourceSpec, *, clone_missing: bool) -> str:
+    if spec.local_only:
+        return f"正在检查本地资料 {spec.name}"
     if clone_missing and not spec.path.is_dir():
         return f"正在拉取 {spec.name}，首次下载可能需要几分钟"
     return f"检查并更新 {spec.name}（Git 单步最长等待 {GIT_TIMEOUT_SECONDS:g} 秒）"

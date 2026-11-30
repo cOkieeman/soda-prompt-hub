@@ -71,6 +71,11 @@ MAX_WILDCARD_CHARS = 500000
 MAX_WILDCARD_NAME_CHARS = 180
 MAX_WILDCARD_V2_SLOT_CHARS = 4000
 WILDCARD_V2_FAMILIES = ("anima", "moss", "krea2")
+WILDCARD_V2_WIDE_RESOLUTIONS = {
+    "anima": {"width": 1472, "height": 640},
+    "krea2": {"width": 1536, "height": 704},
+    "moss": {"width": 1536, "height": 704},
+}
 WILDCARD_V2_SAMPLING_PRESETS: dict[str, dict[str, int | float | str]] = {
     "anima": {
         "width": 1024,
@@ -141,6 +146,9 @@ def wildcard_v2_defaults() -> dict[str, Any]:
         "enabled": False,
         "family": "anima",
         "layout": "bundled",
+        "soda_pool": "all_pure_2d",
+        "soda_wide": False,
+        "soda_expansion": "impact",
         "scene_preset": "design",
         "tag_filters": {category: [] for category in WILDCARD_V2_TAG_CATEGORIES},
     }
@@ -191,6 +199,16 @@ def _normalize_v2_tag_filters(value: object) -> dict[str, list[str]]:
     return filters
 
 
+def valid_soda_pool_key(key: object) -> bool:
+    return (
+        isinstance(key, str)
+        and len(key) <= MAX_WILDCARD_NAME_CHARS
+        and re.fullmatch(r"[\w+-][\w.+-]*(/[\w+-][\w.+-]*)*", key) is not None
+        and "__" not in key
+        and not key.endswith("_21x9")
+    )
+
+
 def _normalize_wildcard_v2(value: object) -> dict[str, Any]:
     msg = "Wildcard V2 槽位設定有誤"
     if not isinstance(value, dict):
@@ -204,7 +222,7 @@ def _normalize_wildcard_v2(value: object) -> dict[str, Any]:
     if (
         not isinstance(normalized["enabled"], bool)
         or normalized["family"] not in WILDCARD_V2_FAMILIES
-        or normalized["layout"] not in ("bundled", "independent")
+        or normalized["layout"] not in ("bundled", "independent", "soda")
         or normalized["scene_preset"] not in WILDCARD_V2_SCENE_PRESETS
         or any(
             normalized[f"{slot}_mode"] not in modes
@@ -217,6 +235,13 @@ def _normalize_wildcard_v2(value: object) -> dict[str, Any]:
             for field in (wildcard_v2_slot_text_field(slot), f"{slot}_pool")
         )
     ):
+        raise StudioError(msg)
+    if (
+        not valid_soda_pool_key(normalized["soda_pool"])
+        or not isinstance(normalized["soda_wide"], bool)
+        or normalized["soda_expansion"] not in ("impact", "local")
+    ):
+        msg = "Soda-Wildcards 詞池或展開方式有誤"
         raise StudioError(msg)
     normalized["tag_filters"] = _normalize_v2_tag_filters(normalized["tag_filters"])
     return normalized
@@ -282,6 +307,24 @@ def recipe_defaults() -> dict[str, Any]:
     }
 
 
+def _soda_wide(recipe: dict[str, Any]) -> bool:
+    options = recipe["wildcard_v2"]
+    return options["layout"] == "soda" and options["soda_wide"]
+
+
+def _sync_soda_dimensions(
+    recipe: dict[str, Any],
+    values: dict[str, Any],
+    previous: dict[str, Any] | None,
+    preset: dict[str, int | float | str],
+) -> None:
+    if previous is None or _soda_wide(recipe) == _soda_wide(previous):
+        return
+    for name in ("width", "height"):
+        if name not in values or values[name] == previous[name]:
+            recipe[name] = preset[name]
+
+
 def _sync_wildcard_v2_sampling(
     recipe: dict[str, Any],
     values: dict[str, Any],
@@ -295,6 +338,8 @@ def _sync_wildcard_v2_sampling(
 
     family = recipe["wildcard_v2"]["family"]
     preset = WILDCARD_V2_SAMPLING_PRESETS[family]
+    if _soda_wide(recipe):
+        preset = preset | WILDCARD_V2_WIDE_RESOLUTIONS[family]
     # The editor marks the preset it applied so edits made before autosave are kept.
     matched_preset = values.get("wildcard_v2_sampling_family") == family
     same_family = (
@@ -324,6 +369,7 @@ def _sync_wildcard_v2_sampling(
     for name, default in preset.items():
         if name in inherited or name not in values:
             recipe[name] = previous[name] if previous is not None and same_family else default
+    _sync_soda_dimensions(recipe, values, previous if same_family else None, preset)
     recipe["wildcard_v2_sampling_family"] = family
 
 

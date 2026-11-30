@@ -8,6 +8,7 @@
   let results = [];
   let inspected = null;
   let visualIndex = 0;
+  let selectedEdition = "";
   let dragged = "";
   try { selection = JSON.parse(localStorage.getItem("soda-library-selection-v1") || "[]"); }
   catch { selection = []; }
@@ -49,14 +50,88 @@
     grid.querySelectorAll("[data-library-key]").forEach(card => card.setAttribute("aria-pressed", String(selection.some(item => key(item) === card.dataset.libraryKey))));
     save();
   }
+  const familyNames = {anima:"Anima", krea2:"Krea2", moss:"MOSS"};
+  function editions(item) {
+    if (item.source_id !== "soda-wildcards") return [];
+    const compiled = item.metadata?.compiled || {};
+    return Object.entries(compiled).flatMap(([family, variants]) =>
+      ["flex", "wide_21x9"].filter(variant => variants?.[variant]).map(variant => ({
+        key: family + "/" + variant, family, text: variants[variant],
+        name: (familyNames[family] || family) + " · " + (variant === "flex" ? (window.t?.("通用画幅") || "通用画幅") : "21:9"),
+      }))
+    );
+  }
+  function defaultEdition(available) {
+    const recipe = window.SodaStudio?.current().project?.studio;
+    const family = recipe?.backend === "comfyui" && recipe.wildcard_v2?.family;
+    return available.find(edition => edition.family === family)
+      || available.find(edition => edition.family === "krea2") || available[0];
+  }
+  function currentEdition() {
+    return editions(inspected).find(edition => edition.key === selectedEdition);
+  }
+  async function sendEdition(edition, button, onError = notice) {
+    if (!edition || button.disabled) return;
+    button.disabled = true;
+    try {
+      await window.SodaWorkbench.applySlots({body:edition.text}, {engine:"comfyui", replace:true, manualBody:true});
+    } catch (error) { onError(error.message); }
+    finally { button.disabled = false; }
+  }
+  function fillSodaLines(select, facets, selected) {
+    select.replaceChildren(new Option(window.t?.("全部主线") || "全部主线", ""));
+    for (const line of facets.lines) {
+      const group = document.createElement("optgroup");
+      group.label = facets.labels[line] || line;
+      group.append(new Option(group.label, line));
+      for (const key of facets.categories.filter(key => key.startsWith(line + "/"))) {
+        group.append(new Option(facets.labels[key] || key, key));
+      }
+      select.append(group);
+    }
+    select.value = Array.from(select.options).some(option => option.value === selected) ? selected : "";
+  }
   function inspect(item) {
-    if (inspected !== item) visualIndex=0;
+    const available = editions(item);
+    if (inspected !== item) {
+      visualIndex = 0;
+      selectedEdition = defaultEdition(available)?.key || "";
+    }
     inspected = item;
     const detail = find("#libraryDetail");
     detail.hidden = false;
     const visual = item.visuals?.[visualIndex];
     detail.innerHTML = '<h3>' + escape(item.title) + '</h3>' + (visual ? '<img src="' + escape(visual.thumbnail_url) + '" alt="' + escape(item.title) + '"><button type="button" data-library-enlarge>查看大图</button>' : '<p>此条目暂未提供预览。</p>') + '<p>' + escape(item.source_name || item.source_id) + ' · ' + escape(item.model_family || "未标注模型") + '</p><pre>' + escape(item.content) + '</pre><details><summary>负面与来源记录</summary><pre>' + escape(item.negative_content || "") + '</pre><p>' + escape(item.category || "") + '</p>' + (item.source_url ? '<a href="' + escape(item.source_url) + '" target="_blank" rel="noreferrer">查看来源</a>' : '') + '</details><div class="library-toolbar"><button type="button" data-library-favorite>' + (item.favorite ? "已收藏" : "收藏") + '</button><button type="button" data-library-copy>复制原文</button></div><label>备注<textarea id="libraryNote" maxlength="1200" rows="3"></textarea></label><button type="button" data-library-note>保存备注</button>';
     find("#libraryNote").value = item.user_note || "";
+    if (available.length) {
+      const metadata = item.metadata;
+      const prompt = detail.querySelector("pre");
+      const families = Object.keys(metadata.compiled).map(family => familyNames[family] || family);
+      prompt.previousElementSibling.textContent = [item.source_name || item.source_id, families.join(" / ")].join(" · ");
+      const previewFamily = metadata.image_refs?.[visualIndex]?.model_family;
+      if (visual && previewFamily) {
+        const caption = document.createElement("small");
+        caption.textContent = familyNames[previewFamily] || previewFamily;
+        detail.querySelector("img").after(caption);
+      }
+      const info = document.createElement("p");
+      info.textContent = [metadata.line_label || metadata.line, metadata.subline_label || metadata.subline,
+        metadata.aspect_hint, metadata.verify_criteria].filter(Boolean).join(" · ");
+      const label = document.createElement("label");
+      label.textContent = "模型与画幅";
+      const select = document.createElement("select");
+      select.id = "libraryEdition";
+      select.append(...available.map(edition => new Option(edition.name, edition.key)));
+      select.value = selectedEdition;
+      label.append(select);
+      const send = document.createElement("button");
+      send.type = "button";
+      send.dataset.librarySendEdition = "";
+      send.textContent = "用作创作台正文";
+      prompt.before(info, label);
+      prompt.textContent = currentEdition().text;
+      prompt.after(send);
+    }
     if(item.visuals?.length>1){const controls=document.createElement("div");controls.className="library-toolbar";controls.innerHTML='<button type="button" data-library-shot="-1">上一張</button><span>'+String(visualIndex+1)+' / '+item.visuals.length+'</span><button type="button" data-library-shot="1">下一張</button>';detail.querySelector("img").after(controls);}
   }
   async function request(path, values) {
@@ -77,13 +152,20 @@
     results = items;
     grid.innerHTML = items.map((item,index) => {
       const visual = item.visuals?.[0];
-      return '<article class="library-card" data-library-key="' + escape(key(item)) + '" aria-pressed="' + selection.some(selected => key(selected) === key(item)) + '"><button type="button" class="library-card-select" data-library-index="' + index + '">' + (visual ? '<img src="' + escape(visual.thumbnail_url) + '" alt="' + escape(item.title) + '" loading="lazy" decoding="async">' : '<span class="library-no-image">暂无预览</span>') + '<strong>' + escape(item.title) + '</strong><small>' + escape(item.model_family || item.kind) + ' · ' + escape(item.source_name || item.source_id) + '</small></button><button type="button" class="library-inspect" data-library-inspect="' + index + '">查看详情</button></article>';
+      const edition = defaultEdition(editions(item));
+      const send = edition ? `<button type="button" class="library-inspect" data-library-send="${index}"><span>用作创作台正文</span> · ${escape(familyNames[edition.family] || edition.family)}</button>` : "";
+      return '<article class="library-card" data-library-key="' + escape(key(item)) + '" aria-pressed="' + selection.some(selected => key(selected) === key(item)) + '"><button type="button" class="library-card-select" data-library-index="' + index + '">' + (visual ? '<img src="' + escape(visual.thumbnail_url) + '" alt="' + escape(item.title) + '" loading="lazy" decoding="async">' : '<span class="library-no-image">暂无预览</span>') + '<strong>' + escape(item.title) + '</strong><small>' + escape(item.model_family || item.kind) + ' · ' + escape(item.source_name || item.source_id) + '</small></button><button type="button" class="library-inspect" data-library-inspect="' + index + '">查看详情</button>' + send + '</article>';
     }).join("");
     tabs.querySelectorAll("[data-library-kind]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.libraryKind === document.querySelector("#kind").value)));
     selection = selection.map(selected => ({...selected,...(items.find(item => key(item) === key(selected)) || {})}));
     renderSelection();
   }
-  grid.addEventListener("click", event => {
+  grid.addEventListener("click", async event => {
+    const send = event.target.closest("[data-library-send]");
+    if (send) {
+      await sendEdition(defaultEdition(editions(results[Number(send.dataset.librarySend)])), send);
+      return;
+    }
     const button = event.target.closest("[data-library-index],[data-library-inspect]");
     if (!button) return;
     const item = results[Number(button.dataset.libraryIndex ?? button.dataset.libraryInspect)];
@@ -100,6 +182,10 @@
     if (button) { document.querySelector("#kind").value = button.dataset.libraryKind; document.querySelector("#searchButton").click(); }
   });
   side.addEventListener("change", event => {
+    if (event.target.id === "libraryEdition") {
+      selectedEdition = event.target.value;
+      find("#libraryDetail pre").textContent = currentEdition().text;
+    }
     if (event.target.id === "librarySyntax") renderSelection();
     if (event.target.matches("[data-library-weight]") && event.target.validity.valid) {
       const item = selection.find(item => key(item) === event.target.closest("[data-selection-key]").dataset.selectionKey);
@@ -120,7 +206,8 @@
     }
     if (button.hasAttribute("data-library-enlarge")) enlarge();
     if (button.hasAttribute("data-library-shot")) {visualIndex=(visualIndex+Number(button.dataset.libraryShot)+inspected.visuals.length)%inspected.visuals.length;inspect(inspected);}
-    if (button.hasAttribute("data-library-copy")) navigator.clipboard.writeText(inspected.content).catch(error => notice(error.message));
+    if (button.hasAttribute("data-library-copy")) navigator.clipboard.writeText(currentEdition()?.text || inspected.content).catch(error => notice(error.message));
+    if (button.hasAttribute("data-library-send-edition")) await sendEdition(currentEdition(), button);
     if (button.hasAttribute("data-library-favorite") || button.hasAttribute("data-library-note")) {
       const values = {source_id:inspected.source_id,external_id:inspected.external_id,favorite:Boolean(inspected.favorite),note:inspected.user_note || "",rating:inspected.user_rating || null};
       if (button.hasAttribute("data-library-favorite")) values.favorite = !inspected.favorite;
@@ -167,5 +254,5 @@
     finally { button.disabled = false; }
   });
   renderSelection();
-  window.SodaPromptLibrary = {render};
+  window.SodaPromptLibrary = {render, editions, defaultEdition, sendEdition, fillSodaLines};
 })();

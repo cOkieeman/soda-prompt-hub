@@ -6,25 +6,37 @@ import re
 import subprocess
 import sys
 from contextlib import closing
+from functools import cache
 from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from string import Template
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.request import Request, urlopen
 
 from prompt_hub.studio_store import (
     FIELDS,
+    WILDCARD_V2_FAMILIES,
     StudioError,
     StudioStore,
+    valid_soda_pool_key,
     wildcard_v2_active,
     wildcard_v2_slot_text_field,
 )
-from prompt_hub.studio_wildcard_v2_tags import route_tagged_template, strip_tag_headers
+from prompt_hub.studio_wildcard_v2_tags import (
+    impact_pool_entries,
+    impact_wildcard_roots,
+    route_tagged_template,
+    strip_tag_headers,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 V2_WILDCARD = re.compile(r"__([\w.\-+/*\\]+?)__")
 V2_COMFY_PORT = 8190
 V2_TEMPLATE_PATH = Path(__file__).with_name("studio_wildcard_v2_templates.json")
+SODA_WHOLE_NAMESPACES = {f"soda_{family}" for family in WILDCARD_V2_FAMILIES} | {"00_新母库快捷"}
 V2_WHOLE_POOL_KEYS = {
     "moss_lora_v2/all",
     "moss_lora_v2/anima/editorial_design",
@@ -87,16 +99,20 @@ def seed_value(start: int, mode: str, index: int, limit: int = 2**53) -> int:
     return (start + index) % limit if mode == "increment" else start % limit
 
 
-def expand_local(text: str, seed: int, wordlists: dict[str, list[str]]) -> str:
+def expand_local(
+    text: str, seed: int, wordlists: dict[str, list[str]] | Callable[[str], list[str]]
+) -> str:
     generator = random.Random(seed)  # noqa: S311 - seeded visual sampling, never used for credentials
+    lookup = wordlists.get if isinstance(wordlists, dict) else wordlists
+    pool_pattern = re.compile(r"__([\w/-]+)__") if isinstance(wordlists, dict) else V2_WILDCARD
     for _ in range(32):
         previous = text
 
         def replace_wordlist(match: re.Match[str]) -> str:
-            options = wordlists.get(match.group(1))
+            options = lookup(match.group(1))
             return generator.choice(options) if options else match.group(0)
 
-        text = re.sub(r"__([\w/-]+)__", replace_wordlist, text)
+        text = pool_pattern.sub(replace_wordlist, text)
 
         def replace_choice(match: re.Match[str]) -> str:
             options = match.group(1).split("|")
@@ -233,25 +249,33 @@ def _generic_v2_character(value: str) -> bool:
     return bool(tags) and tags <= V2_GENERIC_CHARACTER_TAGS
 
 
-def _is_v2_whole_pool(key: str) -> bool:
+def _is_v2_whole_pool(key: str, whole_pools: set[str] = V2_WHOLE_POOL_KEYS) -> bool:
     key = key.replace("\\", "/").lower()
-    if key in V2_WHOLE_POOL_KEYS or key.startswith("moss_lora_v2/world/"):
+    if key.partition("/")[0] in SODA_WHOLE_NAMESPACES:
+        return True
+    if key in whole_pools or key.startswith("moss_lora_v2/world/"):
         return True
     if key.startswith("*/") or ("/" not in key and "*" not in key):
         base = key.removeprefix("*/")
-        return any(f"/{base}/" in f"/{pool}/" for pool in V2_WHOLE_POOL_KEYS)
+        return any(f"/{base}/" in f"/{pool}/" for pool in whole_pools)
     if "*" not in key:
         return False
     # Impact treats a glob as a regex prefix. Reject a selection that could include an empty scene.
     pattern = key.replace("*", ".*").replace("+", r"\+")
-    return any(re.match(pattern, f"{pool}/") for pool in V2_WHOLE_POOL_KEYS)
+    return any(re.match(pattern, f"{pool}/") for pool in whole_pools)
 
 
 def wildcard_v2_scene_pools(pools: list[str]) -> list[str]:
+    whole_pools = V2_WHOLE_POOL_KEYS | {
+        match[1].lower()
+        for pool in pools
+        if (match := V2_WILDCARD.fullmatch(pool))
+        and match[1].partition("/")[0].lower() in SODA_WHOLE_NAMESPACES
+    }
     return [
         pool
         for pool in pools
-        if (match := V2_WILDCARD.fullmatch(pool)) and not _is_v2_whole_pool(match[1])
+        if (match := V2_WILDCARD.fullmatch(pool)) and not _is_v2_whole_pool(match[1], whole_pools)
     ]
 
 
@@ -322,6 +346,8 @@ def _v2_template(recipe: dict[str, Any], *, workflow_style: str = "") -> str:
     }:
         msg = "Wildcard V2 需要本機 ComfyUI http://127.0.0.1:8190"
         raise StudioError(msg)
+    if options["layout"] == "soda":
+        return _soda_template(options, workflow_style)
     profile = json.loads(V2_TEMPLATE_PATH.read_text(encoding="utf-8"))[options["family"]]
     defaults = profile["defaults"]
     segment = Template(profile["segment"])
@@ -411,22 +437,142 @@ def _expand_v2(text: str, seed: int) -> str:
     return cleaned
 
 
+def _soda_pool_ref(options: dict[str, Any]) -> str:
+    suffix = "_21x9" if options["soda_wide"] else ""
+    return f"soda_{options['family']}/{options['soda_pool']}{suffix}"
+
+
+def _soda_template(options: dict[str, Any], workflow_style: str) -> str:
+    prefixes = []
+    for slot in ("style", "character"):
+        mode = options[f"{slot}_mode"]
+        if mode == "fixed":
+            prefixes.append(_literal_slot(options[slot], V2_SLOT_LABELS[slot]))
+        elif slot == "style" and mode == "preset":
+            prefixes.append(workflow_style)
+    parts = [part.strip().rstrip(" ,，.。!?\uff01\uff1f").strip() for part in prefixes]
+    parts.append(f"__{_soda_pool_ref(options)}__")
+    separator = ", " if options["family"] == "anima" else ". "
+    return separator.join(filter(None, parts))
+
+
+def _soda_pool_files(comfy_root: str, family: str) -> dict[str, Path]:
+    files = {}
+    for root in impact_wildcard_roots(comfy_root):
+        directory = root / f"soda_{family}"
+        resolved = directory.resolve()
+        if not resolved.is_relative_to(root) or not directory.is_dir():
+            continue
+        for path in sorted(directory.rglob("*.txt")):
+            key = path.relative_to(root).with_suffix("").as_posix()
+            relative = key.split("/", 1)[1].removesuffix("_21x9")
+            target = path.resolve()
+            if (
+                valid_soda_pool_key(relative)
+                and target.is_relative_to(resolved)
+                and target.is_file()
+            ):
+                files.setdefault(key, target)
+    return files
+
+
+def soda_pool_catalogue(comfy_root: str) -> dict[str, dict[str, dict[str, bool]]]:
+    catalogue: dict[str, dict[str, dict[str, bool]]] = {}
+    for family in WILDCARD_V2_FAMILIES:
+        pools: dict[str, dict[str, bool]] = {}
+        for ref in _soda_pool_files(comfy_root, family):
+            key = ref.split("/", 1)[1]
+            variants = pools.setdefault(key.removesuffix("_21x9"), {"flex": False, "wide": False})
+            variants["wide" if key.endswith("_21x9") else "flex"] = True
+        catalogue[family] = pools
+    return catalogue
+
+
+def _check_slot_aliases(text: str, comfy_root: str) -> None:
+    aliases = [key for key in V2_WILDCARD.findall(text) if "*" in key or "/" not in key]
+    if not aliases:
+        return
+    whole_pools = V2_WHOLE_POOL_KEYS | {
+        ref.lower()
+        for family in WILDCARD_V2_FAMILIES
+        for ref in _soda_pool_files(comfy_root, family)
+    }
+    if any(_is_v2_whole_pool(key, whole_pools) for key in aliases):
+        msg = "整句詞池只能單獨使用，請改選人物場景或槽位詞池"
+        raise StudioError(msg)
+
+
+def _soda_expander(options: dict[str, Any], comfy_root: str) -> Callable[[str, int], str]:
+    files = _soda_pool_files(comfy_root, options["family"])
+    selected = _soda_pool_ref(options)
+    if selected not in files:
+        msg = f"本機找不到 Soda-Wildcards 詞池 {selected}，請檢查 ComfyUI 目錄與已同步的詞庫"
+        raise StudioError(msg)
+    if options["soda_expansion"] == "impact":
+        return _expand_v2
+    roots = impact_wildcard_roots(comfy_root)
+
+    @cache
+    def load_pool(ref: str) -> list[str]:
+        if ref not in files:
+            # Workflow style prefixes may reference an existing slot from another library.
+            if ref.partition("/")[0] not in SODA_WHOLE_NAMESPACES and (
+                entries := impact_pool_entries(ref, roots)
+            ):
+                return [text for text, _tags in entries]
+            msg = f"本機找不到 Soda-Wildcards 引用 {ref}"
+            raise StudioError(msg)
+        try:
+            content = files[ref].read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as error:
+            msg = f"本機無法讀取 Soda-Wildcards 詞池 {ref}"
+            raise StudioError(msg) from error
+        return [
+            row.strip()
+            for row in content.splitlines()
+            if row.strip() and not row.lstrip().startswith("#")
+        ]
+
+    def expand(text: str, seed: int) -> str:
+        result = strip_tag_headers(expand_local(text, seed, load_pool))
+        if not result.strip() or V2_WILDCARD.search(result):
+            msg = "本機未完整展開 Soda-Wildcards，請檢查空詞池或循環引用"
+            raise StudioError(msg)
+        return result
+
+    return expand
+
+
 def _prepare_v2_batch(recipe: dict[str, Any], config: dict[str, Any]) -> list[dict[str, Any]]:
     workflow_style = str(config.get("wildcard_v2_workflow_style") or "")
     template = _v2_template(recipe, workflow_style=workflow_style)
-    filters = recipe["wildcard_v2"]["tag_filters"]
+    options = recipe["wildcard_v2"]
+    soda = options["layout"] == "soda"
+    filters = {} if soda else options["tag_filters"]
     comfy_root = str(config.get("comfy_root") or "")
+    expand = _soda_expander(options, comfy_root) if soda else _expand_v2
+    dynamic_style = (
+        soda
+        and options["style_mode"] == "preset"
+        and (V2_WILDCARD.search(workflow_style) or re.search(r"\{[^{}]*\|[^{}]*\}", workflow_style))
+    )
+    if dynamic_style and any(_is_v2_whole_pool(key) for key in V2_WILDCARD.findall(workflow_style)):
+        msg = "整句詞池只能單獨使用，請改選畫風詞池"
+        raise StudioError(msg)
+    _check_slot_aliases(template, comfy_root)
     rows = []
     for index in range(recipe["count"]):
         text_seed = seed_value(recipe["text_seed"], "increment", index)
+        if dynamic_style:
+            template = _soda_template(options, expand(workflow_style, text_seed))
         routed = route_tagged_template(
             template,
             filters,
             comfy_root=comfy_root,
             seed=text_seed,
-            expand=_expand_v2,
+            expand=expand,
         )
-        text = _expand_v2(routed, text_seed)
+        text = expand(routed, text_seed)
         rows.append(
             {
                 "prefix": "",

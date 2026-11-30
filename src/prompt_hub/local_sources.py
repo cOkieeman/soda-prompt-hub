@@ -11,6 +11,14 @@ if TYPE_CHECKING:
     from prompt_hub.config import Settings
 
 _MAPPING_LOCK = RLock()
+SODA_WILDCARDS_ID = "soda-wildcards"
+SODA_WILDCARDS_CATALOG = "dist/review_catalog.json"
+
+
+def soda_wildcards_root(settings: Settings) -> Path:
+    return mapped_source_path(
+        settings, SODA_WILDCARDS_ID, settings.git_sources_root / "Soda-Wildcards"
+    )
 
 
 def save_local_source_mapping(

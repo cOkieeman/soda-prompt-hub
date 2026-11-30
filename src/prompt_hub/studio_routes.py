@@ -14,12 +14,14 @@ from prompt_hub.studio_annotations import import_annotations
 from prompt_hub.studio_prompts import (
     V2_GENERIC_CHARACTER_TAGS,
     list_wildcard_v2_pools,
+    soda_pool_catalogue,
     wildcard_v2_default_pools,
     wildcard_v2_scene_pools,
 )
 from prompt_hub.studio_providers import reference_options, validate_provider_recipe
 from prompt_hub.studio_store import (
     WILDCARD_V2_SAMPLING_PRESETS,
+    WILDCARD_V2_WIDE_RESOLUTIONS,
     StudioError,
     wildcard_v2_active,
     write_json,
@@ -116,6 +118,7 @@ def create_studio_router(  # noqa: C901, PLR0915 - FastAPI route registration ag
             "connections": service.providers.public(),
             "wordlists": store.wordlists(),
             "wildcard_v2_sampling_presets": WILDCARD_V2_SAMPLING_PRESETS,
+            "wildcard_v2_wide_resolutions": WILDCARD_V2_WIDE_RESOLUTIONS,
             "wildcard_v2_generic_character_tags": sorted(V2_GENERIC_CHARACTER_TAGS),
             "wildcard_v2_default_pools": wildcard_v2_default_pools(),
             "vision_models": [item for item in models.list_model_options() if item.get("vision")],
@@ -129,6 +132,10 @@ def create_studio_router(  # noqa: C901, PLR0915 - FastAPI route registration ag
             scene_pools, comfy_root=service.providers.public()["comfy_root"]
         )
         return {"pools": pools, "scene_pools": scene_pools, "tags_by_pool": tags_by_pool}
+
+    @router.get("/wildcard-v2/soda-pools")
+    def wildcard_v2_soda_pools() -> dict[str, Any]:
+        return {"families": soda_pool_catalogue(service.providers.public()["comfy_root"])}
 
     @router.post("/projects", status_code=201)
     def create_project(values: dict[str, Any]) -> dict[str, Any]:

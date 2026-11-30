@@ -67,6 +67,23 @@
 .workbench-gallery-tabs { display: flex; gap: 8px; flex-wrap: wrap; padding: 14px 24px; border-bottom: 1px solid var(--line); }
 .workbench-gallery-tabs button { padding: 8px 14px; background: var(--field-bg); color: var(--ink); border: 1px solid var(--line); }
 .workbench-gallery-tabs button[aria-pressed="true"] { background: var(--acid); color: var(--on-acid); }
+#gallerySodaSearch { grid-template-columns: minmax(120px, 2fr) minmax(120px, 1fr) auto auto; }
+#gallerySodaStatus:empty { display: none; }
+.soda-gallery-previews { display: flex; gap: 2px; height: 184px; background: var(--paper-deep); }
+.soda-gallery-previews a { position: relative; display: block; flex: 1; min-width: 0; }
+.soda-gallery-previews img { width: 100%; height: 100%; object-fit: contain; }
+.soda-gallery-previews a span { position: absolute; bottom: 4px; left: 4px; padding: 2px 4px; background: var(--paper); color: var(--ink); font-size: .75rem; }
+.soda-gallery-previews .gallery-no-image { flex: 1; }
+#gallerySodaGrid .gallery-card-body { display: grid; gap: 8px; }
+#gallerySodaGrid select { width: 100%; min-width: 0; padding: 6px; background: var(--field-bg); color: var(--ink); }
+#gallerySodaGrid summary { cursor: pointer; }
+#gallerySodaGrid pre { max-height: 12em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  #gallerySodaSearch { grid-template-columns: minmax(0, 1fr) auto; }
+  #gallerySodaSearch label:first-child { grid-column: 1 / -1; }
+  #gallerySodaSearch > button { grid-column: 1 / -1; }
+  #gallerySodaGrid { grid-template-columns: minmax(0, 1fr); }
+}
 .workbench-dialog { width: min(600px,calc(100vw - 32px)); max-height: 90dvh; overflow: auto; background: var(--paper); color: var(--ink); border: 1px solid var(--line); padding: 20px; }
 .workbench-dialog::backdrop { background: #000b; }
 .workbench-dialog form { display: grid; gap: 14px; }

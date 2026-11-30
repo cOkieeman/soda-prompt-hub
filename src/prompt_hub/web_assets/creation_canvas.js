@@ -315,6 +315,19 @@
   function syncSizePreset(value) {
     const size = `${value.width}x${value.height}`;
     const select = $("#creationSizePreset");
+    const v2 = value.wildcard_v2;
+    const wide = value.backend === "comfyui" && value.text_mode === "wildcard" && v2?.enabled && v2.layout === "soda" && v2.soda_wide;
+    const recommended = wide && current().bootstrap.wildcard_v2_wide_resolutions?.[v2.family];
+    let option = select.querySelector("[data-soda-size]");
+    if (recommended) {
+      if (!option) {
+        option = new Option();
+        option.dataset.sodaSize = "";
+        select.add(option, select.lastElementChild);
+      }
+      option.value = `${recommended.width}x${recommended.height}`;
+      option.textContent = `21:9 · ${recommended.width} × ${recommended.height}`;
+    } else option?.remove();
     select.value = [...select.options].some(option => option.value === size) ? size : "custom";
   }
 

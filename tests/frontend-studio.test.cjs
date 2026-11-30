@@ -474,6 +474,69 @@ test("online gallery tab is restored from its explicit URL", () => {
   assert.equal(app.nav.read().view,"gallery");
 });
 
+test("Soda gallery cards show both source previews and the selected compiled edition", () => {
+  const source = fs.readFileSync(path.join(assets, "gallery_workbench.js"), "utf8");
+  const available = [
+    {key:"anima/flex",name:"Anima",text:"tag one, tag two"},
+    {key:"moss/wide_21x9",name:"MOSS · 21:9",text:"Wide shot."},
+  ];
+  const context = {library:{editions:() => available, defaultEdition:() => available[1]}, esc:value => String(value ?? "")};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  function sodaCard("), source.indexOf("  async function searchSodaGallery")), context);
+  const item = {title:"Sample",metadata:{line:"cinema_style",image_refs:[{model_family:"krea2"},{model_family:"anima"}]},
+    visuals:[{original_url:"/first",thumbnail_url:"/thumb1"},{original_url:"/second",thumbnail_url:"/thumb2"}]};
+  const card = context.sodaCard(item, 0);
+  assert.match(card, /href="\/first".*src="\/thumb1".*KREA2/);
+  assert.match(card, /href="\/second".*src="\/thumb2".*ANIMA/);
+  assert.match(card, /value="moss\/wide_21x9" selected/);
+  assert.match(card, /data-soda-text data-i18n-ignore>Wide shot\./);
+  assert.match(card, /data-soda-send/);
+  assert.doesNotMatch(card, /data-gallery-select|galleryDelete|soda-gallery-rendered/);
+});
+
+test("Soda gallery restores its tab and pages a source-filtered search without stale results", async () => {
+  assert.equal(navigation("http://localhost/?view=gallery&tab=soda-wildcards").nav.read().tab, "soda-wildcards");
+  const source = fs.readFileSync(path.join(assets, "gallery_workbench.js"), "utf8");
+  assert.match(source, /type="checkbox" name="has_visual" checked/);
+  const fields = {category:{value:"cinema_style/geometry_depth",options:[{},{}]}, query:{value:"old"},has_visual:{checked:true}};
+  let finishOld;
+  const requests = [];
+  const grid = {innerHTML:""};
+  const context = {sodaForm:{elements:fields}, sodaStatus:{}, sodaGrid:grid, $:() => ({}),
+    soda:{querySelectorAll:() => [], querySelector:() => ({})}, URLSearchParams, sodaCard:item => item.title,
+    fetch:async url => {
+      const params = new URL(url, "http://localhost").searchParams;
+      requests.push(params);
+      if (params.get("query") === "old") await new Promise(resolve => {finishOld = resolve;});
+      const total = params.get("query") === "absent" ? 0 : 55;
+      return {ok:true, json:async () => ({total, results:total ? [{title:params.get("query")}] : []})};
+    }};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  const pageSize ="), source.indexOf("  function sodaCard(")), context);
+  vm.runInContext(source.slice(source.indexOf("  async function searchSodaGallery"), source.indexOf("  sodaForm.addEventListener")), context);
+  const waiting = context.searchSodaGallery(1);
+  fields.query.value = "new";
+  await context.searchSodaGallery(2);
+  finishOld();
+  await waiting;
+  assert.equal(grid.innerHTML, "new");
+  assert.equal(requests[1].get("source_id"), "soda-wildcards");
+  assert.equal(requests[1].get("category"), "cinema_style/geometry_depth");
+  assert.equal(requests[1].get("offset"), requests[1].get("limit"));
+  assert.equal(requests[1].get("has_visual"), "true");
+  fields.query.value = "absent";
+  await context.searchSodaGallery(1);
+  assert.match(context.sodaStatus.textContent, /取消「只看有預覽」/);
+  fields.has_visual.checked = false;
+  await context.searchSodaGallery(1);
+  assert.equal(requests.at(-1).get("has_visual"), "false");
+  assert.equal(requests.at(-1).get("offset"), "0");
+  assert.match(context.sodaStatus.textContent, /沒有符合條件/);
+  fields.category.options = [{}];
+  await context.searchSodaGallery(1);
+  assert.match(context.sodaStatus.textContent, /匯入本地目錄/);
+});
+
 test("launcher quality and UC presets follow the selected model and preserve user text", () => {
   const context = {window: {}};
   vm.runInNewContext(fs.readFileSync(path.join(assets, "novelai_presets.js"), "utf8"), context);
@@ -945,6 +1008,53 @@ for (const replace of [false, true]) {
   });
 }
 
+test("library chooses an available Soda edition and sends its exact text to the ComfyUI draft", async () => {
+  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const recipe = {backend:"comfyui", wildcard_v2:{family:"anima"}};
+  let received;
+  const context = {notice:() => {}, window:{
+    SodaStudio:{current:() => ({project:{studio:recipe}})},
+    SodaWorkbench:{applySlots:async (fields, options) => { received = {fields, options}; }},
+  }};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  const familyNames"), source.indexOf("  function inspect(")), context);
+  const item = {source_id:"soda-wildcards", metadata:{compiled:{
+    moss:{flex:"MOSS standard", wide_21x9:"MOSS wide."}, anima:{flex:"anima, tags"},
+  }}};
+  const variants = context.editions(item);
+  assert.deepEqual(Array.from(variants, edition => edition.key), ["moss/flex", "moss/wide_21x9", "anima/flex"]);
+  assert.equal(context.defaultEdition(variants).key, "anima/flex");
+  recipe.wildcard_v2.family = "krea2";
+  assert.equal(context.defaultEdition(variants).key, "moss/flex");
+  const button = {disabled:false};
+  await context.sendEdition(variants[1], button);
+  assert.equal(received.fields.body, "MOSS wide.");
+  assert.equal(received.options.engine, "comfyui");
+  assert.equal(received.options.replace, true);
+  assert.equal(received.options.manualBody, true);
+  assert.equal(button.disabled, false);
+});
+
+test("sending a library prompt replaces a locked Studio body and retains the other fields", async () => {
+  const source = fs.readFileSync(path.join(assets, "workbench.js"), "utf8");
+  const recipe = {text_mode:"wildcard", body:"old", prefix:"my style", locked_values:{body:"old draw", prefix:"my style"}};
+  let saved = false;
+  const context = {open:async () => true, window:{SodaStudio:{
+    current:() => ({project:{studio:recipe}}),
+    setFields:fields => Object.assign(recipe, fields),
+    save:async () => { saved = true; },
+  }}};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  async function applySlots("), source.indexOf("  async function repair(")), context);
+  await context.applySlots({body:"chosen sentence"}, {engine:"comfyui", manualBody:true, replace:true});
+  assert.equal(recipe.text_mode, "manual");
+  assert.equal(recipe.body, "chosen sentence");
+  assert.equal(recipe.locked_values.body, undefined);
+  assert.equal(recipe.locked_values.prefix, "my style");
+  assert.equal(recipe.prefix, "my style");
+  assert.equal(saved, true);
+});
+
 for (const [kind, expected, scripts, tools] of [
   ['preset', '提示詞預設', [], []],
   ['skill', 'SKILL 指南', [], []],
@@ -1049,6 +1159,41 @@ test("Wildcard V2 switches to a fixed character only after the user enters a spe
   assert.equal(recipe.wildcard_v2.character_mode, "fixed");
   context.setWildcardV2Value("character", "solo");
   assert.equal(recipe.wildcard_v2.character_mode, "random");
+});
+
+test("Soda pool variants follow the model and change only resolution when the aspect changes", () => {
+  const source = wildcardV2StudioSource();
+  const presets = {anima:{width:1024,height:1536}, krea2:{width:832,height:1216}};
+  const recipe = {backend:"comfyui", text_mode:"wildcard", steps:17, cfg:1.2,
+    ...presets.anima, wildcard_v2:{enabled:true, family:"anima", layout:"soda", soda_pool:"all_pure_2d"}};
+  const shared = {"all_pure_2d":{flex:true,wide:false}, "new_line/scene":{flex:true,wide:true}};
+  const context = {
+    state:{project:{studio:recipe}, sodaFamilies:{anima:{...shared,"extra/wide_only":{flex:false,wide:true}},krea2:shared},
+      bootstrap:{wildcard_v2_sampling_presets:presets, wildcard_v2_wide_resolutions:{anima:{width:1472,height:640},krea2:{width:1536,height:704}}}},
+    populateRecipe() {}, renderWildcardV2() {}, markChanged() {},
+  };
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  const wildcardV2Active"), source.indexOf("  const v2RandomModes")), context);
+  vm.runInContext(source.slice(source.indexOf("  function applyWildcardV2SamplingPreset"), source.indexOf("  async function loadWildcardV2Pools")), context);
+  context.setWildcardV2Value("soda_pool", "new_line/scene");
+  context.setWildcardV2Value("soda_wide", true);
+  assert.deepEqual([recipe.width,recipe.height,recipe.steps,recipe.cfg],[1472,640,17,1.2]);
+  context.setWildcardV2Value("family", "krea2");
+  assert.equal(recipe.wildcard_v2.soda_pool, "new_line/scene");
+  assert.deepEqual([recipe.width,recipe.height],[1536,704]);
+  context.setWildcardV2Value("soda_pool", "all_pure_2d");
+  assert.equal(recipe.wildcard_v2.soda_wide, false);
+  assert.deepEqual([recipe.width,recipe.height],[832,1216]);
+  context.setWildcardV2Value("family", "anima");
+  context.setWildcardV2Value("soda_pool", "extra/wide_only");
+  assert.equal(recipe.wildcard_v2.soda_wide, true);
+  context.setWildcardV2Value("character_mode", "fixed");
+  context.setWildcardV2Value("character", "1gril");
+  assert.equal(recipe.wildcard_v2.character_mode, "fixed");
+  context.setWildcardV2Value("family", "krea2");
+  assert.equal(recipe.wildcard_v2.soda_pool, "all_pure_2d");
+  assert.equal(recipe.wildcard_v2.soda_wide, false);
+  assert.deepEqual([recipe.width,recipe.height],[832,1216]);
 });
 
 test("general Wildcard V2 slot suggestions exclude whole-prompt pools", async () => {

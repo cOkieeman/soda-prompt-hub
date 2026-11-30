@@ -102,5 +102,12 @@
   $("#onlineDataset").addEventListener("click",event=>action(event.currentTarget,async()=>{const asset=await save();dialog.close();await window.SodaWorkbench.addToDataset([asset.asset_id]);}));
   document.querySelectorAll("[data-gallery-tab]").forEach(button=>button.addEventListener("click",()=>window.setPromptHubView("gallery",{route:{view:"gallery",tab:button.dataset.galleryTab}})));
   capabilities();
-  window.SodaOnlineGallery={reverse:async()=>{const asset=await save();dialog.close();await window.SodaWorkbench.repair(asset.asset_id);const section=document.querySelector("#creationReverse");if(section)section.open=true;},open:async mode=>{host.hidden=mode!=="online";$("#galleryLocalHost").hidden=mode==="online";document.querySelectorAll("[data-gallery-tab]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.galleryTab===(mode==="online"?"online":"local"))));if(mode==="online"&&!state.account)await loadAccount();if(mode==="online"&&!state.loaded)await search();}};
+  window.SodaOnlineGallery={reverse:async()=>{const asset=await save();dialog.close();await window.SodaWorkbench.repair(asset.asset_id);const section=document.querySelector("#creationReverse");if(section)section.open=true;},open:async mode=>{
+    host.hidden=mode!=="online";
+    $("#galleryLocalHost").hidden=mode!=="local";
+    $("#gallerySodaHost").hidden=mode!=="soda-wildcards";
+    document.querySelectorAll("[data-gallery-tab]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.galleryTab===mode)));
+    if(mode==="online"&&!state.account)await loadAccount();
+    if(mode==="online"&&!state.loaded)await search();
+  }};
 })();

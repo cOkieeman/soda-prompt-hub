@@ -57,6 +57,8 @@
 
 ## 提示词库
 
+Soda-Wildcards 支持按主线、子线和关键词看图选词，也可在 ComfyUI 创作台用 Wildcard V2 按模型抽取。接入步骤见[本地三模型词库](docs/STYLE_SOURCES.md#soda-wildcards)。
+
 按画风、角色、服饰与标签、完整提示词或修饰词筛选，点击卡片加入右侧组合。可调整权重与顺序、切换 NovelAI／SD 语法、复制原文，并选择字段「应用到创作台」。小图保留完整比例，查看详情后可打开大图。
 
 ![紧凑提示词卡片和右侧组合编辑，可选择插入创作台的字段](docs/images/1.3/prompt-library.png)

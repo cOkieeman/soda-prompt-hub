@@ -22,7 +22,7 @@ def strip_tag_headers(text: str) -> str:
     return TAG_HEADER.sub("", text).translate(SQUARE_BRACKETS)
 
 
-def _roots(comfy_root: str) -> tuple[Path, ...]:
+def impact_wildcard_roots(comfy_root: str) -> tuple[Path, ...]:
     if not comfy_root:
         return ()
     root = Path(comfy_root).expanduser()
@@ -34,7 +34,7 @@ def _roots(comfy_root: str) -> tuple[Path, ...]:
     return tuple(path.resolve() for path in (impact / "custom_wildcards", impact / "wildcards"))
 
 
-def _entries(ref: str, roots: tuple[Path, ...]) -> list[tuple[str, dict[str, set[str]]]]:
+def impact_pool_entries(ref: str, roots: tuple[Path, ...]) -> list[tuple[str, dict[str, set[str]]]]:
     parts = ref.replace("\\", "/").lower().split("/")
     if any(part in {"", ".", ".."} or "*" in part for part in parts):
         return []
@@ -75,14 +75,14 @@ def _parse_entries(text: str) -> list[tuple[str, dict[str, set[str]]]]:
 def wildcard_v2_tags_by_pool(
     pools: list[str], *, comfy_root: str
 ) -> dict[str, dict[str, list[str]]]:
-    roots = _roots(comfy_root)
+    roots = impact_wildcard_roots(comfy_root)
     catalogue = {}
     for pool in pools:
         match = POOL_REF.fullmatch(pool)
         if match is None:
             continue
         found: dict[str, set[str]] = {}
-        for _, tags in _entries(match[1], roots):
+        for _, tags in impact_pool_entries(match[1], roots):
             for key, values in tags.items():
                 found.setdefault(key, set()).update(values)
         if found:
@@ -107,13 +107,13 @@ def route_tagged_template(
     if not wanted:
         return text
 
-    roots = _roots(comfy_root)
+    roots = impact_wildcard_roots(comfy_root)
     matched: set[str] = set()
     choices: list[list[str]] = []
     pieces: list[str | int] = []
     end = 0
     for match in POOL_REF.finditer(text):
-        entries = _entries(match[1], roots)
+        entries = impact_pool_entries(match[1], roots)
         keys = wanted.keys() & {key for _, tags in entries for key in tags}
         if not keys:
             continue
