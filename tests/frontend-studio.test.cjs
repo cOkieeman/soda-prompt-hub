@@ -1183,22 +1183,49 @@ test("a late source facet response cannot clear Animadex filters or replace its 
   }
 });
 
-test("archive reload restores available Animadex facets before requesting the saved page", async () => {
+test("an older archive search error cannot replace the status of a newer query", async () => {
+  const source = fs.readFileSync(path.join(assets, "base.js"), "utf8");
+  const nodes = new Map();
+  const select = id => {
+    if (!nodes.has(id)) nodes.set(id, {value:""});
+    return nodes.get(id);
+  };
+  let rejectOlder;
+  const context = {$:select, document:{querySelectorAll:() => []}, sourceChangeRun:0, navigationRun:0,
+    archiveSearchRun:0, archivePage:1, searchPrompts:async () => {
+      if (++context.archiveSearchRun === 2) return new Promise((_, reject) => { rejectOlder = reject; });
+      select("#status").textContent = "new result";
+    }};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("    async function handleSourceChange"), source.indexOf("    function sourceSetupSignature")), context);
+  const pending = context.handleSourceChange();
+  await context.searchPrompts();
+  rejectOlder(new Error("old search failed"));
+  await pending;
+  assert.equal(select("#status").textContent, "new result");
+});
+
+test("archive reload preserves Animadex filters and page even if facets are unavailable", async () => {
   const source = fs.readFileSync(path.join(assets, "base.js"), "utf8");
   const session = new Map(), queries = [];
-  function newPage() {
+  function newPage(failFacets = false) {
     const nodes = new Map();
     const select = id => {
-      if (!nodes.has(id)) nodes.set(id, {value:"", options:["","series","red","green"].map(value => ({value})),
+      if (!nodes.has(id)) nodes.set(id, {value:"", options:(failFacets ? [""] : ["","series","red","green"]).map(value => ({value})),
+        add(option) { this.options.push(option); },
         classList:{remove() {}}, setAttribute() {}, getAttribute:() => "false"});
       return nodes.get(id);
     };
-    const context = {$:select, URLSearchParams, sourceChangeRun:0, navigationRun:1, archiveSearchRun:0, archivePage:1,
+    const context = {$:select, URLSearchParams, Option:class { constructor(text,value) { this.text = text; this.value = value; } },
+      sourceChangeRun:0, navigationRun:1, archiveSearchRun:0, archivePage:1,
       archivePageSize:48, archiveTotal:0, currentMode:"prompts", initialStats:Promise.resolve(), sourceDetails:new Map(),
       document:{querySelectorAll:() => []}, escapeHtml:String, tagValuesFromItem:() => [], ensureTagLabels:async () => {},
       sessionStorage:{getItem:key => session.get(key), setItem:(key,value) => session.set(key,value)},
       fetchJsonWithTimeout:async url => {
-        if (url.includes("/facets")) return {categories:["series"], hair_colors:["red"], eye_colors:["green"]};
+        if (url.includes("/facets")) {
+          if (failFacets) throw new Error("facets unavailable");
+          return {categories:["series"], hair_colors:["red"], eye_colors:["green"]};
+        }
         queries.push(new URLSearchParams(url.split("?")[1]));
         return {total:96, results:[]};
       }};
@@ -1216,6 +1243,18 @@ test("archive reload restores available Animadex facets before requesting the sa
   assert.equal(queries.length, 2);
   assert.equal(queries[1].toString(), queries[0].toString());
   assert.deepEqual(["category","hair_color","eye_color","offset"].map(key => queries[1].get(key)), ["series","red","green","48"]);
+  const saved = session.get("soda-prompt-filters");
+  const offline = newPage(true);
+  await offline.setMode("prompts");
+  assert.equal(queries.length, 3);
+  assert.equal(queries[2].toString(), queries[0].toString());
+  assert.equal(session.get("soda-prompt-filters"), saved);
+  assert.ok(offline.$("#animadexHair").options.some(option => option.value === "red"));
+  offline.$("#source").value = "soda-wildcards";
+  await offline.handleSourceChange(true, {sodaLine:"cinema_style"});
+  assert.equal(queries.at(-1).get("source_id"), "soda-wildcards");
+  assert.equal(queries.at(-1).get("category"), "cinema_style");
+  assert.equal(queries.at(-1).get("hair_color"), "");
 });
 
 test("applying a Soda combination to the body activates the appended text", async () => {

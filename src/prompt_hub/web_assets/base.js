@@ -288,16 +288,27 @@
         $('#animadexEyes').value = '';
       }
       document.querySelectorAll('[data-source-quick]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sourceQuick === source)));
-      try {
-        if (isSoda || isAnimadex) {
-          const facets = await fetchJsonWithTimeout('/api/sources/' + source + '/facets');
-          if (!current()) return;
+      if (isSoda || isAnimadex) {
+        // The catalog can still be searched when only its list of filter choices is offline.
+        const facets = await fetchJsonWithTimeout('/api/sources/' + source + '/facets').catch(() => null);
+        if (!current()) return;
+        if (facets) {
           if (isSoda) window.SodaPromptLibrary.fillSodaLines($('#sodaLine'), facets, saved.sodaLine ?? $('#sodaLine').value);
           else fillAnimadexFacets(facets, saved);
+        } else {
+          for (const id of isSoda ? ['sodaLine'] : ['animadexCopyright','animadexHair','animadexEyes']) {
+            const value = saved[id], select = $('#'+id);
+            if (!value || select.value) continue;
+            if (![...select.options].some(option => option.value === value)) select.add(new Option(value, value));
+            select.value = value;
+          }
         }
-        await searchPrompts(false);
+      }
+      const search = searchPrompts(false), searchRun = archiveSearchRun;
+      try {
+        await search;
       } catch (error) {
-        if (current()) $('#status').textContent = error.message;
+        if (current() && searchRun === archiveSearchRun) $('#status').textContent = error.message;
       }
     }
 
