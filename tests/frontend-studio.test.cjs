@@ -1381,7 +1381,7 @@ test("workflow directory and output mapping forms submit separate settings", asy
     const elements = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, {value}]));
     let onSubmit, pending, sent;
     const form = {elements, addEventListener: (_type, fn) => {onSubmit = fn;}};
-    const context = {$: () => form, notice() {}, action: (_btn, fn) => {pending = fn();},
+    const context = {$: () => form, state: {}, notice() {}, action: (_btn, fn) => {pending = fn();},
       api: async (_path, {body}) => {sent = JSON.stringify(body);},
       FormData: class { [Symbol.iterator]() {return Object.entries(values)[Symbol.iterator]();} }};
     vm.runInNewContext(source.slice(start, end), context);
