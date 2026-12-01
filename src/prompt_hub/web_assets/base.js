@@ -326,7 +326,20 @@
       let message = `检查结束：${result.updated || 0} 个已更新，${result.unchanged || 0} 个已是最新，${result.cloned || 0} 个新安装，${missing} 个未安装，${result.skipped || 0} 个已跳过，${failed} 个失败。`;
       if (missing) message += ' 未安装的资料库需单独“拉取”。';
       if (result.index_failed?.length) message += ` ${result.index_failed.length} 个资料库索引失败，详见下方原因。`;
-      return message;
+      return message + unresolvedMarkNotice(result);
+    }
+
+    function unresolvedMarkNotice(result) {
+      if (!Object.values(result?.unresolved_marks || {}).some(ids => ids.length)) return '';
+      const label = '旧词条的收藏、评分或备注已保留，归属待核对。';
+      return ' ' + (globalThis.promptHubI18n?.t(label) || label);
+    }
+
+    function unresolvedMarkDetails(result) {
+      const notice = unresolvedMarkNotice(result);
+      if (!notice) return '';
+      const items = Object.entries(result.unresolved_marks).filter(([, ids]) => ids.length);
+      return `<details data-unresolved-marks><summary>${escapeHtml(notice.trim())}</summary><ul>${items.map(([source, ids]) => `<li><strong>${escapeHtml(source)}</strong> · ${ids.map(id => `<code data-i18n-ignore>${escapeHtml(id)}</code>`).join(', ')}</li>`).join('')}</ul></details>`;
     }
 
     function renderSourceJob(job) {
@@ -345,7 +358,8 @@
       $('#sourceSyncMessage').dataset.tone = active ? 'busy' : job.status !== 'completed' || job.result?.failed || job.result?.index_failed?.length ? 'error' : 'success';
       const results = job.result?.sources || [];
       const labels = {skipped_local:'本地资料已复用',updated:'已更新',unchanged:'已是最新',cloned:'已安装',missing:'尚未安装',failed:'更新失败',skipped_dirty:'本地有修改，已跳过',skipped_no_upstream:'没有上游，已跳过',not_git:'不是 Git 仓库，已跳过'};
-      $('#sourceSyncDetails').innerHTML = results.length ? `<details open><summary>本次各资料库结果 · ${results.length} 个</summary><ul>${results.map(item => `<li><strong>${escapeHtml(item.name || item.source_id)}</strong>：${escapeHtml(labels[item.status] || item.status)}${item.message ? ` — ${escapeHtml(item.message)}` : ''}</li>`).join('')}${(job.result?.index_failed || []).map(item => `<li><strong>${escapeHtml(item.name || item.source_id)}</strong>：索引失败 — ${escapeHtml(item.message)}</li>`).join('')}</ul></details>` : '';
+      const sourceDetails = results.length ? `<details open><summary>本次各资料库结果 · ${results.length} 个</summary><ul>${results.map(item => `<li><strong>${escapeHtml(item.name || item.source_id)}</strong>：${escapeHtml(labels[item.status] || item.status)}${item.message ? ` — ${escapeHtml(item.message)}` : ''}</li>`).join('')}${(job.result?.index_failed || []).map(item => `<li><strong>${escapeHtml(item.name || item.source_id)}</strong>：索引失败 — ${escapeHtml(item.message)}</li>`).join('')}</ul></details>` : '';
+      $('#sourceSyncDetails').innerHTML = sourceDetails + unresolvedMarkDetails(job.result);
       lockSourceActions();
     }
 
@@ -763,6 +777,8 @@
         if (rebuilt === 0) message = `没有任何来源被重建，现有 ${formatNumber(result.stats.entries)} 条资料保持不变`;
         if (skipped.length) message += `；${skipped.length} 个来源的本地目录不存在（${skipped.map(item => item.name).join('、')}）`;
         if (failed.length) message += `；${failed.length} 个来源本次失败：${failed.map(item => `${item.name} — ${item.message}`).join('；')}`;
+        message += unresolvedMarkNotice(result);
+        $('#sourceSyncDetails').innerHTML = unresolvedMarkDetails(result);
         sourceMessage.textContent = message;
         sourceMessage.dataset.tone = failed.length ? 'error' : 'success';
         $('#status').textContent = message;
