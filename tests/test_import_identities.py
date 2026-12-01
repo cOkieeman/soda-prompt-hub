@@ -229,9 +229,14 @@ def test_failed_index_write_rolls_back_legacy_mark_migration(settings, source, m
         raise RuntimeError(message)
 
     with monkeypatch.context() as m:
-        m.setattr(db, "replace_source_entries", fail)
+        m.setattr(db, "_upsert_entry", fail)
         with pytest.raises(RuntimeError, match="injected failure"):
             import_report(settings, db)
     assert db.search(favorites_only=True)[0]["external_id"] == old
+    assert db.get_source(source_id)["commit_hash"] == "legacy"
+    with db.connect() as connection:
+        assert not connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='entry_id_aliases'"
+        ).fetchone()
     import_report(settings, db)
     assert db.search(favorites_only=True)[0]["content"] == "b"

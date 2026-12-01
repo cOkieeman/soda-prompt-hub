@@ -10,6 +10,7 @@ from prompt_hub.schema_migrations import record_schema_migration
 
 if TYPE_CHECKING:
     import sqlite3
+    from collections.abc import Iterable
 
     from prompt_hub.database_support import EntryInput
 
@@ -18,8 +19,7 @@ WILDCARDS = "sd-wildcards"
 POSITIONAL_SOURCES = {CLIO, WILDCARDS}
 
 
-def initialize_aliases(connection: sqlite3.Connection) -> None:
-    """Initialize this optional source component before beginning the index replacement."""
+def _initialize_aliases(connection: sqlite3.Connection) -> None:
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS entry_id_aliases (
@@ -132,20 +132,20 @@ def _snapshot_aliases(rows: list[sqlite3.Row], entries: list[EntryInput]) -> dic
 
 def migrate_positional_marks(
     connection: sqlite3.Connection, source_id: str, entries: list[EntryInput]
-) -> list[str]:
+) -> None:
     """Bind historical positions once, before replacing the old index in the same transaction."""
+    if source_id not in POSITIONAL_SOURCES or not entries:
+        return
+    prefixes = ("style:text:", "style:id:") if source_id == CLIO else ("wildcard:text:",)
+    if not all(entry.external_id.startswith(prefixes) for entry in entries):
+        return
+    if not connection.in_transaction:
+        connection.execute("BEGIN IMMEDIATE")
+    _initialize_aliases(connection)
     if connection.execute(
         "SELECT 1 FROM entry_id_aliases WHERE source_id=? LIMIT 1", (source_id,)
     ).fetchone():
-        return [
-            row[0]
-            for row in connection.execute(
-                "SELECT a.old_id FROM entry_id_aliases a JOIN user_marks m "
-                "ON a.source_id=m.source_id AND a.old_id=m.external_id "
-                "WHERE a.source_id=? AND a.target_id IS NULL ORDER BY a.old_id",
-                (source_id,),
-            )
-        ]
+        return
     old_rows = connection.execute(
         "SELECT source_id, external_id, title, content, category, source_path "
         "FROM entries WHERE source_id=?",
@@ -177,7 +177,6 @@ def migrate_positional_marks(
                 "UPDATE user_marks SET external_id=? WHERE source_id=? AND external_id=?",
                 (target, source_id, old),
             )
-    unresolved = sorted(old for old in positional_marks if aliases[old] is None)
     snapshots = {
         row["external_id"]: json.dumps(dict(row), ensure_ascii=False)
         for row in old_rows
@@ -188,15 +187,43 @@ def migrate_positional_marks(
         "VALUES (?, ?, ?, ?)",
         ((source_id, old, target, snapshots.get(old, "{}")) for old, target in aliases.items()),
     )
-    return unresolved
+
+
+def unresolved_marks(
+    connection: sqlite3.Connection, source_ids: Iterable[str]
+) -> dict[str, list[str]]:
+    selected = POSITIONAL_SOURCES.intersection(source_ids)
+    if not selected or not _has_aliases(connection):
+        return {}
+    result = {}
+    for source_id in selected:
+        unresolved = [
+            row[0]
+            for row in connection.execute(
+                "SELECT a.old_id FROM entry_id_aliases a JOIN user_marks m "
+                "ON a.source_id=m.source_id AND a.old_id=m.external_id "
+                "WHERE a.source_id=? AND a.target_id IS NULL ORDER BY a.old_id",
+                (source_id,),
+            )
+        ]
+        if unresolved:
+            result[source_id] = unresolved
+    return result
+
+
+def _has_aliases(connection: sqlite3.Connection) -> bool:
+    return (
+        connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='entry_id_aliases'"
+        ).fetchone()
+        is not None
+    )
 
 
 def resolve_positional_id(connection: sqlite3.Connection, source_id: str, external_id: str) -> str:
     if source_id not in POSITIONAL_SOURCES or not _is_old_position(source_id, external_id):
         return external_id
-    if connection.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='entry_id_aliases'"
-    ).fetchone():
+    if _has_aliases(connection):
         alias = connection.execute(
             "SELECT target_id FROM entry_id_aliases WHERE source_id=? AND old_id=?",
             (source_id, external_id),

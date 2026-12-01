@@ -13,14 +13,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from prompt_hub import import_identities
 from prompt_hub.config import Settings
 from prompt_hub.database import EntryInput, PromptDatabase
-from prompt_hub.import_identities import (
-    POSITIONAL_SOURCES,
-    initialize_aliases,
-    migrate_positional_marks,
-    stable_entries,
-)
 from prompt_hub.local_sources import local_source_mapping, mapped_catalogue_path, mapped_source_path
 from prompt_hub.media import build_kisega_thumbnails
 from prompt_hub.style_explorers import discover_style_explorers, load_style_entries
@@ -268,18 +263,17 @@ def import_report(settings: Settings, database: PromptDatabase) -> dict[str, Any
     sources: dict[str, int] = {}
     skipped: list[dict[str, Any]] = []
     failed: list[dict[str, Any]] = []
-    unresolved_marks: dict[str, list[str]] = {}
     for spec in discover_sources(settings):
         outcome = _import_one(spec, database, previous_counts.get(spec.source_id, 0))
         if outcome["status"] == "imported":
             sources[spec.source_id] = int(outcome["count"])
-            if outcome["unresolved_marks"]:
-                unresolved_marks[spec.source_id] = outcome["unresolved_marks"]
         elif outcome["status"] == "missing":
             skipped.append(outcome)
         else:
             failed.append(outcome)
     _write_manifest(settings, database.list_sources())
+    with database.connect() as connection:
+        unresolved_marks = import_identities.unresolved_marks(connection, sources)
     return {
         "sources": sources,
         "skipped": skipped,
@@ -322,8 +316,6 @@ def _import_one(spec: SourceSpec, database: PromptDatabase, previous_count: int)
             ),
         }
     with database.connect() as connection:
-        if spec.source_id in POSITIONAL_SOURCES:
-            initialize_aliases(connection)
         database.upsert_source(
             source_id=spec.source_id,
             name=spec.name,
@@ -335,20 +327,9 @@ def _import_one(spec: SourceSpec, database: PromptDatabase, previous_count: int)
             notes=spec.notes,
             connection=connection,
         )
-        unresolved_marks = (
-            migrate_positional_marks(connection, spec.source_id, entries)
-            if spec.source_id in POSITIONAL_SOURCES
-            else []
-        )
         count = database.replace_source_entries(spec.source_id, entries, connection=connection)
         connection.commit()
-    return {
-        **outcome,
-        "status": "imported",
-        "count": count,
-        "message": "",
-        "unresolved_marks": unresolved_marks,
-    }
+    return {**outcome, "status": "imported", "count": count, "message": ""}
 
 
 def _existing_entry_counts(database: PromptDatabase) -> dict[str, int]:
@@ -496,7 +477,7 @@ def _load_clio(spec: SourceSpec, commit_hash: str) -> list[EntryInput]:
                 },
             )
         )
-    return stable_entries(entries)
+    return import_identities.stable_entries(entries)
 
 
 def _load_krea(spec: SourceSpec, commit_hash: str) -> list[EntryInput]:
@@ -570,7 +551,7 @@ def _load_wildcards(spec: SourceSpec, commit_hash: str) -> list[EntryInput]:
                     metadata={"line": line_number},
                 )
             )
-    return stable_entries(entries)
+    return import_identities.stable_entries(entries)
 
 
 def _load_kisega(spec: SourceSpec, commit_hash: str) -> list[EntryInput]:

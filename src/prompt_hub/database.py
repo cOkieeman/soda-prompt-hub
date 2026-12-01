@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from prompt_hub import import_identities
 from prompt_hub.database_oc import DatabaseOCMixin
 from prompt_hub.database_support import (
     SCHEMA,
@@ -18,7 +19,6 @@ from prompt_hub.database_support import (
     _search_filters,
     _to_fts_query,
 )
-from prompt_hub.import_identities import resolve_positional_id
 from prompt_hub.schema_migrations import record_schema_migration
 
 
@@ -102,6 +102,7 @@ class PromptDatabase(DatabaseOCMixin):
         *,
         connection: sqlite3.Connection,
     ) -> int:
+        import_identities.migrate_positional_marks(connection, source_id, entries)
         connection.execute("DELETE FROM entries WHERE source_id = ?", (source_id,))
         for entry in entries:
             self._upsert_entry(entry, connection)
@@ -402,7 +403,9 @@ class PromptDatabase(DatabaseOCMixin):
         clean_note = note.strip()
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            external_id = resolve_positional_id(connection, source_id, external_id)
+            external_id = import_identities.resolve_positional_id(
+                connection, source_id, external_id
+            )
             exists = connection.execute(
                 "SELECT 1 FROM entries WHERE source_id = ? AND external_id = ?",
                 (source_id, external_id),
@@ -555,7 +558,9 @@ class PromptDatabase(DatabaseOCMixin):
     ) -> dict[str, Any]:
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            external_id = resolve_positional_id(connection, source_id, external_id)
+            external_id = import_identities.resolve_positional_id(
+                connection, source_id, external_id
+            )
             row = connection.execute(
                 "SELECT id FROM entries WHERE source_id = ? AND external_id = ?",
                 (source_id, external_id),
