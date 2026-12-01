@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -9,7 +10,7 @@ from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from threading import RLock
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import uuid4
 
 from PIL import Image, ImageOps
@@ -17,6 +18,7 @@ from PIL import Image, ImageOps
 from prompt_hub.comfy_results import (
     INVALID_METADATA_NUMBER_WARNING,
     MAX_COMFY_IMAGE_BYTES,
+    MAX_COMFY_IMAGE_PIXELS,
     ComfyResultError,
     inspect_comfy_image,
 )
@@ -140,6 +142,7 @@ class GalleryStore:
             message = "画廊来源目录不能包含 Hub 的画廊派生目录"
             raise GalleryError(message)
         with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
             known = connection.execute(
                 "SELECT * FROM gallery_roots WHERE path = ?", (str(path),)
             ).fetchone()
@@ -458,9 +461,60 @@ class GalleryStore:
             asset_id=asset_id,
             size=stat.st_size,
             mtime=stat.st_mtime_ns,
-            scan="upload",
         )
         return self.require_asset(asset_id)
+
+    def import_mapped_output(
+        self,
+        raw: bytes,
+        *,
+        root: Path,
+        relatives: list[str],
+        saved_digest: Callable[[str], bytes] | None = None,
+    ) -> dict[str, Any] | None:
+        digest = hashlib.sha256(raw).digest()
+        preview_pixels = None if saved_digest is None else _png_pixels(raw)
+        unverified = None
+        different = {}
+        for relative in relatives:
+            try:
+                original, after = _read_mapped_output(root, relative)
+                original_digest = hashlib.sha256(original).digest()
+                if original_digest != digest and not _same_output_pixels(
+                    original, preview_pixels, exact_required=saved_digest is None
+                ):
+                    different[relative] = original_digest
+                    continue
+            except GalleryError as error:
+                if saved_digest is None:
+                    raise
+                unverified = error
+                continue
+            filename = Path(relative).name
+            inspected = _inspect(original, filename)
+            source = self.register_root(
+                {"path": str(root), "label": "ComfyUI output", "kind": "work"}
+            )
+            inspected.pop("suffix")
+            asset_id, _ = self._save_image(inspected, filename=filename, kind="work", raw=original)
+            self._record_origin(
+                root_id=source["root_id"],
+                relative=relative,
+                asset_id=asset_id,
+                size=after.st_size,
+                mtime=after.st_mtime_ns,
+            )
+            return self.require_asset(asset_id)
+        if unverified is not None:
+            raise unverified
+        # Before owning a distinct preview, confirm the mapped files belong to this
+        # server. An online but incorrect mapping can contain stale namesakes.
+        if saved_digest is not None and any(
+            saved_digest(relative) != file_digest for relative, file_digest in different.items()
+        ):
+            msg = "共享輸出目錄的檔案與 ComfyUI 回傳的圖片不同，請確認目錄與檔案後重試"
+            raise GalleryError(msg)
+        return None
 
     def scan_root(self, root_id: str, *, context: JobContext | None = None) -> dict[str, Any]:
         root = self.require_root(root_id)
@@ -469,6 +523,16 @@ class GalleryStore:
             message = "画廊目录离线或已被替换，请恢复原目录后重试"
             raise GalleryError(message)
         scan = uuid4().hex
+        with self.connect() as connection:
+            # Keep this scan's view of the origin versions, without holding a database
+            # transaction across filesystem I/O or blocking Studio receipts.
+            initial_versions = dict(
+                connection.execute(
+                    "SELECT relative_path, seen_scan FROM gallery_origins "
+                    "WHERE root_id=? AND missing=0",
+                    (root_id,),
+                )
+            )
         report: dict[str, Any] = {
             "root_id": root_id,
             "scanned": 0,
@@ -499,9 +563,19 @@ class GalleryStore:
         if context is not None:
             context.update(report["scanned"], report["scanned"], "正在完成画廊索引")
         with self.connect() as connection:
-            connection.execute(
-                "UPDATE gallery_origins SET missing = 1 WHERE root_id = ? AND seen_scan != ?",
+            unseen = connection.execute(
+                "SELECT relative_path, seen_scan FROM gallery_origins "
+                "WHERE root_id=? AND missing=0 AND seen_scan!=?",
                 (root_id, scan),
+            ).fetchall()
+            connection.executemany(
+                "UPDATE gallery_origins SET missing=1, seen_scan=? "
+                "WHERE root_id=? AND relative_path=? AND seen_scan=? AND missing=0",
+                (
+                    (scan, root_id, relative, observed)
+                    for relative, observed in unseen
+                    if initial_versions.get(relative) == observed
+                ),
             )
             connection.execute(
                 "UPDATE gallery_roots SET last_scan_at = ? WHERE root_id = ?", (_now(), root_id)
@@ -548,6 +622,7 @@ class GalleryStore:
                     size=stat.st_size,
                     mtime=stat.st_mtime_ns,
                     scan=scan,
+                    previous=known["seen_scan"],
                 )
                 report["unchanged"] += 1
                 return
@@ -583,6 +658,7 @@ class GalleryStore:
             size=after.st_size,
             mtime=after.st_mtime_ns,
             scan=scan,
+            previous=known["seen_scan"] if known is not None else None,
         )
         report["imported" if created else "duplicates"] += 1
 
@@ -646,21 +722,42 @@ class GalleryStore:
         return asset_id, True
 
     def _record_origin(
-        self, *, root_id: str, relative: str, asset_id: str, size: int, mtime: int, scan: str
+        self,
+        *,
+        root_id: str,
+        relative: str,
+        asset_id: str,
+        size: int,
+        mtime: int,
+        scan: str | None = None,
+        previous: str | None = None,
     ) -> None:
+        version = scan or (uuid4().hex if root_id else "upload")
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             if not connection.execute(
                 "SELECT 1 FROM gallery_assets WHERE asset_id = ?", (asset_id,)
             ).fetchone():
                 return
+            # A scanner may have inspected an old file while another writer confirmed
+            # a new origin at this path. Preserve that writer's version.
             connection.execute(
                 "INSERT INTO gallery_origins "
                 "(root_id, relative_path, asset_id, size_bytes, mtime_ns, seen_scan) "
                 "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (root_id, relative_path) "
                 "DO UPDATE SET asset_id = excluded.asset_id, size_bytes = excluded.size_bytes, "
-                "mtime_ns = excluded.mtime_ns, seen_scan = excluded.seen_scan, missing = 0",
-                (root_id, relative, asset_id, size, mtime, scan),
+                "mtime_ns = excluded.mtime_ns, seen_scan = excluded.seen_scan, missing = 0 "
+                "WHERE ? OR gallery_origins.seen_scan = ?",
+                (
+                    root_id,
+                    relative,
+                    asset_id,
+                    size,
+                    mtime,
+                    version,
+                    scan is None,
+                    previous,
+                ),
             )
             connection.commit()
 
@@ -968,6 +1065,93 @@ def _root_from_row(row: sqlite3.Row) -> dict[str, Any]:
     data["recursive"] = bool(data["recursive"])
     data["availability"] = "online" if _safe_root(Path(data["path"])) else "offline"
     return data
+
+
+class _PngPixels(NamedTuple):
+    mode: str
+    size: tuple[int, int]
+    rendering: dict[str | tuple[int, int], Any]
+    private_chunks: object
+    digest: bytes
+
+
+def _same_output_pixels(
+    original: bytes, preview: _PngPixels | None, *, exact_required: bool
+) -> bool:
+    if exact_required:
+        msg = "共享輸出目錄的檔案與 ComfyUI 回傳的圖片不同，請確認目錄與檔案後重試"
+        raise GalleryError(msg)
+    saved = _png_pixels(original)
+    if preview is not None and saved is not None:
+        if preview == saved:
+            return True
+        if preview.size != saved.size or (
+            preview.mode == saved.mode and preview.digest != saved.digest
+        ):
+            return False
+    msg = "無法核實暫存預覽與正式輸出是否相同，請檢查正式輸出的檔案和圖片格式"
+    raise GalleryError(msg)
+
+
+def _png_pixels(raw: bytes) -> _PngPixels | None:
+    # Pillow decodes higher-depth RGB PNG to 8-bit. Restrict comparison to lossless,
+    # single-frame 8-bit modes whose actual pixels and rendering metadata we can verify.
+    if (
+        len(raw) > MAX_COMFY_IMAGE_BYTES
+        or not raw.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+        or not raw.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82")
+        or raw[24:25] != b"\x08"
+    ):
+        return None
+    try:
+        with Image.open(BytesIO(raw)) as checked:
+            checked.verify()
+        with Image.open(BytesIO(raw)) as opened:
+            if (
+                opened.mode not in {"L", "LA", "RGB", "RGBA"}
+                or opened.width * opened.height > MAX_COMFY_IMAGE_PIXELS
+                or getattr(opened, "n_frames", 1) != 1
+            ):
+                return None
+            opened.load()
+            digest = hashlib.sha256()
+            stripe = 64
+            for y in range(0, opened.height, stripe):
+                digest.update(
+                    opened.crop((0, y, opened.width, min(y + stripe, opened.height))).tobytes()
+                )
+            # Preserve metadata that may affect rendering, including palettes of transparent
+            # pixels, colour profiles and EXIF orientation. Comfy's graph text is nonvisual.
+            rendering = {k: v for k, v in opened.info.items() if k not in {"prompt", "workflow"}}
+            private = getattr(opened, "private_chunks", ())
+            return _PngPixels(opened.mode, opened.size, rendering, private, digest.digest())
+    except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+        return None
+
+
+def _read_mapped_output(root: Path, relative: str) -> tuple[bytes, os.stat_result]:
+    candidate = _safe_child(root, relative)
+    if candidate is None:
+        msg = "找不到已映射的 ComfyUI 成圖，請確認共享輸出目錄後重試"
+        raise GalleryError(msg)
+    try:
+        with candidate.open("rb") as handle:
+            before = os.fstat(handle.fileno())
+            data = handle.read(MAX_COMFY_IMAGE_BYTES + 1)
+        after = candidate.stat()
+    except OSError as error:
+        msg = "無法讀取已映射的 ComfyUI 成圖，請確認共享輸出目錄後重試"
+        raise GalleryError(msg) from error
+    if (
+        before.st_size != len(data)
+        or len(data) > MAX_COMFY_IMAGE_BYTES
+        or before.st_size != after.st_size
+        or before.st_mtime_ns != after.st_mtime_ns
+        or not os.path.samestat(before, after)
+    ):
+        msg = "共享輸出目錄的檔案與 ComfyUI 回傳的圖片不同，請確認目錄與檔案後重試"
+        raise GalleryError(msg)
+    return data, after
 
 
 def _safe_root(root: Path) -> bool:

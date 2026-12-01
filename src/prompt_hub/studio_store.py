@@ -260,6 +260,7 @@ def recipe_defaults() -> dict[str, Any]:
         "backend": "comfyui",
         "provider_id": "",
         "workflow_id": "",
+        "comfy_output_node": "",
         "comfy_url": "http://127.0.0.1:8190",
         "model": "",
         "width": 832,
@@ -393,6 +394,9 @@ def normalize_recipe(  # noqa: C901, PLR0912, PLR0915 - protocol validation and 
         raise StudioError(msg)
     for name in FIELDS:
         recipe[name] = str(recipe[name])[:32000]
+    if not isinstance(recipe["comfy_output_node"], str):
+        msg = "請選擇有效的成圖節點"
+        raise StudioError(msg)
     for name in (
         "locks",
         "locked_values",
@@ -681,6 +685,7 @@ class StudioStore:
         kind: str = "candidate",
         role: str = "",
         provenance: dict[str, Any] | None = None,
+        gallery_asset: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         self.require_project(project_id)
         if kind not in {"candidate", "reference"} or (
@@ -691,7 +696,7 @@ class StudioStore:
         if len(raw) > MAX_IMAGE_BYTES:
             msg = "圖片超過 50 MiB"
             raise StudioError(msg)
-        asset = self.gallery.import_bytes(
+        asset = gallery_asset or self.gallery.import_bytes(
             raw, filename=filename, kind="reference" if kind == "reference" else "work"
         )
         if provenance and provenance.get("job_id"):

@@ -246,6 +246,44 @@ def source_values(graph: dict[str, Any], bindings: dict[str, list[str]]) -> dict
     return values
 
 
+def image_output_nodes(graph: dict[str, Any]) -> list[dict[str, str]]:
+    used = {node_id for node_id, _ in _connected_outputs(graph)}
+    return [
+        {
+            "node_id": key,
+            "label": str(node.get("_meta", {}).get("title") or node["class_type"]),
+            "class_type": node["class_type"],
+        }
+        for key, node in graph.items()
+        if node["class_type"] in {"SaveImage", "PreviewImage", "Image Saver"}
+        or (key not in used and bool({"image", "images"} & node["inputs"].keys()))
+    ]
+
+
+def final_output_node(graph: dict[str, Any], selection: str) -> str:
+    nodes = image_output_nodes(graph)
+    if selection:
+        if selection not in {node["node_id"] for node in nodes}:
+            msg = "所選成圖節點不在目前工作流中，請重新選擇"
+            raise StudioError(msg)
+        return selection
+    if not nodes or any(node["class_type"] != "PreviewImage" for node in nodes):
+        return ""  # Existing workflows collect permanent outputs from history.
+    if len(nodes) == 1:
+        key = nodes[0]["node_id"]
+        source = graph[key]["inputs"].get("images")
+        if (
+            isinstance(source, list)
+            and len(source) == COMFY_LINK_LENGTH
+            and isinstance(source[1], int)
+        ):
+            targets = _connected_outputs(graph).get((str(source[0]), source[1]), [])
+            if targets and all(target["node_id"] == key for target in targets):
+                return key
+    msg = "請在工作流中選擇最終的成圖節點，以免收錄中間預覽"
+    raise StudioError(msg)
+
+
 def postprocess_nodes(graph: dict[str, Any]) -> list[dict[str, str]]:
     return [
         {

@@ -2076,9 +2076,10 @@ test("workflow controls are compact, named, and exclude unused serialized state"
     {key:"sampler::steps#", title:"Sampler", input:"steps", type:"number", value:12,
       source_key:"controls::SlidersState#/sliders/1/value"},
   ];
-  const workflow = {profile_id:"test-workflow",fields,bindings:{steps:["sampler::steps#"]},postprocess:[]};
-  const recipe = {workflow_id:"test-workflow",bindings:{prefix:["prompt::text"]},overrides:{},branches:{},reference_bindings:{}};
-  const selectors = ["#studioWorkflowControls","#studioWorkflowSummary","#studioWorkflowParametersToggle",
+  const workflow = {profile_id:"test-workflow",fields,bindings:{steps:["sampler::steps#"]},postprocess:[],
+    image_outputs:[{node_id:"7",label:"Final preview",class_type:"PreviewImage"}]};
+  const recipe = {workflow_id:"test-workflow",comfy_output_node:"7",bindings:{prefix:["prompt::text"]},overrides:{},branches:{},reference_bindings:{}};
+  const selectors = ["#studioOutputNode","#studioWorkflowControls","#studioWorkflowSummary","#studioWorkflowParametersToggle",
     "#studioWorkflowParameters","#studioWorkflowBindings","#studioWorkflowOverrides",
     "#studioWorkflowStateOverrides","#studioWorkflowUnconnected","#studioPostprocess","#studioReferenceBindings"];
   const elements = new Map(selectors.map(selector => {
@@ -2112,6 +2113,8 @@ test("workflow controls are compact, named, and exclude unused serialized state"
   const parameters = elements.get("#studioWorkflowParameters").innerHTML;
   const bindings = elements.get("#studioWorkflowBindings").innerHTML;
   assert.equal(elements.get("#studioWorkflowControls").hidden,false);
+  assert.match(elements.get("#studioOutputNode").innerHTML,/Final preview · #7/);
+  assert.equal(elements.get("#studioOutputNode").value,"7");
   assert.equal(elements.get("#studioWorkflowParametersToggle").textContent,"工作流常用参数 · 5");
   assert.match(parameters,/Turbo 模式/);
   assert.match(parameters,/Turbo · 步数/);
@@ -2128,6 +2131,17 @@ test("workflow controls are compact, named, and exclude unused serialized state"
   recipe.wildcard_v2 = {enabled:true};
   vm.runInContext("renderWorkflow();", context);
   const v2Parameters = elements.get("#studioWorkflowParameters").innerHTML;
+  recipe.workflow_id = "";
+  recipe.reference_bindings = {ref: "old::image"};
+  Object.assign(context, {recipe, element: {id:"studioWorkflow"}, structuredClone,
+    populateRecipe: () => context.renderWorkflow(), markChanged() {}});
+  const handlerStart = source.indexOf('      if (element.id === "studioWorkflow")');
+  const handlerEnd = source.indexOf('      if (element.id === "studioWordlistInsert"', handlerStart);
+  vm.runInContext(source.slice(handlerStart, handlerEnd), context);
+  assert.equal(recipe.comfy_output_node, "");
+  assert.equal(Object.keys(recipe.reference_bindings).length, 0);
+  assert.equal(elements.get("#studioWorkflowControls").hidden, true);
+  assert.doesNotMatch(elements.get("#studioOutputNode").innerHTML, /Final preview/);
   assert.doesNotMatch(v2Parameters, /Turbo · 步数/);
   assert.match(v2Parameters, /标准 · CFG/);
 });
@@ -2233,6 +2247,31 @@ function imageProviderForm(api) {
   vm.runInContext(source.slice(source.indexOf('    $("#studioProviderForm").addEventListener("submit"'), source.indexOf('    $("#studioNewProvider").addEventListener')), context);
   return {fields, state, submit: () => {handlers.submit({target: form, preventDefault() {}, submitter: {}});return pending;}};
 }
+
+test("workflow directory and output mapping forms submit separate settings", async () => {
+  const html = fs.readFileSync(path.join(assets, "studio.html"), "utf8");
+  const source = fs.readFileSync(path.join(assets, "studio.js"), "utf8");
+  const forms = [
+    ["studioLocalToolsForm", {comfy_root:"workflow-root"}, "studioWorkerForm"],
+    ["studioOutputMappingForm", {comfy_output_url:"http://localhost:8190", comfy_output_root:"shared-output"}, "studioRestoreDraft"],
+  ];
+  for (const [id, values, next] of forms) {
+    const markup = html.split(`<form id="${id}"`)[1].split("</form>")[0];
+    assert.deepEqual([...markup.matchAll(/<input name="([^"]+)"/g)].map(m => m[1]), Object.keys(values));
+    const start = source.indexOf(`    $("#${id}").addEventListener`);
+    const end = source.indexOf(`    $("#${next}").addEventListener`, start);
+    const elements = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, {value}]));
+    let onSubmit, pending, sent;
+    const form = {elements, addEventListener: (_type, fn) => {onSubmit = fn;}};
+    const context = {$: () => form, state: {}, notice() {}, action: (_btn, fn) => {pending = fn();},
+      api: async (_path, {body}) => {sent = JSON.stringify(body);},
+      FormData: class { [Symbol.iterator]() {return Object.entries(values)[Symbol.iterator]();} }};
+    vm.runInNewContext(source.slice(start, end), context);
+    onSubmit({target:form, submitter:{}, preventDefault() {}});
+    await pending;
+    assert.deepEqual(JSON.parse(sent), values);
+  }
+});
 
 test("saving an image provider twice edits the id returned by its first save", async () => {
   const requests = [];
