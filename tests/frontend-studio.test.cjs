@@ -2551,7 +2551,8 @@ test("exhibition captions preserve edited titles and keep export specifications 
   assert.equal(label(imported), "画集 · 花影特写");
   assert.equal(label({...imported, title:"作者_自题_4K"}), "作者_自题_4K");
   assert.equal(label({...imported, albums:[]}), imported.title);
-  assert.equal(label({filename:"系列__10_city_rain.png"}), "系列 · city rain");
+  assert.equal(label({filename:"系列__10_city_rain.png"}), "系列 · 10 city rain");
+  assert.notEqual(label({filename:"系列__10_city_rain.png"}), label({filename:"系列__11_city_rain.png"}));
   assert.equal(label({filename:"系列__2026-10-01-213045_seed.png"}), "系列 · 2026-10-01 21:30:45");
 });
 

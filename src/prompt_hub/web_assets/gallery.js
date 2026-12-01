@@ -135,7 +135,7 @@
     if (asset.title && asset.title !== stem) return asset.title;
     // Only format automatically derived file titles. The editable title and filename stay intact.
     const series = stem.match(/^(.+?)__(\d{1,3})_(.+)$/);
-    if (series) return series[1] + ' · ' + series[3].replaceAll('_', ' ');
+    if (series) return series[1] + ' · ' + series[2] + ' ' + series[3].replaceAll('_', ' ');
     const capture = stem.match(/^(.+?)__(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2})(?:_|$)/);
     if (capture) return `${capture[1]} · ${capture[2]} ${capture[3]}:${capture[4]}:${capture[5]}`;
     const parts = stem.split('_');
