@@ -7,6 +7,7 @@ import math
 import re
 import sqlite3
 from collections.abc import Iterable, Mapping
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
@@ -328,8 +329,13 @@ class EmbeddingIndexStore:
         *,
         asset_types: Iterable[str] = (),
         limit: int = 30,
+        safety: str = "",
+        scope_id: str = "",
+        exclude_source_sha256: str = "",
     ) -> dict[str, Any]:
-        with self.connect() as connection:
+        with closing(self.connect()) as connection:
+            # Ranking and the metadata for the winners must use the same index snapshot.
+            connection.execute("BEGIN")
             index = connection.execute(
                 "SELECT * FROM embedding_indexes WHERE index_id = ?",
                 (index_id,),
@@ -338,23 +344,43 @@ class EmbeddingIndexStore:
                 raise EmbeddingIndexError("Embedding index not found")
             query_vector = _normalize_vector(vector, int(index["dimension"]))
             types = [str(value)[:80] for value in asset_types if str(value).strip()]
-            sql = "SELECT * FROM embeddings WHERE index_id = ?"
+            sql = "SELECT asset_id, vector FROM embeddings WHERE index_id = ?"
             parameters: list[Any] = [index_id]
             if types:
                 sql += f" AND asset_type IN ({','.join('?' for _ in types)})"
                 parameters.extend(types)
-            rows = connection.execute(sql, parameters).fetchall()
-        scored = heapq.nlargest(
-            max(1, min(limit, 200)),
-            (
+            if safety:
+                sql += " AND json_extract(metadata_json, '$.safety') = ?"
+                parameters.append(safety)
+            if scope_id:
+                sql += """ AND ? IN (
+                    CAST(json_extract(metadata_json, '$.project_id') AS TEXT),
+                    CAST(json_extract(metadata_json, '$.workspace_id') AS TEXT))"""
+                parameters.append(scope_id)
+            if exclude_source_sha256:
+                sql += " AND source_sha256 != ?"
+                parameters.append(exclude_source_sha256)
+            ranked = heapq.nlargest(
+                max(1, min(limit, 200)),
                 (
-                    float(np.dot(query_vector, np.frombuffer(row["vector"], dtype=np.float32))),
-                    row,
+                    (
+                        float(np.dot(query_vector, np.frombuffer(row["vector"], dtype=np.float32))),
+                        row["asset_id"],
+                    )
+                    for row in connection.execute(sql, parameters)
+                ),
+                key=lambda item: item[0],
+            )
+            winners = {
+                row["asset_id"]: row
+                for row in connection.execute(
+                    """SELECT asset_id, asset_type, source_path, source_sha256,
+                              generated_by, worker_id, metadata_json FROM embeddings
+                       WHERE index_id = ? AND asset_id IN (SELECT value FROM json_each(?))""",
+                    (index_id, json.dumps([asset_id for _, asset_id in ranked])),
                 )
-                for row in rows
-            ),
-            key=lambda item: item[0],
-        )
+            }
+        scored = [(score, winners[asset_id]) for score, asset_id in ranked]
         return {
             "index": dict(index),
             "matches": [
@@ -380,11 +406,13 @@ class EmbeddingIndexStore:
         index_id: str = "",
         asset_types: Iterable[str] = (),
         limit: int = 30,
+        safety: str = "",
+        scope_id: str = "",
     ) -> dict[str, Any]:
         digest = source_sha256.strip().lower()
         if not SHA256_RE.fullmatch(digest):
             raise EmbeddingIndexError("源 SHA-256 无效")
-        with self.connect() as connection:
+        with closing(self.connect()) as connection:
             if index_id:
                 row = connection.execute(
                     """
@@ -417,7 +445,10 @@ class EmbeddingIndexStore:
             str(row["index_id"]),
             np.frombuffer(row["vector"], dtype=np.float32),
             asset_types=asset_types,
-            limit=min(max(limit + 10, 20), 200),
+            limit=limit,
+            scope_id=scope_id,
+            safety=safety,
+            exclude_source_sha256=digest,
         )
         queried["query_asset"] = {
             "asset_id": str(row["asset_id"]),
@@ -426,9 +457,6 @@ class EmbeddingIndexStore:
             "source_sha256": str(row["source_sha256"]),
             "metadata": json.loads(str(row["metadata_json"])),
         }
-        queried["matches"] = [
-            item for item in queried["matches"] if item["source_sha256"] != digest
-        ][: max(1, min(limit, 200))]
         return queried
 
 

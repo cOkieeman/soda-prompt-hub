@@ -449,14 +449,10 @@ class LocalVisualIndexService:
             self.index_id,
             vector,
             asset_types=asset_types,
-            limit=min(max(limit * 3, 30), 200),
+            limit=limit,
+            safety=safety,
+            scope_id=scope_id,
         )
-        matches = result["matches"]
-        if safety:
-            matches = [item for item in matches if item["metadata"].get("safety") == safety]
-        if scope_id:
-            matches = [item for item in matches if _matches_scope(item, scope_id)]
-        result["matches"] = matches[:limit]
         result["groups"] = _group_matches(result["matches"])
         return result
 
@@ -474,16 +470,12 @@ class LocalVisualIndexService:
                 source_sha256,
                 index_id=self.index_id,
                 asset_types=asset_types,
-                limit=min(max(limit * 3, 30), 200),
+                limit=limit,
+                safety=safety,
+                scope_id=scope_id,
             )
         except EmbeddingIndexError as error:
             raise VisualIndexError(str(error)) from error
-        matches = result["matches"]
-        if safety:
-            matches = [item for item in matches if item["metadata"].get("safety") == safety]
-        if scope_id:
-            matches = [item for item in matches if _matches_scope(item, scope_id)]
-        result["matches"] = matches[:limit]
         result["groups"] = _group_matches(result["matches"])
         return result
 
@@ -602,10 +594,3 @@ def _group_matches(matches: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for key in labels
         if counts[key]
     ]
-
-
-def _matches_scope(item: Mapping[str, Any], scope_id: str) -> bool:
-    metadata = item.get("metadata", {})
-    if not isinstance(metadata, Mapping):
-        return False
-    return scope_id in {str(metadata.get("project_id", "")), str(metadata.get("workspace_id", ""))}
