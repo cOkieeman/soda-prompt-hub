@@ -342,10 +342,17 @@ class StudioService:
                     raise StudioError(msg)
                 outputs = record.get("outputs", {})
                 if status.get("completed", bool(outputs)):
-                    selected = payload.get("comfy_output_node") or recipe.get("comfy_output_node")
-                    return (
-                        collect_comfy_images(client, outputs, selected),
-                        self.providers.mapped_output_root(recipe["comfy_url"], client.system_stats),
+                    images = collect_comfy_images(
+                        client,
+                        outputs,
+                        payload.get("comfy_output_node") or recipe.get("comfy_output_node"),
+                    )
+                    return images, (
+                        self.providers.mapped_output_root(
+                            recipe["comfy_url"], client.system_stats, require_local=True
+                        )
+                        if images and images[0].saved_outputs
+                        else None
                     )
             time.sleep(1)
         msg = "ComfyUI 任務超過等候時間，服務端任務識別已保存"

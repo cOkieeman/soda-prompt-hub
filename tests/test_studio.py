@@ -588,7 +588,12 @@ def test_workspace_read_recovers_from_transient_windows_file_sharing(monkeypatch
     assert len(attempts) == 3
 
 
-def test_accepted_comfy_job_recovers_without_submitting_again(studio, monkeypatch):
+def test_accepted_comfy_job_recovers_without_submitting_again(studio, monkeypatch, tmp_path):
+    output = tmp_path / "comfy-output"
+    output.mkdir()
+    data = picture()
+    (output / "a.png").write_bytes(data)
+    studio.providers.save({"comfy_output_root": str(output)})
     project = studio.store.create_project("resume", "moss")
     payload = {
         "project_id": project["project_id"],
@@ -618,7 +623,7 @@ def test_accepted_comfy_job_recovers_without_submitting_again(studio, monkeypatc
             }
 
         def download_output(self, _image):
-            return picture()
+            return data
 
     class Context:
         job_id = "job-resume"
@@ -631,6 +636,7 @@ def test_accepted_comfy_job_recovers_without_submitting_again(studio, monkeypatc
     assert len(result["item_ids"]) == 1
     assert studio.generation_job(payload, Context()) == result
     assert len(studio.store.images(project["project_id"], "candidate")) == 1
+    assert studio.store.image_path(project["project_id"], result["item_ids"][0]) == output / "a.png"
 
 
 def test_confirmed_comfy_error_preserves_node_and_retries_with_new_id(studio, monkeypatch):
@@ -643,7 +649,7 @@ def test_confirmed_comfy_error_preserves_node_and_retries_with_new_id(studio, mo
     payload = {
         "project_id": project_id,
         "graph_digest": digest,
-        "recipe": project["studio"],
+        "recipe": {**project["studio"], "comfy_url": "https://comfy.example.test"},
         "prompt": {"prefix": "", "body": "", "suffix": ""},
     }
     jobs = BackgroundJobStore(studio.store.settings.database_path)

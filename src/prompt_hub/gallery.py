@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from threading import RLock
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import uuid4
 
 from PIL import Image, ImageOps
@@ -25,7 +25,7 @@ from prompt_hub.generation_evidence import EXTRACTOR_VERSION, inspect_generation
 from prompt_hub.schema_migrations import record_schema_migration
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
     from prompt_hub.background_jobs import JobContext
     from prompt_hub.config import Settings
@@ -439,23 +439,31 @@ class GalleryStore:
         return self.require_asset(asset_id)
 
     def import_mapped_output(
-        self, raw: bytes, *, root: Path, relatives: list[str], required: bool
+        self,
+        raw: bytes,
+        *,
+        root: Path,
+        relatives: list[str],
+        saved_digest: Callable[[str], bytes] | None = None,
     ) -> dict[str, Any] | None:
         digest = hashlib.sha256(raw).digest()
-        preview_pixels = None if required else _png_pixels(raw)
+        preview_pixels = None if saved_digest is None else _png_pixels(raw)
+        unverified = None
+        different = {}
         for relative in relatives:
             try:
                 original, after = _read_mapped_output(root, relative)
-            except GalleryError:
-                if required:
-                    raise
-                continue
-            if hashlib.sha256(original).digest() != digest:
-                if required:
-                    msg = "共享輸出目錄的檔案與 ComfyUI 回傳的圖片不同，請確認目錄與檔案後重試"
-                    raise GalleryError(msg)
-                if preview_pixels is None or _png_pixels(original) != preview_pixels:
+                original_digest = hashlib.sha256(original).digest()
+                if original_digest != digest and not _same_output_pixels(
+                    original, preview_pixels, exact_required=saved_digest is None
+                ):
+                    different[relative] = original_digest
                     continue
+            except GalleryError as error:
+                if saved_digest is None:
+                    raise
+                unverified = error
+                continue
             filename = Path(relative).name
             inspected = _inspect(original, filename)
             source = self.register_root(
@@ -472,6 +480,15 @@ class GalleryStore:
                 scan="studio",
             )
             return self.require_asset(asset_id)
+        if unverified is not None:
+            raise unverified
+        # Before owning a distinct preview, confirm the mapped files belong to this
+        # server. An online but incorrect mapping can contain stale namesakes.
+        if saved_digest is not None and any(
+            saved_digest(relative) != file_digest for relative, file_digest in different.items()
+        ):
+            msg = "共享輸出目錄的檔案與 ComfyUI 回傳的圖片不同，請確認目錄與檔案後重試"
+            raise GalleryError(msg)
         return None
 
     def scan_root(self, root_id: str, *, context: JobContext | None = None) -> dict[str, Any]:
@@ -949,7 +966,33 @@ def _root_from_row(row: sqlite3.Row) -> dict[str, Any]:
     return data
 
 
-def _png_pixels(raw: bytes) -> tuple[Any, ...] | None:
+class _PngPixels(NamedTuple):
+    mode: str
+    size: tuple[int, int]
+    rendering: dict[str | tuple[int, int], Any]
+    private_chunks: object
+    digest: bytes
+
+
+def _same_output_pixels(
+    original: bytes, preview: _PngPixels | None, *, exact_required: bool
+) -> bool:
+    if exact_required:
+        msg = "共享輸出目錄的檔案與 ComfyUI 回傳的圖片不同，請確認目錄與檔案後重試"
+        raise GalleryError(msg)
+    saved = _png_pixels(original)
+    if preview is not None and saved is not None:
+        if preview == saved:
+            return True
+        if preview.size != saved.size or (
+            preview.mode == saved.mode and preview.digest != saved.digest
+        ):
+            return False
+    msg = "無法核實暫存預覽與正式輸出是否相同，請檢查正式輸出的檔案和圖片格式"
+    raise GalleryError(msg)
+
+
+def _png_pixels(raw: bytes) -> _PngPixels | None:
     # Pillow decodes higher-depth RGB PNG to 8-bit. Restrict comparison to lossless,
     # single-frame 8-bit modes whose actual pixels and rendering metadata we can verify.
     if (
@@ -980,7 +1023,7 @@ def _png_pixels(raw: bytes) -> tuple[Any, ...] | None:
             # pixels, colour profiles and EXIF orientation. Comfy's graph text is nonvisual.
             rendering = {k: v for k, v in opened.info.items() if k not in {"prompt", "workflow"}}
             private = getattr(opened, "private_chunks", ())
-            return opened.mode, opened.size, rendering, private, digest.digest()
+            return _PngPixels(opened.mode, opened.size, rendering, private, digest.digest())
     except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
         return None
 

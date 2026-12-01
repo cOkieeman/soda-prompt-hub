@@ -7,6 +7,8 @@ import json
 import mimetypes
 import tempfile
 import zipfile
+from contextlib import suppress
+from ipaddress import IPv6Address, ip_address
 from pathlib import Path
 from threading import RLock
 from typing import TYPE_CHECKING, Any
@@ -106,7 +108,9 @@ def multipart(fields: dict[str, Any], files: list[tuple[str, Path]]) -> tuple[by
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
 
-def _output_endpoint(url: str) -> tuple[str, str, int, str] | None:
+def _output_endpoint(
+    url: str, *, allow_credentials: bool = False
+) -> tuple[str, str, int, str] | None:
     try:
         parts = urlsplit(url)
         port = parts.port
@@ -117,18 +121,31 @@ def _output_endpoint(url: str) -> tuple[str, str, int, str] | None:
         or not parts.hostname
         or parts.query
         or parts.fragment
-        or parts.username is not None
-        or parts.password is not None
+        or (not allow_credentials and (parts.username is not None or parts.password is not None))
     ):
         return None
     host = parts.hostname
-    if host in {"localhost", "127.0.0.1", "::1"}:
+    if host in {"localhost.", "127.0.0.1", "::1"}:
         host = "localhost"
     return (
         parts.scheme,
         host,
         port if port is not None else (443 if parts.scheme == "https" else 80),
         parts.path.rstrip("/"),
+    )
+
+
+def _is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or (
+        isinstance(address, IPv6Address)
+        and address.ipv4_mapped is not None
+        and address.ipv4_mapped.is_loopback
     )
 
 
@@ -214,22 +231,32 @@ class ImageProviderStore:
         return next((p for p in self._read()["providers"] if p["id"] == identifier), None)
 
     def mapped_output_root(
-        self, endpoint: str, system_stats: Callable[[], dict[str, Any]] | None = None
+        self,
+        endpoint: str,
+        system_stats: Callable[[], dict[str, Any]] | None = None,
+        *,
+        require_local: bool = False,
     ) -> Path | None:
         config = self._read()
         root = config.get("comfy_output_root", "")
-        requested = _output_endpoint(endpoint)
+        requested = _output_endpoint(endpoint, allow_credentials=True)
         if (
             root
             and requested
             and requested == _output_endpoint(config.get("comfy_output_url", DEFAULT_COMFY_URL))
         ):
             return Path(root)
-        if requested and requested[1] == "localhost" and system_stats is not None:
-            try:
-                return _reported_output_root(system_stats())
-            except WorkerError:
-                return None
+        if requested and _is_loopback(requested[1]):
+            discovered = None
+            if system_stats is not None:
+                with suppress(WorkerError):
+                    discovered = _reported_output_root(system_stats())
+            if require_local and discovered is None:
+                msg = (
+                    "無法確定本機 ComfyUI 的正式輸出目錄，請在設定中儲存此服務的輸出目錄映射後重試"
+                )
+                raise StudioError(msg)
+            return discovered
         return None
 
     def fill_caption_worker(self, defaults: dict[str, str]) -> None:

@@ -124,23 +124,24 @@ def test_selected_preview_uses_matching_output_or_manages_temp(
     permanent.write_bytes(stored)
     if variant != "identical":
         assert data != stored
+    earlier_outputs = (
+        [descriptor("bad.png", folder=".."), descriptor("absent.png")]
+        if variant != "one-pixel"
+        else []
+    )
     outputs = {
         "p1": {"images": [descriptor("ignore.png", "temp")]},
         "p2": {"images": [selected, descriptor("input.png", "input")]},
-        "s": {
-            "images": [
-                descriptor("bad.png", folder=".."),
-                descriptor("absent.png"),
-                descriptor("saved.png"),
-            ]
-        },
+        "s": {"images": [*earlier_outputs, descriptor("saved.png")]},
     }
     service, payload, context, downloads = mock_execution(
-        client, monkeypatch, outputs, {"temp.png": data}, selected="p2"
+        client, monkeypatch, outputs, {"temp.png": data, "saved.png": stored}, selected="p2"
     )
     service.providers.save({"comfy_output_root": str(root)})
     job = service.generation_job(payload, context)
-    assert downloads == [selected]
+    assert downloads == (
+        [selected, descriptor("saved.png")] if variant == "one-pixel" else [selected]
+    )
     item = service.store.image(payload["project_id"], job["item_ids"][0])
     assert item["provenance"]["comfy_output"] == {"node_id": "p2", **selected}
     gallery = service.store.gallery
@@ -161,10 +162,13 @@ def test_unmapped_server_manages_selected_original(client, tmp_path, monkeypatch
     root.mkdir()
     selected = descriptor("remote.png", kind)
     data = png("green")
+    outputs = {"s": {"images": [selected]}}
+    if kind == "temp":
+        outputs["other"] = {"images": [descriptor("permanent.png")]}
     service, payload, context, downloads = mock_execution(
         client,
         monkeypatch,
-        {"s": {"images": [selected]}},
+        outputs,
         {"remote.png": data},
         selected="s",
         endpoint="https://example.test/comfy",
@@ -178,6 +182,173 @@ def test_unmapped_server_manages_selected_original(client, tmp_path, monkeypatch
     assert original.parent == service.store.gallery.original_root
     assert original.read_bytes() == data
     assert not list(root.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "kind"),
+    [
+        ("http://127.0.0.1:8190", "output"),
+        ("http://localhost.:8190", "temp"),
+        ("http://[::1]:8190", "temp"),
+        ("http://127.0.0.2:8190", "output"),
+    ],
+)
+def test_loopback_with_saved_outputs_waits_for_mapping_then_reuses_task(
+    client, tmp_path, monkeypatch, endpoint, kind
+):
+    saved = descriptor("result.png")
+    selected = saved if kind == "output" else descriptor("preview.png", "temp", "")
+    outputs = {"S": {"images": [saved]}, "P": {"images": [selected]}}
+    data = png("purple")
+    service, payload, context, downloads = mock_execution(
+        client, monkeypatch, outputs, {selected["filename"]: data}, selected="P", endpoint=endpoint
+    )
+    with pytest.raises(StudioError, match="無法確定本機"):
+        service.generation_job(payload, context)
+    execution = service.store.execution(context.job_id)
+    assert (execution["state"], execution["provider_task_id"]) == ("accepted", "accepted-prompt")
+    gallery = service.store.gallery
+    assert not list(gallery.original_root.iterdir())
+    assert service.store.images(payload["project_id"], "candidate") == []
+
+    root = tmp_path / "output"
+    (root / "Krea2").mkdir(parents=True)
+    permanent = root / "Krea2" / "result.png"
+    permanent.write_bytes(data)
+    service.providers.save({"comfy_output_url": endpoint, "comfy_output_root": str(root)})
+    item_id = service.generation_job(payload, context)["item_ids"][0]
+    assert downloads == [selected, selected]
+    assert service.store.image_path(payload["project_id"], item_id) == permanent
+    assert not list(gallery.original_root.iterdir())
+
+
+def test_loopback_preview_only_manages_temp_without_mapping(client, monkeypatch):
+    selected = descriptor("preview.png", "temp", "")
+    raw = png("red")
+    service, payload, context, _ = mock_execution(
+        client, monkeypatch, {"p": {"images": [selected]}}, {"preview.png": raw}, selected="p"
+    )
+    item_id = service.generation_job(payload, context)["item_ids"][0]
+    original = service.store.image_path(payload["project_id"], item_id)
+    assert original.parent == service.store.gallery.original_root
+    assert original.read_bytes() == raw
+
+
+@pytest.mark.parametrize("endpoint", ["http://127.0.0.1:8190", "https://comfy.example.test"])
+def test_selected_preview_retries_offline_mapping_without_creating_original(
+    client, tmp_path, monkeypatch, endpoint
+):
+    root = tmp_path / "output"
+    folder = root / "Krea2"
+    folder.mkdir(parents=True)
+    selected = descriptor("preview.png", "temp", "")
+    data = png("blue", compression=1)
+    saved = folder / "same.png"
+    saved.write_bytes(png("blue", compression=8))
+    outputs = {"p": {"images": [selected]}, "s": {"images": [descriptor("same.png")]}}
+    service, payload, context, _ = mock_execution(
+        client, monkeypatch, outputs, {"preview.png": data}, selected="p", endpoint=endpoint
+    )
+    service.providers.save({"comfy_output_url": endpoint, "comfy_output_root": str(root)})
+    offline = root.rename(tmp_path / "offline")
+    with pytest.raises(GalleryError, match="找不到已映射"):
+        service.generation_job(payload, context)
+    execution = service.store.execution(context.job_id)
+    assert (execution["state"], execution["provider_task_id"]) == ("accepted", "accepted-prompt")
+    assert not list(service.store.gallery.original_root.iterdir())
+    assert service.store.images(payload["project_id"], "candidate") == []
+    offline.rename(root)
+    item_id = service.generation_job(payload, context)["item_ids"][0]
+    assert service.store.image_path(payload["project_id"], item_id) == saved
+    assert not list(service.store.gallery.original_root.iterdir())
+
+
+@pytest.mark.parametrize("unknown", ["missing", "invalid-path", "unsupported-image"])
+def test_known_different_and_unverified_output_never_create_a_second_original(
+    client, tmp_path, monkeypatch, unknown
+):
+    root = tmp_path / "output"
+    folder = root / "Krea2"
+    folder.mkdir(parents=True)
+    different = png("red", changed_pixel=True)
+    (folder / "different.png").write_bytes(different)
+    selected = descriptor("preview.png", "temp", "")
+    other = descriptor("other.png", folder=".." if unknown == "invalid-path" else "Krea2")
+    if unknown == "unsupported-image":
+        Image.new("I;16", (12, 8)).save(folder / "other.png")
+    outputs = {"p": {"images": [selected]}, "s": {"images": [other, descriptor("different.png")]}}
+    service, payload, context, _ = mock_execution(
+        client,
+        monkeypatch,
+        outputs,
+        {"preview.png": png("red"), "different.png": different},
+        selected="p",
+    )
+    service.providers.save({"comfy_output_root": str(root)})
+    if unknown == "invalid-path":
+        expected = pytest.raises(StudioError, match="檔案路徑有誤")
+    else:
+        expected = pytest.raises(
+            GalleryError, match="無法核實" if unknown == "unsupported-image" else "找不到已映射"
+        )
+    with expected:
+        service.generation_job(payload, context)
+    assert not list(service.store.gallery.original_root.iterdir())
+    assert service.store.images(payload["project_id"], "candidate") == []
+    assert service.store.execution(context.job_id)["state"] == "accepted"
+
+
+def test_preview_retries_after_mapping_with_wrong_namesake_is_corrected(
+    client, tmp_path, monkeypatch
+):
+    selected = descriptor("preview.png", "temp", "")
+    saved = descriptor("saved.png")
+    outputs = {"p": {"images": [selected]}, "s": {"images": [saved]}}
+    data = png("green")
+    wrong = tmp_path / "wrong"
+    right = tmp_path / "right"
+    for root, raw in [(wrong, png("red")), (right, data)]:
+        (root / "Krea2").mkdir(parents=True)
+        (root / "Krea2" / "saved.png").write_bytes(raw)
+    service, payload, context, downloads = mock_execution(
+        client, monkeypatch, outputs, {"preview.png": data, "saved.png": data}, selected="p"
+    )
+    service.providers.save({"comfy_output_root": str(wrong)})
+    with pytest.raises(GalleryError, match="檔案與 ComfyUI 回傳的圖片不同"):
+        service.generation_job(payload, context)
+    assert not list(service.store.gallery.original_root.iterdir())
+    execution = service.store.execution(context.job_id)
+    assert (execution["state"], execution["provider_task_id"]) == ("accepted", "accepted-prompt")
+    service.providers.save({"comfy_output_root": str(right)})
+    item_id = service.generation_job(payload, context)["item_ids"][0]
+    assert service.store.image_path(payload["project_id"], item_id) == right / "Krea2" / "saved.png"
+    assert downloads == [selected, saved, selected]
+    assert not list(service.store.gallery.original_root.iterdir())
+
+
+@pytest.mark.parametrize("include_saved_in_selection", [True, False])
+def test_distinct_previews_verify_each_saved_output_once(
+    client, tmp_path, monkeypatch, include_saved_in_selection
+):
+    first, second = descriptor("p1.png", "temp", ""), descriptor("p2.png", "temp", "")
+    saved = descriptor("saved.png")
+    files = {"p1.png": png("red"), "p2.png": png("blue"), "saved.png": png("green")}
+    outputs = {"p": {"images": [first, second]}}
+    if include_saved_in_selection:
+        outputs["p"]["images"].append(saved)
+    else:
+        outputs["s"] = {"images": [saved]}
+    root = tmp_path / "output"
+    (root / "Krea2").mkdir(parents=True)
+    (root / "Krea2" / "saved.png").write_bytes(files["saved.png"])
+    service, payload, context, downloads = mock_execution(
+        client, monkeypatch, outputs, files, selected="p"
+    )
+    service.providers.save({"comfy_output_root": str(root)})
+    job = service.generation_job(payload, context)
+    assert len(job["item_ids"]) == len(outputs["p"]["images"])
+    assert downloads == [first, second, saved]
+    assert len(list(service.store.gallery.original_root.iterdir())) == 2
 
 
 @pytest.mark.parametrize(
@@ -231,6 +402,7 @@ def test_mapped_endpoint_settings_persist_and_only_match_designated_server(clien
     assert config["comfy_output_root"] == str(root)
     service = client.app.state.studio
     assert service.providers.mapped_output_root("https://EXAMPLE.test:443/comfy/") == root
+    assert service.providers.mapped_output_root("https://user:example@example.test/comfy/") == root
     for endpoint in (
         "http://example.test/comfy",
         "https://example.test/other",
@@ -240,11 +412,16 @@ def test_mapped_endpoint_settings_persist_and_only_match_designated_server(clien
         assert service.providers.mapped_output_root(endpoint) is None
     for values in (
         {"comfy_output_url": "not a URL"},
+        {"comfy_output_url": "https://user:example@example.test/comfy/"},
         {"comfy_output_root": "missing-relative"},
         {"comfy_output_root": str(root / "missing")},
     ):
         assert client.put(settings, json=values).status_code == 422
+    root.rmdir()
+    assert client.put(settings, json={"comfy_root": str(tmp_path)}).status_code == 200
+    assert service.providers.public()["comfy_output_root"] == str(root)
     assert client.put(settings, json={"comfy_output_root": ""}).status_code == 200
+    assert service.providers.public()["comfy_root"] == str(tmp_path)
     assert service.providers.mapped_output_root("https://example.test/comfy") is None
 
 
@@ -291,6 +468,12 @@ def test_local_discovery_limits_and_manual_mapping_priority(client, tmp_path):
 
     assert providers.mapped_output_root(remote, unexpected) is None
     assert providers.mapped_output_root(local, unavailable) is None
+    with pytest.raises(StudioError, match="無法確定本機") as failure:
+        providers.mapped_output_root(
+            "http://user:example@[::1]:8190", unavailable, require_local=True
+        )
+    assert "user" not in str(failure.value)
+    assert "example" not in str(failure.value)
     for stats in (
         {},
         {"system": {}},
