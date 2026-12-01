@@ -389,8 +389,8 @@
       $(`[data-reference-mount="${kind}"]`).innerHTML = rows.map(image => {
         const options = value.reference_modes[image.item_id] || {};
         const missing = image.availability === "missing";
-        const thumbnail = missing ? "<p>圖庫索引已移除</p>" : `<img src="${escape(image.thumbnail_url || image.image_url)}" alt="${escape(image.title)}">`;
-        return `<article class="creation-reference-card">${thumbnail}<div><span>${escape(image.title)}</span><button type="button" data-canvas-remove-reference="${escape(image.item_id)}" aria-label="移除參考圖">${icon("x")}</button></div>${missing || kind === "img2img" ? "" : `<label>${kind === "precise" ? "保真度" : "強度"}<input type="range" min="0" max="1" step="0.05" value="${Number(options[kind === "precise" ? "fidelity" : "strength"] ?? .6)}" data-canvas-ref="${escape(image.item_id)}" data-canvas-ref-field="${kind === "precise" ? "fidelity" : "strength"}"></label>`}</article>`;
+        const thumbnail = missing ? "" : `<img src="${escape(image.thumbnail_url || image.image_url)}" alt="${escape(image.title)}">`;
+        return `<article class="creation-reference-card">${thumbnail}<div><span>${missing ? "圖庫索引已移除" : escape(image.title)}</span><button type="button" data-canvas-remove-reference="${escape(image.item_id)}" aria-label="移除參考圖">${icon("x")}</button></div>${missing || kind === "img2img" ? "" : `<label>${kind === "precise" ? "保真度" : "強度"}<input type="range" min="0" max="1" step="0.05" value="${Number(options[kind === "precise" ? "fidelity" : "strength"] ?? .6)}" data-canvas-ref="${escape(image.item_id)}" data-canvas-ref-field="${kind === "precise" ? "fidelity" : "strength"}"></label>`}</article>`;
       }).join("");
     }
     updateReferenceInputs();

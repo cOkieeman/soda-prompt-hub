@@ -787,11 +787,11 @@
 
   function imageCard(image, reference = false) {
     const missing = image.availability === "missing";
-    const preview = missing ? '<p class="studio-empty">圖庫索引已移除</p>' :
+    const preview = missing ? '<div class="studio-empty">圖庫索引已移除</div>' :
       `<button type="button" data-image-preview="${escape(image.item_id)}" aria-label="放大 ${escape(image.title)}"><img src="${escape(image.thumbnail_url)}" alt="${escape(image.title)}" loading="lazy" width="300" height="400"></button>`;
     return `<article class="studio-image">
       ${preview}
-      <p>${escape(image.title)}</p>
+      ${missing ? "" : `<p>${escape(image.title)}</p>`}
       ${reference ? `<label class="studio-lock"><input type="checkbox" data-reference-enabled="${image.item_id}"${image.review !== "excluded" ? " checked" : missing ? " disabled" : ""}>參與生成</label><label>用途<select data-image-role="${escape(image.item_id)}">${Object.entries(roles).map(([value,label]) => `<option value="${value}"${image.role === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>` :
         `<div class="studio-image-actions"><button type="button" data-review="approved" data-item="${image.item_id}" aria-pressed="${image.review === "approved"}"${missing ? " disabled" : ""}>採用</button><button type="button" data-review="excluded" data-item="${image.item_id}" aria-pressed="${image.review === "excluded"}">淘汰</button></div><button type="button" data-repair="${image.item_id}"${missing ? " disabled" : ""}>用此圖修正／補圖</button>`}
       </article>`;
@@ -815,7 +815,8 @@
     $("#studioCaptionImages").innerHTML = visible.map(image => {
       const missing = image.availability === "missing";
       const thumbnail = missing ? "" : `<img src="${escape(image.thumbnail_url)}" width="56" height="72" alt="">`;
-      const button = `<button type="button" data-caption-image="${escape(image.item_id)}" aria-pressed="${state.selectedImage === image.item_id}">${thumbnail}<span><span data-i18n-ignore>${escape(image.title)}</span><br><span>${image.caption_confirmed ? "已確認" : "待審核"}</span></span></button>`;
+      const label = missing ? "<span>圖庫索引已移除</span>" : `<span data-i18n-ignore>${escape(image.title)}</span>`;
+      const button = `<button type="button" data-caption-image="${escape(image.item_id)}" aria-pressed="${state.selectedImage === image.item_id}">${thumbnail}<span>${label}<br><span>${image.caption_confirmed ? "已確認" : "待審核"}</span></span></button>`;
       return taggerMode ? `<label class="studio-caption-select"><input type="checkbox" data-caption-select="${escape(image.item_id)}" aria-label="選擇此圖片"${state.captionSelection.has(image.item_id) ? " checked" : ""}${image.caption_confirmed || missing ? " disabled" : ""}>${button}</label>` : button;
     }).join("") || `<p class="studio-empty">${taggerMode ? "先導入圖片或從畫廊加入。" : "在挑圖頁採用圖片後開始標注。"}</p>`;
   }
@@ -1104,7 +1105,7 @@
     }
     $("#studioCaptionEditor").innerHTML = `<form id="studioCaptionForm" class="studio-caption-form">
       ${missing ? '<p class="studio-empty">圖庫索引已移除</p>' : `<img src="${escape(image.image_url)}" alt="${escape(image.title)}">`}
-      <div class="studio-caption-fields"><h2>${escape(image.title)}</h2>
+      <div class="studio-caption-fields">${missing ? "" : `<h2>${escape(image.title)}</h2>`}
       <label>完整描述<textarea name="long" rows="8" required>${escape(image.caption.long || "")}</textarea></label>
       <label>中等長度描述<textarea name="medium" rows="3">${escape(image.caption.medium || "")}</textarea></label>
       <label>簡短描述<textarea name="short" rows="2">${escape(image.caption.short || "")}</textarea></label>

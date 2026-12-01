@@ -8,6 +8,7 @@
 
   async function api(url,options={}) {
     const response=await fetch(url,options),data=await response.json().catch(()=>({}));
+    if(response.status===409 && options.method==='DELETE' && typeof data.detail==='string') throw new Error(data.detail);
     if(!response.ok) throw new Error(window.promptHubErrorMessage?.(data,response.status)||(typeof data.detail==='string'?data.detail:`操作失败（${response.status}）`));
     return data;
   }
