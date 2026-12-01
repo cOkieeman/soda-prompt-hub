@@ -175,7 +175,10 @@ class GalleryStore:
             row = connection.execute(
                 "SELECT * FROM gallery_assets WHERE asset_id = ?", (asset_id,)
             ).fetchone()
-        return self._decorate(row) if row is not None else None
+            if row is None:
+                return None
+            origins = self._origins_by_asset(connection, [asset_id]).get(asset_id, [])
+        return self._decorate(row, origins, online=self._resolve_original(origins) is not None)
 
     def require_asset(self, asset_id: str) -> dict[str, Any]:
         asset = self.get_asset(asset_id)
@@ -249,6 +252,7 @@ class GalleryStore:
         clause = " AND ".join(conditions)
         offset, limit = max(0, offset), min(200, max(1, limit))
         with self.connect() as connection:
+            connection.execute("BEGIN")
             total = connection.execute(
                 f"SELECT COUNT(*) FROM gallery_assets WHERE {clause}", values
             ).fetchone()[0]
@@ -257,8 +261,12 @@ class GalleryStore:
                 "ORDER BY updated_at DESC, rowid DESC LIMIT ? OFFSET ?",
                 [*values, limit, offset],
             ).fetchall()
+            origins_by_asset = self._origins_by_asset(connection, [row["asset_id"] for row in rows])
         return {
-            "items": [self._decorate(row, include_raw=False) for row in rows],
+            "items": [
+                self._decorate(row, origins_by_asset.get(row["asset_id"], []), include_raw=False)
+                for row in rows
+            ],
             "total": total,
             "offset": offset,
             "limit": limit,
@@ -706,26 +714,42 @@ class GalleryStore:
         except OSError as error:
             raise GalleryError(str(error)) from error
 
+    @staticmethod
+    def _origins_by_asset(
+        connection: sqlite3.Connection, asset_ids: list[str]
+    ) -> dict[str, list[sqlite3.Row]]:
+        grouped: dict[str, list[sqlite3.Row]] = {}
+        for row in connection.execute(
+            """SELECT o.*, r.path, r.label FROM gallery_origins o
+               LEFT JOIN gallery_roots r ON r.root_id = o.root_id
+               WHERE o.asset_id IN (SELECT value FROM json_each(?))
+               ORDER BY o.asset_id, o.root_id, o.relative_path""",
+            (json.dumps(asset_ids),),
+        ):
+            grouped.setdefault(row["asset_id"], []).append(row)
+        return grouped
+
     def resolve_asset_path(self, asset_id: str, variant: str = "original") -> Path | None:
         with self.connect() as connection:
-            row = connection.execute(
-                "SELECT * FROM gallery_assets WHERE asset_id = ?", (asset_id,)
-            ).fetchone()
-            origins = connection.execute(
-                "SELECT o.*, r.path AS root_path FROM gallery_origins o "
-                "LEFT JOIN gallery_roots r ON r.root_id = o.root_id "
-                "WHERE o.asset_id = ? AND o.missing = 0 ORDER BY o.root_id",
-                (asset_id,),
-            ).fetchall()
-        if row is None:
-            return None
-        if variant == "thumbnail":
-            name = json.loads(row["image_json"])["thumbnail_name"]
-            return _safe_child(self.thumbnail_root, name)
-        if variant != "original":
-            return None
+            if variant == "thumbnail":
+                row = connection.execute(
+                    "SELECT image_json FROM gallery_assets WHERE asset_id = ?", (asset_id,)
+                ).fetchone()
+                if row is None:
+                    return None
+                return _safe_child(
+                    self.thumbnail_root, json.loads(row["image_json"])["thumbnail_name"]
+                )
+            if variant != "original":
+                return None
+            origins = self._origins_by_asset(connection, [asset_id]).get(asset_id, [])
+        return self._resolve_original(origins)
+
+    def _resolve_original(self, origins: list[sqlite3.Row]) -> Path | None:
         for origin in origins:
-            root = Path(origin["root_path"]) if origin["root_id"] else self.original_root
+            if origin["missing"]:
+                continue
+            root = Path(origin["path"]) if origin["root_id"] else self.original_root
             candidate = _safe_child(root, origin["relative_path"])
             if candidate is None:
                 continue
@@ -796,7 +820,14 @@ class GalleryStore:
             connection.commit()
         return self.require_asset(asset_id)
 
-    def _decorate(self, row: sqlite3.Row, *, include_raw: bool = True) -> dict[str, Any]:
+    def _decorate(
+        self,
+        row: sqlite3.Row,
+        origins: list[sqlite3.Row],
+        *,
+        include_raw: bool = True,
+        online: bool | None = None,
+    ) -> dict[str, Any]:
         image = json.loads(row["image_json"])
         if not include_raw:
             metadata = image.get("metadata", {})
@@ -829,14 +860,10 @@ class GalleryStore:
                         else summary(records)
                     )
         asset_id = row["asset_id"]
-        with self.connect() as connection:
-            origins = connection.execute(
-                "SELECT o.root_id, o.relative_path, o.missing, r.path, r.label "
-                "FROM gallery_origins o LEFT JOIN gallery_roots r ON r.root_id = o.root_id "
-                "WHERE o.asset_id = ? ORDER BY o.root_id, o.relative_path",
-                (asset_id,),
-            ).fetchall()
-        availability = "online" if self.resolve_asset_path(asset_id) else "offline"
+        # Lists use the last scan. Opening the detail or original checks the file itself.
+        if online is None:
+            online = any(not origin["missing"] for origin in origins)
+        availability = "online" if online else "offline"
         analysis = json.loads(row["analysis_json"])
         stale = bool(analysis) and (
             availability == "offline" or analysis.get("source_sha256") != row["sha256"]

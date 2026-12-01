@@ -946,7 +946,7 @@
         '确认保存这次分析':'Confirm and save this analysis',
         '生成信息与文件记录':'Generation metadata and file records',
         '暂无缩略图':'No thumbnail available',
-        '原目录未连接':'Original folder offline',
+        '上次扫描未找到原图':'Original not found at last scan',
         '取消收藏':'Remove favorite',
         '收藏':'Favorite',
         '★ 已收藏':'★ Favorited',
@@ -977,7 +977,7 @@
         '已保存的分析已过期，请连接原目录后重新分析':'The saved analysis is stale. Reconnect the original folder and analyze again.',
         '已确认的分析':'Confirmed analysis',
         '还没有保存分析。先选参考用途，再按需拆解。':'No analysis saved yet. Choose a reference purpose and analyze when needed.',
-        '原目录当前未连接；这里展示已保存的缩略图。重新连接后可查看原图、分析和加入参考。':'The original folder is offline; a cached thumbnail is shown. Reconnect to view the original, analyze it, or add it as a reference.',
+        '当前无法读取原图，显示的是已保存的缩略图。请检查原文件和目录，必要时重新扫描。':'The original is currently unavailable. A cached thumbnail is shown. Check the file and its folder, then rescan if needed.',
         '无生成元数据。':'No generation metadata.',
         '旧分析已过期，不会用于 AI 场景与画风建议。请连接原目录，重新分析并确认保存。':'The old analysis is stale and will not be used for AI scene or style suggestions. Reconnect the folder, analyze again, and confirm saving.',
         '请先选择可用的看图模型':'Select an available vision model first.',
@@ -1197,6 +1197,8 @@
 
 
       const traditionalPhrases = {
+        '上次扫描未找到原图':'上次掃描未找到原圖',
+        '当前无法读取原图，显示的是已保存的缩略图。请检查原文件和目录，必要时重新扫描。':'目前無法讀取原圖，顯示的是已儲存的縮圖。請檢查原始檔案和資料夾，必要時重新掃描。',
         "面部五官":"臉部五官","数据结构":"資料結構","高级检查":"進階檢查","调用":"呼叫","绑定":"綁定","分钟":"分鐘","代码":"程式碼","肤色":"膚色","翻译":"翻譯","伪":"偽","头发":"頭髮","发色":"髮色","银发":"銀髮","关系":"關係","备注":"備註","恢复":"恢復","控制":"控制","一只":"一隻",
         "里面":"裡面","干什么":"做什麼","数据包":"資料包","程序":"程式","示例":"範例","运行":"執行","文件名":"檔名","内置":"內建",
         "搜索":"搜尋","缓存":"快取","打开":"開啟","简体中文":"簡體中文","界面语言":"介面語言","本地检索":"本機搜尋","提示词":"提示詞","视觉参考":"視覺參考",

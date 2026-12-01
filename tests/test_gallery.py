@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
 from threading import Event
@@ -154,6 +155,53 @@ def test_cancelled_scan_resumes_committed_images(gallery, tmp_path):
     assert report["unchanged"] == 1
     assert report["imported"] == 1
     assert gallery.list_assets()["total"] == 2
+
+
+def test_page_batches_origins_and_only_checks_original_when_opened(gallery, tmp_path, monkeypatch):
+    source = tmp_path / "mapped"
+    source.mkdir()
+    for shade in range(48):
+        (source / f"{shade}.png").write_bytes(_image(color=(shade, 0, 0)))
+    root = gallery.register_root({"path": str(source), "kind": "work"})
+    gallery.scan_root(root["root_id"])
+    (source / "0.png").unlink()
+    statements = []
+    connect = gallery.connect
+
+    @contextmanager
+    def counted_connect():
+        with connect() as connection:
+            connection.set_trace_callback(statements.append)
+            yield connection
+
+    monkeypatch.setattr(gallery, "connect", counted_connect)
+    page = gallery.list_assets(limit=48)
+    assert len(page["items"]) == 48
+    assert len([sql for sql in statements if sql.lstrip().startswith("SELECT")]) <= 4
+    missing = next(row for row in page["items"] if row["origins"][0]["relative_path"] == "0.png")
+    assert missing["availability"] == "online"  # Last scan.
+    assert gallery.read_asset(missing["asset_id"])["availability"] == "offline"
+    assert gallery.resolve_asset_path(missing["asset_id"]) is None
+    gallery.scan_root(root["root_id"])
+    refreshed = next(
+        row for row in gallery.list_assets()["items"] if row["asset_id"] == missing["asset_id"]
+    )
+    assert refreshed["availability"] == "offline"
+
+
+def test_thumbnail_api_reads_cache_without_opening_the_mapped_original(
+    gallery_client, gallery, monkeypatch
+):
+    client, _, _ = gallery_client
+    asset = gallery.import_bytes(_image(), filename="cached.png")
+
+    def unexpected_original_check(*_args):
+        pytest.fail("A thumbnail request probed the original")
+
+    monkeypatch.setattr(gallery, "_resolve_original", unexpected_original_check)
+    result = client.get(asset["thumbnail_url"])
+    assert result.status_code == 200
+    assert result.headers["content-type"] == "image/webp"
 
 
 def test_missing_and_changed_source_preserve_notes_and_flag_analysis(gallery, tmp_path):

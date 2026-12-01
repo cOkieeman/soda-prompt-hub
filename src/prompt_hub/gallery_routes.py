@@ -164,12 +164,18 @@ def create_gallery_router(
 
     @router.get("/api/gallery/assets/{asset_id}/media/{variant}", response_class=FileResponse)
     def media(asset_id: str, variant: Literal["original", "thumbnail"]) -> FileResponse:
+        if variant == "thumbnail":
+            thumbnail = store.resolve_asset_path(asset_id, "thumbnail")
+            if thumbnail is None:
+                raise HTTPException(
+                    status_code=404, detail="Gallery image is offline or unavailable"
+                )
+            return FileResponse(thumbnail, media_type="image/webp")
         asset = _require_asset(store, asset_id)
         path = store.resolve_asset_path(asset_id, variant)
         if path is None:
             raise HTTPException(status_code=404, detail="Gallery image is offline or unavailable")
-        content_type = asset["content_type"] if variant == "original" else "image/webp"
-        return FileResponse(path, media_type=content_type)
+        return FileResponse(path, media_type=asset["content_type"])
 
     @router.post("/api/gallery/assets/{asset_id}/reference/{project_id}")
     def attach_reference(
