@@ -196,7 +196,7 @@ function studio(fetch) {
     fetch, File:class File {}, Event, setTimeout, clearTimeout, setInterval:() => {}, URLSearchParams};
   let source = fs.readFileSync(path.join(assets, "studio.js"), "utf8");
   source = source.replace('  document.addEventListener("DOMContentLoaded", () => {',
-    '  window.testStudio = {state, markChanged, saveCurrent, persistCaptionDraft, renderCaptionEditor, previewBatch, usePreview, queueBatch, generationProgress};\n  document.addEventListener("DOMContentLoaded", () => {');
+    '  window.testStudio = {state, markChanged, saveCurrent, persistCaptionDraft, saveCaption, renderCaptionEditor, previewBatch, usePreview, queueBatch, generationProgress};\n  document.addEventListener("DOMContentLoaded", () => {');
   vm.runInNewContext(source, context);
   window.testStudio.state.project = {
     project_id:"project-1", revision:3,
@@ -312,6 +312,87 @@ test("caption typing preserves every field and confirmation per image", () => {
   assert.equal(saved.long, "long draft");
   assert.equal(saved.json, '{"regions":[]}');
   assert.equal(saved.confirmed, true);
+});
+
+for (const edit of ["unchanged", "same image", "another image", "another project", "save failed"]) {
+  test(`caption save handles a pending request with ${edit}`, async () => {
+    let finish;
+    const images = ["a","b"].map(item_id => ({
+      item_id, title:item_id, updated_at:"v1", kind:"candidate", review:"approved", caption:{},
+    }));
+    const requests = [];
+    const app = studio((url, options) => {
+      requests.push(url);
+      if (options.method !== "PUT") return Promise.resolve({ok:true,json:async () => ({images,jobs:[]})});
+      assert.equal(JSON.parse(options.body).caption.long, "submitted");
+      return new Promise(resolve => {
+        finish = () => resolve({ok:edit !== "save failed",json:async () => ({detail:"save failed"})});
+      });
+    });
+    const form = {elements:{
+      long:{value:"submitted"},medium:{value:""},short:{value:""},json:{value:"{}"},confirmed:{checked:true},
+    }};
+    app.nodes.set("#studioCaptionForm", form);
+    app.state.images = images;
+    app.state.selectedImage = "a";
+    app.persistCaptionDraft();
+    const submittedKey = "soda-studio-caption-project-1-a";
+    const saving = app.saveCaption(form);
+    if (edit === "another image") app.state.selectedImage = "b";
+    if (edit === "another project") app.state.project = {...app.state.project, project_id:"project-2"};
+    if (!["unchanged","save failed"].includes(edit)) {
+      form.elements.long.value = "edited while saving";
+      app.persistCaptionDraft();
+    }
+    finish();
+    if (edit === "save failed") await assert.rejects(saving, /save failed/);
+    else await saving;
+    assert.equal(requests[0], "/api/studio/projects/project-1/images/a");
+    if (edit === "another project") assert.equal(requests.length, 1);
+    const status = app.nodes.get("#studioCaptionSaveState").textContent;
+    if (edit === "unchanged") {
+      assert.equal(app.localStorage.getItem(submittedKey), null);
+      assert.equal(status, "標注已保存");
+    } else {
+      const activeKey = `soda-studio-caption-${app.state.project.project_id}-${app.state.selectedImage}`;
+      assert.equal(JSON.parse(app.localStorage.getItem(activeKey)).long, form.elements.long.value);
+      if (activeKey !== submittedKey) assert.equal(app.localStorage.getItem(submittedKey), null);
+      assert.notEqual(status, "標注已保存");
+    }
+  });
+}
+
+test("saving a reopened caption editor sends its edits after the earlier PUT", async () => {
+  const images = [{item_id:"a", title:"a", updated_at:"v1", kind:"candidate", review:"approved", caption:{}}];
+  const saves = [];
+  const app = studio((_url, options) => {
+    if (options.method !== "PUT") return Promise.resolve({ok:true, json:async () => ({images,jobs:[]})});
+    const body = JSON.parse(options.body);
+    return new Promise(resolve => saves.push({body, finish:() => resolve({ok:true, json:async () => ({})})}));
+  });
+  app.state.images = images;
+  app.state.selectedImage = "a";
+  const form = {elements:{long:{value:"first"},medium:{value:""},short:{value:""},json:{value:"{}"},confirmed:{checked:false}}};
+  app.nodes.set("#studioCaptionForm", form);
+  app.persistCaptionDraft();
+  const first = app.saveCaption(form);
+  const reopened = structuredClone(form);
+  reopened.elements.long.value = "second";
+  reopened.elements.confirmed.checked = true;
+  app.nodes.set("#studioCaptionForm", reopened);
+  app.persistCaptionDraft();
+  const second = app.saveCaption(reopened);
+  assert.equal(saves.length, 1);
+  saves[0].finish();
+  await first;
+  assert.equal(saves[1].body.caption.long, "second");
+  assert.equal(saves[1].body.caption_confirmed, true);
+  const key = "soda-studio-caption-project-1-a";
+  assert.equal(JSON.parse(app.localStorage.getItem(key)).long, "second");
+  saves[1].finish();
+  await second;
+  assert.equal(app.localStorage.getItem(key), null);
+  assert.equal(app.nodes.get("#studioCaptionSaveState").textContent, "標注已保存");
 });
 
 function theme(saved, darkSystem = false) {
@@ -472,6 +553,95 @@ test("online gallery tab is restored from its explicit URL", () => {
   const app=navigation("http://localhost/?view=gallery&tab=online");
   assert.equal(app.nav.read().tab,"online");
   assert.equal(app.nav.read().view,"gallery");
+});
+
+async function onlineMediaFixture() {
+  const nodes = new Map(), saves = [], used = [];
+  const node = () => ({
+    textContent:"", value:"", selectedOptions:[], appendChild() {}, removeAttribute() {}, setAttribute() {},
+    addEventListener(type, handler) { this[type] = handler; },
+    showModal() { this.open = true; }, close() { this.open = false; },
+  });
+  const get = selector => {
+    if (!nodes.has(selector)) nodes.set(selector, node());
+    return nodes.get(selector);
+  };
+  const dialog = node();
+  const document = {body:node(),querySelector:get,querySelectorAll:() => [],createElement:tag => tag === "dialog" ? dialog : node()};
+  const window = {SodaWorkbench:{
+    addToDataset:async ([id]) => used.push(["dataset", id]),
+    repair:async id => used.push(["reverse", id]),
+  }};
+  const item = {source:"aitag",id:"entry",original_url:"0.png",media:[{url:"0.png"},{url:"1.png"}]};
+  const fetch = (url, options) => {
+    if (url.endsWith("/save")) return new Promise(resolve => {
+      const body = JSON.parse(options.body);
+      saves.push({body, finish:(ok = true) => resolve({ok,json:async () => ({asset_id:"asset-" + body.media_index,detail:"save failed"})})});
+    });
+    const result = url.endsWith("/account") ? {} : url.includes("/search?") ? {items:[item]} : item;
+    return Promise.resolve({ok:true,json:async () => result});
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(assets, "online_gallery.js"), "utf8"), {
+    document, window, fetch, localStorage:storage(), AbortController, URLSearchParams,
+  });
+  const click = (selector, dataset) => {
+    const currentTarget = get(selector);
+    return currentTarget.click({currentTarget,target:{closest:() => ({dataset})}});
+  };
+  await window.SodaOnlineGallery.open("online");
+  click("#onlineGrid", {onlineOpen:"0"});
+  await new Promise(resolve => setImmediate(resolve));
+  return {saves, used, dialog, get, save:() => click("#onlineSave"),
+    select:index => click("#onlineMediaChoices", {onlineMedia:String(index)}),
+    dataset:() => click("#onlineDataset"), reverse:() => window.SodaOnlineGallery.reverse()};
+}
+
+for (const destination of ["dataset", "reverse"]) {
+  test(`online ${destination} uses the selected medium after a late save`, async () => {
+    const gallery = await onlineMediaFixture();
+    const first = gallery.save();
+    gallery.select(1);
+    gallery.saves[0].finish();
+    await first;
+    assert.equal(gallery.get("#onlineDetailStatus").textContent, "");
+    const saving = gallery.save();
+    const sending = gallery[destination]();
+    assert.deepEqual(gallery.saves.map(save => save.body), [
+      {source:"aitag", id:"entry", media_index:0}, {source:"aitag", id:"entry", media_index:1},
+    ]);
+    gallery.saves[1].finish();
+    await Promise.all([saving, sending]);
+    assert.deepEqual(gallery.used, [[destination, "asset-1"]]);
+    assert.equal(gallery.dialog.open, false);
+  });
+
+  test(`switching media during online ${destination} leaves the new selection open`, async () => {
+    const gallery = await onlineMediaFixture();
+    const sending = gallery[destination]();
+    gallery.select(1);
+    const saving = gallery.save();
+    gallery.saves[1].finish();
+    await saving;
+    gallery.saves[0].finish();
+    await sending;
+    assert.deepEqual(gallery.used, []);
+    assert.equal(gallery.dialog.open, true);
+    await gallery[destination]();
+    assert.equal(gallery.saves.length, 2);
+    assert.deepEqual(gallery.used, [[destination, "asset-1"]]);
+  });
+}
+
+test("online gallery can retry a failed save for the same medium", async () => {
+  const gallery = await onlineMediaFixture();
+  const failed = gallery.save();
+  gallery.saves[0].finish(false);
+  await failed;
+  assert.equal(gallery.get("#onlineDetailStatus").textContent, "save failed");
+  const retry = gallery.dataset();
+  gallery.saves[1].finish();
+  await retry;
+  assert.deepEqual(gallery.used, [["dataset", "asset-0"]]);
 });
 
 test("launcher quality and UC presets follow the selected model and preserve user text", () => {

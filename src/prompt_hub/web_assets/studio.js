@@ -33,6 +33,7 @@
   const draftKey = id => "soda-studio-draft-" + id;
   const previewKey = id => "soda-studio-preview-" + id;
   const captionKey = id => "soda-studio-caption-" + state.project.project_id + "-" + id;
+  const captionSaves = new Map();
 
   async function api(path, options = {}) {
     const headers = {...options.headers};
@@ -1191,16 +1192,60 @@
     URL.revokeObjectURL(anchor.href);
   }
 
+  function captionFormValues(form) {
+    const value = {confirmed:form.elements.confirmed.checked};
+    ["long","medium","short","json"].forEach(name => { value[name] = form.elements[name].value; });
+    return value;
+  }
+
   function persistCaptionDraft() {
     const form = $("#studioCaptionForm");
     if (!form || !state.selectedImage) return;
     const image = state.images.find(item => item.item_id === state.selectedImage);
-    const value = {updated_at:image.updated_at,confirmed:form.elements.confirmed.checked};
-    ["long","medium","short","json"].forEach(name => { value[name] = form.elements[name].value; });
+    const value = {updated_at:image.updated_at, ...captionFormValues(form)};
     try {
       localStorage.setItem(captionKey(state.selectedImage), JSON.stringify(value));
       $("#studioCaptionSaveState").textContent = "標注草稿已保留，完成審核後點保存";
     } catch { notice("標注草稿空間不足，請點保存標注。", true); }
+  }
+
+  async function saveCaption(form) {
+    const projectId = state.project.project_id;
+    const imageId = state.selectedImage;
+    const key = captionKey(imageId);
+    const values = captionFormValues(form);
+    const caption = JSON.parse(values.json || "{}");
+    ["long","medium","short"].forEach(name => { caption[name] = values[name]; });
+    if (caption.graph) {
+      caption.graph.detail_caption = caption.long;
+      caption.graph.short_caption = caption.short;
+      const root = caption.graph.vertices?.find(vertex => vertex.label === "image");
+      if (root) (root.descs || []).forEach(description => {
+        if (description.label === "detail") description.text = caption.long;
+        if (description.label === "short") description.text = caption.short;
+      });
+    }
+    const body = {caption, caption_confirmed:values.confirmed};
+    const submit = () => api(`/projects/${projectId}/images/${imageId}`, {method:"PUT", body});
+    const previous = captionSaves.get(key);
+    const request = previous ? previous.then(submit, submit) : submit();
+    captionSaves.set(key, request);
+    try {
+      await request;
+    } finally {
+      if (captionSaves.get(key) === request) captionSaves.delete(key);
+    }
+    if (captionSaves.has(key)) return;
+    try {
+      const draft = JSON.parse(localStorage.getItem(key) || "null");
+      if (draft && Object.keys(values).every(name => draft[name] === values[name])) localStorage.removeItem(key);
+    } catch { /* The server save also works without browser storage. */ }
+    const currentForm = $("#studioCaptionForm");
+    if (state.project?.project_id === projectId && state.selectedImage === imageId && currentForm
+        && JSON.stringify(captionFormValues(currentForm)) === JSON.stringify(values)) {
+      $("#studioCaptionSaveState").textContent = "標注已保存";
+    }
+    if (state.project?.project_id === projectId) await refreshImages();
   }
 
   function renderExports(exports) {
@@ -1719,23 +1764,7 @@
       if (event.target.id !== "studioCaptionForm") return;
       event.preventDefault();
       const form = event.target;
-      action(event.submitter || form.querySelector('[type="submit"]'), async () => {
-        const caption = JSON.parse(form.elements.json.value || "{}");
-        ["long","medium","short"].forEach(name => { caption[name] = form.elements[name].value; });
-        if (caption.graph) {
-          caption.graph.detail_caption = caption.long;
-          caption.graph.short_caption = caption.short;
-          const root = caption.graph.vertices?.find(vertex => vertex.label === "image");
-          if (root) (root.descs || []).forEach(description => {
-            if (description.label === "detail") description.text = caption.long;
-            if (description.label === "short") description.text = caption.short;
-          });
-        }
-        await api(`/projects/${state.project.project_id}/images/${state.selectedImage}`, {method:"PUT",body:{caption,caption_confirmed:form.elements.confirmed.checked}});
-        localStorage.removeItem(captionKey(state.selectedImage));
-        $("#studioCaptionSaveState").textContent = "標注已保存";
-        await refreshImages();
-      });
+      action(event.submitter || form.querySelector('[type="submit"]'), () => saveCaption(form));
     });
     $("#studioWorkflowFile").addEventListener("change", event => {
       const file = event.target.files[0];
