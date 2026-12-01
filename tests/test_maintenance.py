@@ -12,10 +12,14 @@ from fastapi.testclient import TestClient
 
 from prompt_hub import maintenance
 from prompt_hub.api import create_app
+from prompt_hub.config import Settings
 from prompt_hub.creative import CreativeStore
 from prompt_hub.database import PromptDatabase
 from prompt_hub.embedding_index import EmbeddingIndexStore
+from prompt_hub.gallery import GalleryStore
+from prompt_hub.local_sources import mapped_source_path, save_local_source_mapping
 from prompt_hub.maintenance import BackupManager, MaintenanceError, doctor, verify_backup
+from prompt_hub.studio_store import StudioStore
 
 
 def test_backup_git_uses_runtime_path_without_console(settings, tmp_path, monkeypatch) -> None:
@@ -161,6 +165,36 @@ def test_backup_verify_and_restore_to_new_directory(settings, tmp_path) -> None:
         assert (restored / relative_path).read_text(encoding="utf-8") == content
     restored_projects = CreativeStore(restored / "database" / "prompt-library.sqlite")
     assert restored_projects.list_projects()[0]["title"] == "备份验收项目"
+
+
+def test_restore_reopens_studio_draft_wordlists_and_source_mapping(settings, tmp_path):
+    projects = CreativeStore(settings.database_path)
+    projects.initialize()
+    studio = StudioStore(settings, projects, GalleryStore(settings))
+    draft_id = studio.generation_draft("comfyui")["project_id"]
+    studio.save_project(draft_id, {"studio": {"body": "morning fog"}})
+    studio.save_wordlist("weather/fog", "mist\nhaze")
+    external = tmp_path / "external"
+    external.mkdir()
+    (external / "external-only.txt").write_text("leave at source", encoding="utf-8")
+    save_local_source_mapping(settings, "sd-wildcards", external)
+
+    manager = BackupManager(settings)
+    backup = tmp_path / "snapshot"
+    manager.create(backup)
+    restored = tmp_path / "restored"
+    manager.restore_to_new_directory(backup, restored)
+    config = Settings(
+        restored, restored / "database/prompt-library.sqlite", restored / "sources/git"
+    )
+    restored_studio = StudioStore(config, CreativeStore(config.database_path), GalleryStore(config))
+    draft = restored_studio.generation_draft("comfyui")
+    assert (draft["project_id"], draft["studio"]["body"]) == (draft_id, "morning fog")
+    assert restored_studio.wordlists() == [
+        {"name": "weather/fog", "content": "mist\nhaze", "count": 2}
+    ]
+    assert mapped_source_path(config, "sd-wildcards", config.git_sources_root) == external
+    assert not list(restored.rglob("external-only.txt"))
 
 
 def test_backup_rejects_tampering_and_nonempty_restore_target(settings, tmp_path) -> None:

@@ -6,7 +6,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,8 +23,12 @@ BACKUP_FORMAT = "soda-prompt-hub-backup-v1"
 MANIFEST_NAME = "manifest.json"
 MIN_FREE_GIB = 5
 HTTP_OK = 200
+STUDIO_DRAFT_MAP = "studio/generation-drafts.json"
 PERSONAL_ROOTS = (
     "private",
+    STUDIO_DRAFT_MAP,
+    "studio/wildcards",
+    "sources/local-sources.json",
     "sources/imports",
     "sources/web",
     "sources/api",
@@ -94,10 +98,17 @@ class BackupManager:
         payload = temporary / "payload"
         try:
             payload.mkdir(parents=True, exist_ok=False)
+            # Studio commits a new draft to SQLite before publishing its pointer.
+            # Copy the pointer first so it cannot reference a draft newer than the snapshot.
+            library = self.settings.library_root.resolve()
+            draft_map = library / STUDIO_DRAFT_MAP
+            if draft_map.is_file() and draft_map.resolve().is_relative_to(library):
+                _copy_tree(draft_map, payload / STUDIO_DRAFT_MAP)
             sqlite_reports = self._snapshot_databases(payload)
             copied_bytes = sum(
                 path.stat().st_size
                 for path in (
+                    payload / STUDIO_DRAFT_MAP,
                     payload / "database" / "prompt-library.sqlite",
                     payload / "indexes" / "embeddings" / "embeddings.sqlite",
                 )
@@ -118,7 +129,11 @@ class BackupManager:
                 if context:
                     context.raise_if_cancelled()
                 source = self.settings.library_root / relative
-                if source.exists():
+                if (
+                    relative != STUDIO_DRAFT_MAP
+                    and source.resolve().is_relative_to(library)
+                    and source.exists()
+                ):
                     excluded = tuple(
                         self.settings.library_root / cache_root
                         for cache_root in REBUILDABLE_CACHE_ROOTS
@@ -282,6 +297,30 @@ def doctor(settings: Settings, *, service_url: str = "http://127.0.0.1:8765") ->
     return {"ok": all(item["ok"] for item in checks), "checked_at": _now(), "checks": checks}
 
 
+def _backup_files(root: Path, excluded: tuple[Path, ...] = ()) -> Iterator[Path]:
+    if root.is_symlink() or root.is_junction() or root in excluded:
+        return
+    if root.is_file():
+        yield root
+        return
+    if not root.exists():
+        return
+
+    def raise_walk_error(error: OSError) -> None:
+        raise error
+
+    for directory, subdirs, files in root.walk(on_error=raise_walk_error):
+        subdirs[:] = [
+            name
+            for name in subdirs
+            if directory / name not in excluded and not (directory / name).is_junction()
+        ]
+        for name in files:
+            path = directory / name
+            if not path.is_symlink() and path.is_file():
+                yield path
+
+
 def _copy_tree(
     source: Path,
     destination: Path,
@@ -289,29 +328,19 @@ def _copy_tree(
     excluded_roots: tuple[Path, ...] = (),
     on_file: Callable[[int, str], None] | None = None,
 ) -> None:
-    if source.is_symlink():
+    if source.is_symlink() or source.is_junction():
         return
-    resolved_exclusions = tuple(path.resolve() for path in excluded_roots)
-    if any(source.resolve().is_relative_to(path) for path in resolved_exclusions):
-        return
-    if source.is_file():
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, destination)
-        if on_file:
-            on_file(source.stat().st_size, source.name)
-        return
-    destination.mkdir(parents=True, exist_ok=True)
-    for path in sorted(source.rglob("*")):
-        if path.is_symlink() or not path.is_file():
-            continue
-        resolved = path.resolve()
-        if any(resolved.is_relative_to(root) for root in resolved_exclusions):
-            continue
+    if source.is_dir():
+        destination.mkdir(parents=True, exist_ok=True)
+    for path in _backup_files(source, excluded_roots):
         target = destination / path.relative_to(source)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, target)
         if on_file:
-            on_file(path.stat().st_size, path.relative_to(source).as_posix())
+            on_file(
+                path.stat().st_size,
+                path.name if path == source else path.relative_to(source).as_posix(),
+            )
 
 
 def _file_manifest(
@@ -342,20 +371,14 @@ def _selected_size(library_root: Path) -> int:
             library_root / "indexes" / "embeddings" / "embeddings.sqlite",
         )
     )
-    total = 0
-    excluded = tuple((library_root / relative).resolve() for relative in REBUILDABLE_CACHE_ROOTS)
-    for root in selected:
-        if root.is_file():
-            total += root.stat().st_size
-        elif root.is_dir():
-            total += sum(
-                path.stat().st_size
-                for path in root.rglob("*")
-                if path.is_file()
-                and not path.is_symlink()
-                and not any(path.resolve().is_relative_to(item) for item in excluded)
-            )
-    return total
+    excluded = tuple(library_root / relative for relative in REBUILDABLE_CACHE_ROOTS)
+    library = library_root.resolve()
+    return sum(
+        path.stat().st_size
+        for root in selected
+        if root.resolve().is_relative_to(library)
+        for path in _backup_files(root, excluded)
+    )
 
 
 def _sha256(path: Path) -> str:
