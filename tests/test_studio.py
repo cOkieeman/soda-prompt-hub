@@ -607,6 +607,9 @@ def test_accepted_comfy_job_recovers_without_submitting_again(studio, monkeypatc
         def queue_prompt(self, *_args, **_kwargs):
             pytest.fail("Recovered task must use its stored prompt id")
 
+        def system_stats(self):
+            return {}
+
         def history(self, identifier):
             assert identifier == "owned-prompt"
             return {
@@ -667,7 +670,10 @@ def test_confirmed_comfy_error_preserves_node_and_retries_with_new_id(studio, mo
         return "new"
 
     client = SimpleNamespace(
-        history=history, queue_prompt=queue, download_output=lambda _: picture()
+        history=history,
+        queue_prompt=queue,
+        download_output=lambda _: picture(),
+        system_stats=dict,
     )
     monkeypatch.setattr("prompt_hub.studio_service.ComfyUIClient", lambda *_, **__: client)
     runner = BackgroundJobRunner(jobs, {"studio_generate": studio.generation_job})

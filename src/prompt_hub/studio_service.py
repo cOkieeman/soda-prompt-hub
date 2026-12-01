@@ -16,6 +16,7 @@ from PIL import Image
 
 from prompt_hub.dataset_workspace import _near_duplicate_groups, _phash
 from prompt_hub.studio_export import native_moss_export
+from prompt_hub.studio_outputs import ComfyImage, collect_comfy_images
 from prompt_hub.studio_prompts import prepare_batch
 from prompt_hub.studio_providers import (
     ImageProviderStore,
@@ -152,8 +153,11 @@ class StudioService:
         ]
         recipe["_reference_options"] = reference_options(recipe, payload.get("references", []))
         context.update(0, 1, "正在準備生成任務")
+        output_root = None
         if recipe["backend"] == "comfyui":
-            images = self._comfy_images(payload, recipe, prompt, references, context, execution)
+            images, output_root = self._comfy_images(
+                payload, recipe, prompt, references, context, execution
+            )
         else:
             response_path = self.store.root / "responses" / f"{context.job_id}.json"
             if response_path.is_file():
@@ -194,11 +198,14 @@ class StudioService:
             msg = "服務沒有返回圖片，請檢查工作流的保存節點"
             raise StudioError(msg)
         item_ids = []
-        for index, raw in enumerate(images):
+        for index, result in enumerate(images):
             image = self.store.add_image(
                 project_id,
-                raw,
+                result.raw if isinstance(result, ComfyImage) else result,
                 f"generated-{context.job_id}-{index}.png",
+                gallery_asset=result.mapped_asset(self.store.gallery, output_root)
+                if isinstance(result, ComfyImage)
+                else None,
                 provenance={
                     "job_id": context.job_id,
                     "created_at": now(),
@@ -218,6 +225,11 @@ class StudioService:
                     ],
                     "parent_item_id": recipe.get("repair_parent", ""),
                     "request": request_evidence(recipe.get("_effective_request", {})),
+                    **(
+                        {"comfy_output": result.provenance()}
+                        if isinstance(result, ComfyImage)
+                        else {}
+                    ),
                 },
             )
             if image["title"].startswith("generated-"):
@@ -244,7 +256,7 @@ class StudioService:
         references: list[tuple[str, Path]],
         context: JobContext,
         execution: dict[str, Any] | None,
-    ) -> list[bytes]:
+    ) -> tuple[list[ComfyImage], Path | None]:
         client = ComfyUIClient(recipe["comfy_url"], timeout=30)
         if execution and execution["state"] == "submitting":
             msg = "上次 ComfyUI 提交狀態待核對，請先查看 ComfyUI 佇列"
@@ -328,14 +340,13 @@ class StudioService:
                         "failed",
                     )
                     raise StudioError(msg)
-                results = [
-                    image
-                    for output in record.get("outputs", {}).values()
-                    for image in output.get("images", [])
-                    if image.get("type", "output") == "output"
-                ]
-                if status.get("completed", bool(results)):
-                    return [client.download_output(image) for image in results]
+                outputs = record.get("outputs", {})
+                if status.get("completed", bool(outputs)):
+                    selected = payload.get("comfy_output_node") or recipe.get("comfy_output_node")
+                    return (
+                        collect_comfy_images(client, outputs, selected),
+                        self.providers.mapped_output_root(recipe["comfy_url"], client.system_stats),
+                    )
             time.sleep(1)
         msg = "ComfyUI 任務超過等候時間，服務端任務識別已保存"
         raise StudioError(msg)

@@ -9,7 +9,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 from threading import RLock
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -23,6 +23,10 @@ from prompt_hub.model_connections import (
     validate_model_base_url,
 )
 from prompt_hub.studio_store import StudioError, write_json
+from prompt_hub.windows_worker_core import WorkerError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 MAX_RESPONSE_BYTES = 120 * 1024 * 1024
 _PROVIDER_LOCK = RLock()
@@ -35,6 +39,7 @@ NOVELAI_CLIENT_HEADERS = {
 
 MASK_BINARY_THRESHOLD = 155
 MAX_PRECISE_REFERENCE_EDGE = 4096
+DEFAULT_COMFY_URL = "http://127.0.0.1:8190"
 NAI_CHARACTER_VERSION = 4
 NAI_V45 = 4.5
 NAI_V5 = 5
@@ -101,6 +106,81 @@ def multipart(fields: dict[str, Any], files: list[tuple[str, Path]]) -> tuple[by
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
 
+def _output_endpoint(url: str) -> tuple[str, str, int, str] | None:
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    if (
+        parts.scheme not in {"http", "https"}
+        or not parts.hostname
+        or parts.query
+        or parts.fragment
+        or parts.username is not None
+        or parts.password is not None
+    ):
+        return None
+    host = parts.hostname
+    if host in {"localhost", "127.0.0.1", "::1"}:
+        host = "localhost"
+    return (
+        parts.scheme,
+        host,
+        port if port is not None else (443 if parts.scheme == "https" else 80),
+        parts.path.rstrip("/"),
+    )
+
+
+def _save_output_mapping(config: dict[str, Any], values: dict[str, Any]) -> None:
+    if not {"comfy_output_root", "comfy_output_url"} & values.keys():
+        return
+    raw = str(values.get("comfy_output_root", config.get("comfy_output_root", ""))).strip()
+    endpoint = (
+        str(
+            values.get("comfy_output_url", config.get("comfy_output_url", DEFAULT_COMFY_URL))
+        ).strip()
+        or DEFAULT_COMFY_URL
+    )
+    if _output_endpoint(endpoint) is None:
+        msg = "請填寫共享輸出目錄對應的 ComfyUI HTTP 地址"
+        raise StudioError(msg)
+    if raw:
+        root = Path(raw).expanduser()
+        if (
+            not root.is_absolute()
+            or not root.is_dir()
+            or root.resolve() in (Path(root.anchor), Path.home().resolve())
+        ):
+            msg = "請填寫可讀的 ComfyUI 共享輸出目錄絕對路徑"
+            raise StudioError(msg)
+        raw = str(root.resolve())
+    config.update(comfy_output_root=raw, comfy_output_url=endpoint)
+
+
+def _reported_output_root(stats: dict[str, Any]) -> Path | None:
+    system = stats.get("system")
+    argv = system.get("argv") if isinstance(system, dict) else None
+    if not isinstance(argv, list):
+        return None
+    value = ""
+    for i, arg in enumerate(argv):
+        if arg == "--output-directory" and i + 1 < len(argv):
+            value = argv[i + 1]
+        elif isinstance(arg, str) and arg.startswith("--output-directory="):
+            value = arg.partition("=")[2]
+    if not isinstance(value, str) or not value.isprintable() or value.startswith(("//", "\\\\")):
+        return None
+    root = Path(value)
+    if (
+        root.is_absolute()
+        and root not in (Path(root.anchor), Path.home())
+        and ".." not in root.parts
+    ):
+        return root
+    return None
+
+
 class ImageProviderStore:
     def __init__(self, root: Path) -> None:
         self.path = root / "private" / "image-providers.json"
@@ -119,6 +199,8 @@ class ImageProviderStore:
         value = self._read()
         return {
             "comfy_root": value.get("comfy_root", ""),
+            "comfy_output_root": value.get("comfy_output_root", ""),
+            "comfy_output_url": value.get("comfy_output_url", DEFAULT_COMFY_URL),
             "caption_worker": value.get("caption_worker", {}),
             "providers": [
                 {key: item for key, item in provider.items() if key != "api_key"}
@@ -130,6 +212,25 @@ class ImageProviderStore:
     def get_provider(self, identifier: str) -> dict[str, Any] | None:
         """Read a private record for trusted services, including account refresh."""
         return next((p for p in self._read()["providers"] if p["id"] == identifier), None)
+
+    def mapped_output_root(
+        self, endpoint: str, system_stats: Callable[[], dict[str, Any]] | None = None
+    ) -> Path | None:
+        config = self._read()
+        root = config.get("comfy_output_root", "")
+        requested = _output_endpoint(endpoint)
+        if (
+            root
+            and requested
+            and requested == _output_endpoint(config.get("comfy_output_url", DEFAULT_COMFY_URL))
+        ):
+            return Path(root)
+        if requested and requested[1] == "localhost" and system_stats is not None:
+            try:
+                return _reported_output_root(system_stats())
+            except WorkerError:
+                return None
+        return None
 
     def fill_caption_worker(self, defaults: dict[str, str]) -> None:
         with self._lock:
@@ -147,6 +248,7 @@ class ImageProviderStore:
             config = self._read()
             if "comfy_root" in values:
                 config["comfy_root"] = str(values["comfy_root"])[:2000]
+            _save_output_mapping(config, values)
             if "caption_worker" in values:
                 worker = values["caption_worker"]
                 if not isinstance(worker, dict) or worker.get("device", "cpu") not in {

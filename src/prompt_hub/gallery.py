@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -16,6 +17,7 @@ from PIL import Image, ImageOps
 from prompt_hub.comfy_results import (
     INVALID_METADATA_NUMBER_WARNING,
     MAX_COMFY_IMAGE_BYTES,
+    MAX_COMFY_IMAGE_PIXELS,
     ComfyResultError,
     inspect_comfy_image,
 )
@@ -134,6 +136,7 @@ class GalleryStore:
             message = "画廊来源目录不能包含 Hub 的画廊派生目录"
             raise GalleryError(message)
         with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
             known = connection.execute(
                 "SELECT * FROM gallery_roots WHERE path = ?", (str(path),)
             ).fetchone()
@@ -434,6 +437,42 @@ class GalleryStore:
             scan="upload",
         )
         return self.require_asset(asset_id)
+
+    def import_mapped_output(
+        self, raw: bytes, *, root: Path, relatives: list[str], required: bool
+    ) -> dict[str, Any] | None:
+        digest = hashlib.sha256(raw).digest()
+        preview_pixels = None if required else _png_pixels(raw)
+        for relative in relatives:
+            try:
+                original, after = _read_mapped_output(root, relative)
+            except GalleryError:
+                if required:
+                    raise
+                continue
+            if hashlib.sha256(original).digest() != digest:
+                if required:
+                    msg = "共享輸出目錄的檔案與 ComfyUI 回傳的圖片不同，請確認目錄與檔案後重試"
+                    raise GalleryError(msg)
+                if preview_pixels is None or _png_pixels(original) != preview_pixels:
+                    continue
+            filename = Path(relative).name
+            inspected = _inspect(original, filename)
+            source = self.register_root(
+                {"path": str(root), "label": "ComfyUI output", "kind": "work"}
+            )
+            inspected.pop("suffix")
+            asset_id, _ = self._save_image(inspected, filename=filename, kind="work", raw=original)
+            self._record_origin(
+                root_id=source["root_id"],
+                relative=relative,
+                asset_id=asset_id,
+                size=after.st_size,
+                mtime=after.st_mtime_ns,
+                scan="studio",
+            )
+            return self.require_asset(asset_id)
+        return None
 
     def scan_root(self, root_id: str, *, context: JobContext | None = None) -> dict[str, Any]:
         root = self.require_root(root_id)
@@ -908,6 +947,67 @@ def _root_from_row(row: sqlite3.Row) -> dict[str, Any]:
     data["recursive"] = bool(data["recursive"])
     data["availability"] = "online" if _safe_root(Path(data["path"])) else "offline"
     return data
+
+
+def _png_pixels(raw: bytes) -> tuple[Any, ...] | None:
+    # Pillow decodes higher-depth RGB PNG to 8-bit. Restrict comparison to lossless,
+    # single-frame 8-bit modes whose actual pixels and rendering metadata we can verify.
+    if (
+        len(raw) > MAX_COMFY_IMAGE_BYTES
+        or not raw.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+        or not raw.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82")
+        or raw[24:25] != b"\x08"
+    ):
+        return None
+    try:
+        with Image.open(BytesIO(raw)) as checked:
+            checked.verify()
+        with Image.open(BytesIO(raw)) as opened:
+            if (
+                opened.mode not in {"L", "LA", "RGB", "RGBA"}
+                or opened.width * opened.height > MAX_COMFY_IMAGE_PIXELS
+                or getattr(opened, "n_frames", 1) != 1
+            ):
+                return None
+            opened.load()
+            digest = hashlib.sha256()
+            stripe = 64
+            for y in range(0, opened.height, stripe):
+                digest.update(
+                    opened.crop((0, y, opened.width, min(y + stripe, opened.height))).tobytes()
+                )
+            # Preserve metadata that may affect rendering, including palettes of transparent
+            # pixels, colour profiles and EXIF orientation. Comfy's graph text is nonvisual.
+            rendering = {k: v for k, v in opened.info.items() if k not in {"prompt", "workflow"}}
+            private = getattr(opened, "private_chunks", ())
+            return opened.mode, opened.size, rendering, private, digest.digest()
+    except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+        return None
+
+
+def _read_mapped_output(root: Path, relative: str) -> tuple[bytes, os.stat_result]:
+    candidate = _safe_child(root, relative)
+    if candidate is None:
+        msg = "找不到已映射的 ComfyUI 成圖，請確認共享輸出目錄後重試"
+        raise GalleryError(msg)
+    try:
+        with candidate.open("rb") as handle:
+            before = os.fstat(handle.fileno())
+            data = handle.read(MAX_COMFY_IMAGE_BYTES + 1)
+        after = candidate.stat()
+    except OSError as error:
+        msg = "無法讀取已映射的 ComfyUI 成圖，請確認共享輸出目錄後重試"
+        raise GalleryError(msg) from error
+    if (
+        before.st_size != len(data)
+        or len(data) > MAX_COMFY_IMAGE_BYTES
+        or before.st_size != after.st_size
+        or before.st_mtime_ns != after.st_mtime_ns
+        or not os.path.samestat(before, after)
+    ):
+        msg = "共享輸出目錄的檔案與 ComfyUI 回傳的圖片不同，請確認目錄與檔案後重試"
+        raise GalleryError(msg)
+    return data, after
 
 
 def _safe_root(root: Path) -> bool:
