@@ -26,6 +26,7 @@
   host.appendChild(side);
   const dialog = document.createElement("dialog");
   dialog.className = "library-image-dialog";
+  dialog.setAttribute("aria-labelledby", "libraryImageTitle");
   dialog.innerHTML = '<header><strong id="libraryImageTitle"></strong><button type="button" id="libraryImageClose">关闭</button></header><img id="libraryLargeImage" alt="">';
   document.body.appendChild(dialog);
   const find = selector => side.querySelector(selector);
@@ -177,6 +178,13 @@
     if (!button) return;
     const item = results[Number(button.dataset.libraryIndex ?? button.dataset.libraryInspect)];
     inspect(item);
+    if (button.hasAttribute("data-library-inspect")) {
+      const heading = find("#libraryDetail h3");
+      heading.tabIndex = -1;
+      heading.focus({preventScroll:true});
+      heading.scrollIntoView({block:"nearest"});
+      return;
+    }
     if (button.hasAttribute("data-library-index")) {
       const index = selection.findIndex(selected => key(selected) === key(item));
       if (index < 0) selection.push({...item,weight:1,editionKey:editionFor(item)?.key});
