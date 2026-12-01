@@ -442,11 +442,13 @@
   }
 
   function bindStudioWorkflow(recipe, workflow) {
-    recipe.workflow_id = workflow.profile_id;
-    recipe.bindings = structuredClone(workflow.bindings);
+    recipe.workflow_id = workflow?.profile_id || "";
+    recipe.bindings = structuredClone(workflow?.bindings || {});
     recipe.comfy_output_node = "";
     recipe.overrides = {};
     recipe.branches = {};
+    recipe.reference_bindings = {};
+    if (!workflow) return;
     const v2 = wildcardV2Active(recipe);
     for (const [name, value] of Object.entries(workflow.source_values || {})) {
       if (v2 && v2SamplingFields.has(name)) continue;
@@ -1218,8 +1220,9 @@
     const config = state.bootstrap.connections;
     $("#studioConnectionList").innerHTML = config.providers.map(provider => `<div class="studio-connection"><span><strong data-i18n-ignore>${escape(provider.label)}</strong><br><span data-i18n-ignore>${escape(provider.model)}</span> · <span>${provider.has_api_key ? "已保存憑證" : "未填憑證"}</span></span><div class="studio-connection-actions"><button type="button" data-edit-provider="${escape(provider.id)}">編輯</button><button type="button" data-delete-provider="${escape(provider.id)}">刪除</button></div></div>`).join("") || '<p class="studio-empty">加入已有的圖片 API 連線。</p>';
     $("#studioLocalToolsForm").elements.comfy_root.value = config.comfy_root || "";
-    $("#studioLocalToolsForm").elements.comfy_output_root.value = config.comfy_output_root || "";
-    $("#studioLocalToolsForm").elements.comfy_output_url.value = config.comfy_output_url || "http://127.0.0.1:8190";
+    const mappingForm = $("#studioOutputMappingForm");
+    mappingForm.elements.comfy_output_root.value = config.comfy_output_root || "";
+    mappingForm.elements.comfy_output_url.value = config.comfy_output_url || "http://127.0.0.1:8190";
     const workerForm = $("#studioWorkerForm");
     ["python","pixai_model","detector_model","embedder_model","device"].forEach(name => { workerForm.elements[name].value = config.caption_worker?.[name] || (name === "device" ? "cpu" : ""); });
   }
@@ -1494,12 +1497,9 @@
       }
       if (element.dataset.recipe === "text_mode") { $("#studioRaffleSettings").hidden = recipe.text_mode !== "raffle"; populateProviders(); }
       if (element.id === "studioWorkflow") {
-        const workflow = selectedWorkflow();
-        if (workflow) {
-          bindStudioWorkflow(recipe, workflow);
-          populateRecipe();
-          markChanged();
-        }
+        bindStudioWorkflow(recipe, selectedWorkflow());
+        populateRecipe();
+        markChanged();
       }
       if (element.id === "studioWordlistInsert" && element.value) {
         const body = $("#studioBody");
@@ -1927,7 +1927,7 @@
       event.preventDefault();
       const form = event.target;
       action(event.submitter || form.querySelector('[type="submit"]'), async () => {
-        await api("/settings", {method:"PUT",body:Object.fromEntries(new FormData(form))});
+        await api("/settings", {method:"PUT",body:{comfy_root:form.elements.comfy_root.value}});
         notice("本機工具目錄已保存。", false, "#studioSettingsStatus");
       });
     });
@@ -1942,6 +1942,14 @@
     $("#studioOpenModels").addEventListener("click", () => {
       if (window.openOptionalModels) window.openOptionalModels();
       else window.setPromptHubView("creative");
+    });
+    $("#studioOutputMappingForm").addEventListener("submit", event => {
+      event.preventDefault();
+      const form = event.target;
+      action(event.submitter || form.querySelector('[type="submit"]'), async () => {
+        await api("/settings", {method:"PUT",body:Object.fromEntries(new FormData(form))});
+        notice("輸出目錄映射已保存。", false, "#studioSettingsStatus");
+      });
     });
     $("#studioRestoreDraft").addEventListener("click", async () => {
       if (!state.pendingDraft) return;
