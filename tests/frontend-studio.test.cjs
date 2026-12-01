@@ -8,6 +8,8 @@ const assets = path.join(__dirname, "../src/prompt_hub/web_assets");
 function storage(initial = {}) {
   const values = new Map(Object.entries(initial));
   return {
+    get length() { return values.size; },
+    key: index => Array.from(values.keys())[index] ?? null,
     getItem: key => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, String(value)),
     removeItem: key => values.delete(key),
@@ -179,7 +181,7 @@ test("back and forward use URL route and do not create another history entry", (
   assert.equal(observed.options.historyMode, "none");
 });
 
-function studio(fetch) {
+function studio(fetch, localStorage = storage(), sessionStorage = storage(), navigationType = "navigate", stubRecipeForm = false) {
   const nodes = new Map();
   const document = {
     body:{dataset:{}},
@@ -190,19 +192,21 @@ function studio(fetch) {
     querySelectorAll: () => [],
     addEventListener: () => {},
   };
-  const window = {dispatchEvent:() => {}};
-  const localStorage = storage();
-  const context = {window, document, localStorage, sessionStorage: storage(), structuredClone,
-    fetch, File:class File {}, Event, setTimeout, clearTimeout, setInterval:() => {}, URLSearchParams};
+  const events = {};
+  const window = {dispatchEvent:() => {}, addEventListener:(name, listener) => {events[name] = listener;}};
+  const context = {window, document, localStorage, sessionStorage, structuredClone, crypto:require("node:crypto").webcrypto,
+    performance:{getEntriesByType:() => [{type:navigationType}]},
+    fetch, File:class File {}, Option:class Option {}, Event, setTimeout, clearTimeout, setInterval:() => {}, URLSearchParams};
   let source = fs.readFileSync(path.join(assets, "studio.js"), "utf8");
+  if (stubRecipeForm) source = source.replace("  function populateRecipe() {", "  function populateRecipe() { return;");
   source = source.replace('  document.addEventListener("DOMContentLoaded", () => {',
-    '  window.testStudio = {state, markChanged, saveCurrent, persistCaptionDraft, saveCaption, renderCaptionEditor, previewBatch, usePreview, queueBatch, generationProgress};\n  document.addEventListener("DOMContentLoaded", () => {');
+    '  window.testStudio = {state, loadDraft, otherDrafts, bindOtherDrafts, showDraftChoice, markChanged, saveCurrent, resolveDraft, persistCaptionDraft, saveCaption, renderCaptionEditor, previewBatch, usePreview, queueBatch, generationProgress};\n  document.addEventListener("DOMContentLoaded", () => {');
   vm.runInNewContext(source, context);
   window.testStudio.state.project = {
     project_id:"project-1", revision:3,
     studio:{body:"original",backend:"comfyui",locks:{},locked_values:{}},
   };
-  return {...window.testStudio, nodes, document, localStorage};
+  return {...window.testStudio, nodes, document, localStorage, sessionStorage, events};
 }
 
 test("Wildcard V2 queues the preview, retries it by ID, and advances past the last seed after reload", async () => {
@@ -266,7 +270,7 @@ test("typing creates a synchronous draft before the debounce can run", async () 
   const app = studio(async () => ({ok:true,json:async () => ({revision:4})}));
   app.state.project.studio.body = "edited immediately before refresh";
   app.markChanged();
-  const saved = JSON.parse(app.localStorage.getItem("soda-studio-draft-project-1"));
+  const saved = JSON.parse(app.sessionStorage.getItem("soda-studio-draft-project-1"));
   assert.equal(saved.studio.body, "edited immediately before refresh");
   assert.equal(saved.revision, 3);
   await app.saveCurrent();
@@ -287,15 +291,202 @@ test("overlapping saves are serialized and preserve edits made during a request"
   assert.equal(bodies[1].expected_revision, 4);
   assert.equal(bodies[1].studio.body, "newer text");
   pending.shift()(); await first;
-  assert.equal(app.localStorage.getItem("soda-studio-draft-project-1"), null);
+  assert.equal(app.sessionStorage.getItem("soda-studio-draft-project-1"), null);
 });
 
 test("failed save retains the local draft for recovery", async () => {
   const app = studio(async () => ({ok:false,status:409,json:async () => ({detail:"revision conflict"})}));
   app.markChanged();
   await assert.rejects(app.saveCurrent(), /revision conflict/);
-  assert.ok(app.localStorage.getItem("soda-studio-draft-project-1"));
+  assert.ok(app.sessionStorage.getItem("soda-studio-draft-project-1"));
   assert.equal(app.state.dirty, true);
+});
+
+for (const keep of [false, true]) {
+  test(`a late save cannot erase a second tab's conflicting draft, reload and keep=${keep}`, async () => {
+    const key = "soda-studio-draft-project-1", backups = storage(), secondTab = storage();
+    let finish, current;
+    const response = (data, status = 200) => ({ok:status < 400, status, json:async () => data});
+    const server = async (_url, options) => {
+      if (options.method !== "PUT") return response({project:current});
+      const body = JSON.parse(options.body);
+      if (body.expected_revision !== current.revision) return response({detail:"revision conflict"},409);
+      current = {...current, revision:current.revision + 1, studio:body.studio};
+      return response(current);
+    };
+    const a = studio((url, options) => new Promise(resolve => { finish = () => resolve(server(url,options)); }),backups);
+    const b = studio(server,backups,secondTab);
+    current = structuredClone(a.state.project);
+    a.state.project.studio.body = "accepted A";
+    a.markChanged();
+    const saving = a.saveCurrent();
+    b.state.project.studio.body = "keep B";
+    b.markChanged();
+    const bRaw = secondTab.getItem(key);
+    finish();
+    await saving;
+    assert.equal(secondTab.getItem(key),bRaw);
+    assert.equal(backups.getItem(key + ":" + JSON.parse(bRaw).editor),bRaw);
+    await assert.rejects(b.saveCurrent(), /revision conflict/);
+    assert.equal(b.nodes.get("#studioDraftRecovery").hidden,false);
+    const reopened = studio(server,backups,secondTab,"reload",true);
+    reopened.state.project = structuredClone(current);
+    reopened.loadDraft(reopened.state.project);
+    assert.equal(reopened.state.project.studio.body,"keep B");
+    assert.equal(reopened.state.pendingDraft.owned,true);
+    await reopened.resolveDraft(keep);
+    assert.equal(current.studio.body,keep ? "keep B" : "accepted A");
+    assert.equal(current.revision,keep ? 5 : 4);
+    assert.equal(reopened.state.project.studio.body,current.studio.body);
+    assert.equal(secondTab.getItem(key),null);
+    assert.equal(backups.getItem(key + ":" + JSON.parse(bRaw).editor),null);
+  });
+}
+
+test("legacy project drafts migrate before the shared key is removed", async () => {
+  const key = "soda-studio-draft-project-1";
+  const old = {revision:3,studio:{body:"pre-update project draft"},step:"generate"};
+  const backups = storage({[key]:JSON.stringify(old)});
+  const app = studio(async () => ({ok:true,json:async () => ({revision:4})}),backups);
+  app.loadDraft(app.state.project);
+  const migrated = JSON.parse(app.sessionStorage.getItem(key));
+  assert.equal(migrated.studio.body,old.studio.body);
+  assert.equal(app.state.dirty,true);
+  assert.equal(backups.getItem(key),null);
+  assert.equal(JSON.parse(backups.getItem(key + ":" + migrated.editor)).studio.body,old.studio.body);
+  await app.saveCurrent();
+  assert.equal(backups.getItem(key + ":" + migrated.editor),null);
+});
+
+test("editing a conflicting draft and reloading again still requires a decision", async () => {
+  const key = "soda-studio-draft-project-1", shared = storage(), tab = storage();
+  const old = studio(undefined,shared,tab);
+  old.state.project.studio.body = "older local draft";
+  old.markChanged();
+  clearTimeout(old.state.saveTimer);
+  const server = {project_id:"project-1",revision:4,studio:{body:"server version"}};
+  let puts = 0;
+  const response = async () => {puts++;return {ok:true,json:async () => ({revision:5})};};
+  const reloaded = studio(response,shared,tab,"reload");
+  reloaded.state.project = structuredClone(server);
+  reloaded.loadDraft(reloaded.state.project);
+  assert.equal(reloaded.state.pendingDraft.owned,true);
+  reloaded.state.project.studio.body = "edit after reloading the conflict";
+  reloaded.markChanged();
+  assert.equal(JSON.parse(tab.getItem(key)).unresolved,true);
+  const again = studio(response,shared,tab,"reload");
+  again.state.project = structuredClone(server);
+  again.loadDraft(again.state.project);
+  assert.equal(again.state.project.studio.body,"edit after reloading the conflict");
+  assert.equal(again.state.pendingDraft.owned,true);
+  await assert.rejects(again.saveCurrent(), /草稿版本/);
+  assert.equal(puts,0);
+});
+
+test("other-draft choices captured for one project cannot be used after a project switch", async () => {
+  const shared = storage();
+  const first = studio(undefined,shared);
+  first.state.project.studio.body = "draft belonging to project 1";
+  first.markChanged();
+  clearTimeout(first.state.saveTimer);
+  const other = studio(undefined,shared);
+  let onOpen, onChoose;
+  const select = {value:"0",replaceChildren() {}};
+  const button = {addEventListener(_event,callback) {onChoose = callback;}};
+  const panel = {open:true,querySelector:name => name === "select" ? select : button,
+    addEventListener(_event,callback) {onOpen = callback;}};
+  other.document.createElement = () => panel;
+  other.nodes.set("#studioDraftRecovery",{after() {}});
+  other.bindOtherDrafts();
+  onOpen();
+  assert.equal(button.disabled,false);
+  other.state.project = {...other.state.project,project_id:"project-2"};
+  await onChoose();
+  assert.equal(other.state.pendingDraft,undefined);
+  assert.equal(other.state.project.studio.body,"original");
+});
+
+test("a fresh tab can explicitly recover a crash backup without claiming a live writer's edits", async () => {
+  const key = "soda-studio-draft-project-1", backups = storage();
+  const old = studio(undefined,backups);
+  old.state.project.studio.body = "unsubmitted draft";
+  old.markChanged();
+  clearTimeout(old.state.saveTimer);
+  let current = {revision:4,studio:{body:"current saved recipe"}};
+  const newcomer = studio(async (_url, options) => {
+    if (options.method === "PUT") {
+      const body = JSON.parse(options.body);
+      assert.equal(body.expected_revision,current.revision);
+      current = {revision:5,studio:body.studio};
+    }
+    return {ok:true,json:async () => options.method === "PUT" ? current : {project:current}};
+  },backups,storage(),"navigate",true);
+  Object.assign(newcomer.state.project,structuredClone(current));
+  newcomer.loadDraft(newcomer.state.project);
+  assert.equal(newcomer.state.project.studio.body,"current saved recipe");
+  assert.equal(newcomer.state.pendingDraft,undefined);
+  const [option] = newcomer.otherDrafts(newcomer.state.project);
+  assert.equal(option.draft.studio.body,"unsubmitted draft");
+  newcomer.showDraftChoice(option.raw,false);
+  await newcomer.resolveDraft(true);
+  assert.equal(current.studio.body,"unsubmitted draft");
+  assert.equal(old.sessionStorage.getItem(key),option.raw);
+  assert.equal(backups.getItem(key + ":" + option.draft.editor),option.raw);
+  newcomer.state.project.studio.body = "later unrelated edit";
+  assert.equal(newcomer.otherDrafts(newcomer.state.project).length,0);
+  old.state.project.studio.body = "the writer kept editing";
+  old.markChanged();
+  clearTimeout(old.state.saveTimer);
+  assert.equal(newcomer.otherDrafts(newcomer.state.project)[0].draft.studio.body,"the writer kept editing");
+});
+
+test("Studio starts and saves through the API with browser draft storage blocked", async () => {
+  const unavailable = {getItem() {throw Error("storage blocked");},setItem() {throw Error("storage blocked");},
+    removeItem() {throw Error("storage blocked");}};
+  const app = studio(async () => ({ok:true,json:async () => ({revision:4})}),unavailable,unavailable,"reload");
+  app.markChanged();
+  await app.saveCurrent();
+  assert.equal(app.state.project.revision,4);
+});
+
+test("typing in the visible recipe cancels an unconfirmed external draft choice", async () => {
+  const shared = storage(), writer = studio(undefined,shared);
+  writer.state.project.studio.body = "foreign draft";
+  writer.markChanged();
+  clearTimeout(writer.state.saveTimer);
+  let submitted;
+  const editor = studio(async (_url, options) => {
+    submitted = JSON.parse(options.body);
+    return {ok:true,json:async () => ({revision:4})};
+  },shared);
+  const [record] = editor.otherDrafts(editor.state.project);
+  editor.showDraftChoice(record.raw,false);
+  editor.state.project.studio.body = "own edit";
+  editor.markChanged();
+  assert.equal(editor.state.pendingDraft,null);
+  assert.equal(editor.nodes.get("#studioDraftRecovery").hidden,true);
+  await editor.saveCurrent();
+  assert.equal(submitted.studio.body,"own edit");
+  assert.equal(editor.otherDrafts(editor.state.project)[0].raw,record.raw);
+});
+
+test("a newly opened tab with cloned sessionStorage cannot publish or remove its opener's edits", async () => {
+  const key = "soda-studio-draft-project-1", shared = storage();
+  const writer = studio(undefined,shared);
+  writer.state.project.studio.body = "opener work in progress";
+  writer.markChanged();
+  clearTimeout(writer.state.saveTimer);
+  const raw = writer.sessionStorage.getItem(key);
+  const clone = storage({[key]:raw, "soda-studio-draft-editor":JSON.parse(raw).editor});
+  const duplicate = studio(async () => ({ok:true,json:async () => ({revision:4})}),shared,clone);
+  duplicate.loadDraft(duplicate.state.project);
+  assert.equal(duplicate.state.project.studio.body,"original");
+  assert.equal(duplicate.state.dirty,false);
+  duplicate.state.project.studio.body = "independent edit";
+  duplicate.markChanged();
+  await duplicate.saveCurrent();
+  assert.equal(writer.sessionStorage.getItem(key),raw);
+  assert.equal(shared.getItem(key + ":" + JSON.parse(raw).editor),raw);
 });
 
 test("caption typing preserves every field and confirmation per image", () => {

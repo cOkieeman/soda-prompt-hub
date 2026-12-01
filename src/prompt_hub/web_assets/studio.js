@@ -31,6 +31,13 @@
     graphFilter:"all", graphMinConfidence:0, graphKinds:{entity:true,group:true,relation:true,image:true}, graphDrawMode:false, graphCaptionMode:"detail",
     graphIncludeUnscored:true, graphObjectSearch:""};
   const draftKey = id => "soda-studio-draft-" + id;
+  // A duplicated tab can inherit sessionStorage. Give a new document its own backup
+  // slot, while a refresh keeps the slot for that tab's outstanding edits.
+  const editorKey = "soda-studio-draft-editor";
+  const navigationType = globalThis.performance?.getEntriesByType("navigation")[0]?.type;
+  const newEditorId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(16).padStart(8, "0")).join("");
+  const editorId = (navigationType === "reload" && tabDraft(editorKey)) || newEditorId();
+  try { sessionStorage.setItem(editorKey, editorId); } catch { /* Use the in-memory editor ID. */ }
   const previewKey = id => "soda-studio-preview-" + id;
   const captionKey = id => "soda-studio-caption-" + state.project.project_id + "-" + id;
   const captionSaves = new Map();
@@ -43,7 +50,11 @@
     }
     const response = await fetch("/api/studio" + path, {...options, headers});
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : `請求失敗 ${response.status}`);
+    if (!response.ok) {
+      const error = new Error(typeof data.detail === "string" ? data.detail : `請求失敗 ${response.status}`);
+      error.status = response.status;
+      throw error;
+    }
     return data;
   }
 
@@ -61,25 +72,104 @@
     finally { button.disabled = false; }
   }
 
-  function persistDraft() {
-    if (!state.project) return;
+  function tabDraft(key) {
+    try { return sessionStorage.getItem(key); } catch { return null; }
+  }
+
+  function writeDraft(key, draft) {
+    const raw = JSON.stringify({...draft, editor:editorId, updated:Date.now(), version:newEditorId()});
+    let stored = false;
+    try { sessionStorage.setItem(key, raw); stored = true; } catch { /* Try the persistent backup. */ }
+    try { localStorage.setItem(key + ":" + editorId, raw); stored = true; } catch { /* The tab copy is independent. */ }
+    if (!stored) notice("瀏覽器草稿空間已滿，請使用保存狀態確認資料已寫入本機。", true);
+    return stored ? raw : null;
+  }
+
+  function persistDraft(unresolved = Boolean(state.pendingDraft)) {
+    if (state.project) return writeDraft(draftKey(state.project.project_id), {
+      revision:state.project.revision, studio:state.project.studio, step:state.step, unresolved,
+    });
+  }
+
+  function clearDraft(key, raw) {
+    if (!raw) return;
+    const draft = JSON.parse(raw);
+    if (draft.editor && draft.editor !== editorId) return;
+    if (tabDraft(key) === raw) sessionStorage.removeItem(key);
+    const backup = draft.editor ? key + ":" + draft.editor : key;
+    try { if (localStorage.getItem(backup) === raw) localStorage.removeItem(backup); } catch { /* Storage may be unavailable. */ }
+  }
+
+  function otherDrafts(project) {
+    const key = draftKey(project.project_id) + ":";
+    const records = [];
     try {
-      localStorage.setItem(draftKey(state.project.project_id), JSON.stringify({
-        revision: state.project.revision, studio: state.project.studio, step: state.step,
-      }));
-    } catch { notice("瀏覽器草稿空間已滿，請使用保存狀態確認資料已寫入本機。", true); }
+      for (let i = 0; i < localStorage.length; i++) {
+        const name = localStorage.key(i);
+        if (!name?.startsWith(key) || name === key + editorId) continue;
+        const raw = localStorage.getItem(name);
+        let draft;
+        try { draft = JSON.parse(raw); } catch { continue; }
+        if (draft?.studio && name === key + draft.editor && localStorage.getItem("used-" + name) !== draft.version
+            && JSON.stringify(draft.studio) !== JSON.stringify(project.studio)) records.push({raw, draft});
+      }
+    } catch { /* No persistent storage to browse. */ }
+    return records.sort((a,b) => b.draft.updated - a.draft.updated);
+  }
+
+  function showDraftChoice(raw, owned) {
+    state.pendingDraft = {raw, owned};
+    $("#studioDraftRecovery p").textContent = owned
+      ? "服務端配方已更新。保留本頁草稿會取代已保存的配方，也可以改用已保存版本。"
+      : "恢復所選草稿會取代已保存的配方，也可以繼續使用已保存版本。";
+    $("#studioDraftRecovery").hidden = false;
+    $("#studioSaveState").textContent = "請選擇草稿版本";
+  }
+
+  function loadDraft(project) {
+    const key = draftKey(project.project_id);
+    const local = tabDraft(key);
+    let raw = local;
+    if (!raw) raw = localStorage.getItem(key + ":" + editorId) || localStorage.getItem(key);
+    if (!raw) return;
+    const draft = JSON.parse(raw);
+    if (!draft?.studio) return;
+    // window.open and browser duplication can copy a live tab's sessionStorage.
+    // Its snapshot is available in the explicit recovery list, never auto-submitted.
+    if (draft.editor && draft.editor !== editorId) return;
+    if (JSON.stringify(draft.studio) === JSON.stringify(project.studio)) {
+      clearDraft(key, raw);
+      return;
+    }
+    project.studio = draft.studio;
+    if (draft.editor !== editorId) {
+      const migrated = writeDraft(key, draft);
+      if (!draft.editor && migrated) clearDraft(key, raw);
+      raw = migrated;
+    }
+    if (!draft.unresolved && draft.revision === project.revision) state.dirty = true;
+    else showDraftChoice(raw, true);
   }
 
   function markChanged() {
+    if (state.pendingDraft && !state.pendingDraft.owned) {
+      // Editing the visible recipe cancels an unconfirmed choice from another tab.
+      state.pendingDraft = null;
+      $("#studioDraftRecovery").hidden = true;
+    }
     state.preview = null;
-    if (state.project) localStorage.removeItem(previewKey(state.project.project_id));
+    try { if (state.project) localStorage.removeItem(previewKey(state.project.project_id)); } catch { /* In-memory preview was cleared. */ }
     renderPreview();
     state.dirty = true;
-    persistDraft();
+    const raw = persistDraft();
+    if (state.pendingDraft) {
+      state.pendingDraft = {raw, owned:true};
+      return;
+    }
     $("#studioSaveState").textContent = "正在保存";
     clearTimeout(state.saveTimer);
     state.saveTimer = setTimeout(() => saveCurrent().catch(error => {
-      $("#studioSaveState").textContent = "保存失敗，本機草稿已保留";
+      $("#studioSaveState").textContent = state.pendingDraft ? "請選擇草稿版本" : "保存失敗，本機草稿已保留";
       notice(error.message, true);
     }), 450);
   }
@@ -91,8 +181,11 @@
       if (state.dirty) return saveCurrent();
       return;
     }
+    if (state.pendingDraft?.owned) throw new Error(translated("請先選擇要保存的草稿版本。"));
     if (!state.project || !state.dirty) return;
     const project = state.project;
+    const key = draftKey(project.project_id);
+    const submittedDraft = tabDraft(key) || persistDraft();
     const snapshot = structuredClone(project.studio);
     const serialized = JSON.stringify(snapshot);
     state.dirty = false;
@@ -100,15 +193,78 @@
       method:"PUT", body:{expected_revision:project.revision, studio:snapshot, step:state.step},
     }).then(saved => {
       project.revision = saved.revision;
-      if (JSON.stringify(project.studio) === serialized) localStorage.removeItem(draftKey(project.project_id));
+      if (JSON.stringify(project.studio) === serialized) clearDraft(key, submittedDraft);
       else persistDraft();
       if (state.project === project) $("#studioSaveState").textContent = "已保存";
     }).catch(error => {
       state.dirty = true;
+      if (error.status === 409 && state.project === project) {
+        showDraftChoice(persistDraft(true), true);
+      }
       throw error;
     }).finally(() => { state.saving = null; });
     await state.saving;
     if (state.dirty) return saveCurrent();
+  }
+
+  async function resolveDraft(keepDraft) {
+    const project = state.project;
+    const pending = state.pendingDraft;
+    if (!project || !pending) return;
+    const key = draftKey(project.project_id);
+    const {project:latest} = await api(`/projects/${encodeURIComponent(project.project_id)}`);
+    if (state.project !== project || state.pendingDraft !== pending) return;
+    state.pendingDraft = null;
+    $("#studioDraftRecovery").hidden = true;
+    project.revision = latest.revision;
+    if (keepDraft) {
+      if (!pending.owned) project.studio = JSON.parse(pending.raw).studio;
+      markChanged();
+      await saveCurrent();
+      if (!pending.owned) {
+        const draft = JSON.parse(pending.raw);
+        try { localStorage.setItem("used-" + key + ":" + draft.editor, draft.version); } catch { /* The recipe was saved. */ }
+      }
+    } else {
+      clearTimeout(state.saveTimer);
+      if (pending.owned) clearDraft(key, pending.raw);
+      project.studio = latest.studio;
+      state.preview = null;
+      state.lastDraw = null;
+      state.dirty = false;
+      $("#studioSaveState").textContent = "已保存";
+      renderPreview();
+    }
+    notice("");
+    populateRecipe();
+  }
+
+  function bindOtherDrafts() {
+    const panel = document.createElement("details");
+    panel.id = "studioOtherDrafts";
+    panel.innerHTML = '<summary>找回其他標籤頁的草稿</summary><label>本機草稿<select></select></label><button type="button">選擇這份草稿</button>';
+    $("#studioDraftRecovery").after(panel);
+    const select = panel.querySelector("select"), button = panel.querySelector("button");
+    let records = [], projectId = "";
+    panel.addEventListener("toggle", () => {
+      if (!panel.open || !state.project) return;
+      projectId = state.project.project_id;
+      records = otherDrafts(state.project);
+      select.replaceChildren(...records.map(({draft}, i) => new Option(
+        new Date(draft.updated).toLocaleString() + " · " + (draft.studio.body || draft.studio.prefix || draft.studio.backend || "").slice(0,80), String(i)
+      )));
+      if (!records.length) select.add(new Option(translated("沒有其他本機草稿"), ""));
+      select.disabled = button.disabled = !records.length;
+    });
+    button.addEventListener("click", () => action(button, async () => {
+      const record = records[Number(select.value)], project = state.project;
+      if (!panel.open || !record || project?.project_id !== projectId) return;
+      await saveCurrent();
+      if (!panel.open || state.project !== project || project.project_id !== projectId) return;
+      panel.open = false;
+      showDraftChoice(record.raw, false);
+      $("#studioRestoreDraft").focus();
+    }));
   }
 
   async function bootstrap() {
@@ -770,16 +926,8 @@
       state.dirty = false;
       state.pendingDraft = null;
       $("#studioDraftRecovery").hidden = true;
-      try {
-        const draft = JSON.parse(localStorage.getItem(draftKey(route.project)) || "null");
-        if (draft && draft.revision === state.project.revision) {
-          state.project.studio = draft.studio;
-          state.dirty = true;
-        } else if (draft && JSON.stringify(draft.studio) !== JSON.stringify(state.project.studio)) {
-          state.pendingDraft = draft;
-          $("#studioDraftRecovery").hidden = false;
-        }
-      } catch { }
+      $("#studioOtherDrafts").open = false;
+      try { loadDraft(state.project); } catch { }
       try {
         const preview = JSON.parse(localStorage.getItem(previewKey(route.project)) || "null");
         if (preview && preview.recipe === JSON.stringify(state.project.studio)) {
@@ -789,7 +937,7 @@
       state.selectedImage = sessionStorage.getItem("studio-selected-" + route.project) || "";
       $("#studioProjectTitle").textContent = state.project.title;
       $("#studioTargetLabel").textContent = targets[state.project.target_profile];
-      $("#studioSaveState").textContent = state.dirty ? "已恢復本機草稿" : "已保存";
+      $("#studioSaveState").textContent = state.pendingDraft ? "請選擇草稿版本" : state.dirty ? "已恢復本機草稿" : "已保存";
       populateRecipe();
       renderImages();
       renderJobs();
@@ -808,7 +956,7 @@
       } catch { }
       $("#studioCaptionModelField").hidden = ["wd14","pixai"].includes($("#studioCaptionMethod").value);
     }
-    await saveCurrent();
+    if (!state.pendingDraft) await saveCurrent();
     if (window.PromptHubNavigation.current()?.project !== route.project) return;
     state.step = route.step;
     renderImages();
@@ -821,7 +969,7 @@
     }
     document.querySelectorAll("[data-studio-panel]").forEach(element => { element.hidden = element.dataset.studioPanel !== route.step; });
     document.querySelectorAll("[data-studio-step]").forEach(element => { element.setAttribute("aria-current", element.dataset.studioStep === route.step ? "step" : "false"); });
-    if (state.project.generation.studio_step !== route.step) {
+    if (!state.pendingDraft && state.project.generation.studio_step !== route.step) {
       state.project.generation.studio_step = route.step;
       state.dirty = true;
       persistDraft();
@@ -1276,6 +1424,7 @@
   };
 
   document.addEventListener("DOMContentLoaded", () => {
+    bindOtherDrafts();
     $("#studioNewProject").addEventListener("click", () => {
       $("#studioCreateForm").hidden = false;
       $("#studioCreateForm").elements.title.focus({preventScroll:true});
@@ -1964,16 +2113,10 @@
       else window.setPromptHubView("creative");
     });
     $("#studioRestoreDraft").addEventListener("click", async () => {
-      if (!state.pendingDraft) return;
-      state.project.studio = state.pendingDraft.studio;
-      state.pendingDraft = null;
-      $("#studioDraftRecovery").hidden = true;
-      populateRecipe(); markChanged();
+      await action($("#studioRestoreDraft"), () => resolveDraft(true));
     });
     $("#studioDiscardDraft").addEventListener("click", () => {
-      localStorage.removeItem(draftKey(state.project.project_id));
-      state.pendingDraft = null;
-      $("#studioDraftRecovery").hidden = true;
+      action($("#studioDiscardDraft"), () => resolveDraft(false));
     });
     setInterval(async () => {
       if (!["studio","creative","datasets","tagger"].includes(window.PromptHubNavigation.current()?.view) || !state.project) return;
