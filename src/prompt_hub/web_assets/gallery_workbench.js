@@ -3,7 +3,11 @@
   const $=selector=>document.querySelector(selector);
   const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const page=$("#galleryPage"), heading=page.querySelector("header");
-  heading.querySelector("h1").textContent="畫廊";
+  heading.querySelector("h1").innerHTML='<span class="gallery-default-title">畫廊</span><span class="gallery-work-title">我的作品</span>';
+  const workCount=document.createElement("span");
+  workCount.id="galleryWorkCount";
+  workCount.innerHTML='<span class="sr-only">作品数量</span><span data-work-count></span>';
+  heading.querySelector("h1").after(workCount);
   heading.querySelector(".eyebrow")?.remove();
   heading.querySelector("p").textContent="整理作品與參考，查看提示詞，選入資料集。";
   const local=document.createElement("div");local.id="galleryLocalHost";
@@ -128,6 +132,7 @@
     sessionStorage.setItem("soda-gallery-selection",JSON.stringify([...selected]));
   }
   window.addEventListener("soda-gallery-rendered",event=>{
+    if(local.dataset.workView==="wall"){renderSelection();return;}
     document.querySelectorAll("#galleryGrid .gallery-card").forEach((card,index)=>{
       const label=document.createElement("label");label.className="workbench-gallery-select";
       label.innerHTML='<input type="checkbox" data-gallery-select="'+esc(event.detail.items[index].asset_id)+'">選取';

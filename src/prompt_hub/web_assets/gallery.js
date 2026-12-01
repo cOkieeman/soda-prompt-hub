@@ -1,7 +1,11 @@
 (() => {
   const q=selector=>document.querySelector(selector);
   const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-  const state={kind:'all',offset:0,limit:36,total:0,items:[],roots:[],jobs:[],projects:[],models:[],facets:{models:[],loras:[]},active:null,analysis:null,evidence:null,run:0,detailRun:0,jobTimer:null,opener:null,deleteTarget:null,deleteBusy:false};
+  const state={
+    kind:'all', offset:0, renderedKind:'all', renderedOffset:0, managing:false, filtered:false,
+    limit:36,total:0,items:[],roots:[],jobs:[],projects:[],models:[],facets:{models:[],loras:[]},
+    active:null,analysis:null,evidence:null,run:0,detailRun:0,jobTimer:null,opener:null,deleteTarget:null,deleteBusy:false,
+  };
   const kindLabel=kind=>kind==='work'?'我的作品':'收集参考';
   const assetOffline=asset=>asset?.availability==='offline'||asset?.offline===true;
   const activeJob=job=>['queued','running'].includes(job.status);
@@ -91,22 +95,98 @@
   }
 
   function renderGrid() {
-    q('#galleryGrid').innerHTML=state.items.length?state.items.map(asset=>`<article class="gallery-card ${asset.availability==='offline'?'is-offline':''}"><button type="button" class="gallery-image-button" data-gallery-open="${esc(asset.asset_id)}" aria-label="查看 ${esc(asset.title||asset.filename)}"${asset.availability==='offline' ? ` aria-describedby="gallery-scan-${esc(asset.asset_id)}"` : ''}>${asset.thumbnail_url?`<img src="${esc(asset.thumbnail_url)}" alt="${esc(asset.title||asset.filename)}" loading="lazy">`:'<span class="gallery-no-image">暂无缩略图</span>'}${asset.availability==='offline'?`<span class="gallery-offline-badge" id="gallery-scan-${esc(asset.asset_id)}">上次扫描未找到原图</span>`:''}</button><div class="gallery-card-body"><strong>${esc(asset.title||asset.filename||'未命名图片')}</strong><span>${kindLabel(asset.kind)} · ${Number(asset.width)||'?'} × ${Number(asset.height)||'?'}</span>${compactEvidence(asset)}${asset.albums?.length?`<small>${asset.albums.map(esc).join(' · ')}</small>`:''}<div class="gallery-card-actions"><button type="button" data-gallery-favorite="${esc(asset.asset_id)}" aria-pressed="${Boolean(asset.favorite)}" title="${asset.favorite?'取消收藏':'收藏'}" aria-label="${asset.favorite?'取消收藏':'收藏'}"><span aria-hidden="true">${asset.favorite?'♥':'♡'}</span></button><button type="button" data-gallery-open="${esc(asset.asset_id)}">查看</button><button type="button" class="gallery-card-delete" data-gallery-delete="${esc(asset.asset_id)}" aria-label="删除图片" title="删除图片"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7"/></svg></button></div></div></article>`).join(''):'<div class="gallery-empty"><h2>把值得留下的画面放在一起</h2><p>这里可以整理自己的作品与收集参考。展开“添加图片与目录”，映射已有图库或选择图片。</p></div>';
+    const grid = q('#galleryGrid');
+    const work = state.renderedKind === 'work';
+    const wall = work && !state.managing;
+    const host = q('#galleryLocalHost');
+    if (host) host.dataset.workView = work ? (wall ? 'wall' : 'manage') : '';
+    q('#galleryManage').hidden = !work;
+    q('#galleryManage').textContent = wall ? '整理作品' : '返回作品墙';
+    q('#galleryManage').setAttribute('aria-pressed', String(work && state.managing));
+    q('#galleryClearFilters').hidden = !work || !state.filtered;
+    const count = q('#galleryWorkCount [data-work-count]');
+    if (count) count.textContent = String(state.total);
+    if (state.items.length) {
+      grid.innerHTML = state.items.map(asset => galleryCard(asset, wall)).join('');
+    } else if (work) {
+      grid.innerHTML = state.filtered
+        ? '<div class="gallery-empty"><h2>没有符合筛选条件的作品</h2></div>'
+        : '<div class="gallery-empty"><h2>尚无作品</h2><p>在「整理作品」中添加图片或映射作品目录。</p></div>';
+    } else {
+      grid.innerHTML = '<div class="gallery-empty"><h2>把值得留下的画面放在一起</h2><p>这里可以整理自己的作品与收集参考。展开“添加图片与目录”，映射已有图库或选择图片。</p></div>';
+    }
+    if (wall) layoutWall();
     const from=state.total?state.offset+1:0,to=Math.min(state.offset+state.items.length,state.total);
     q('#galleryPageCount').textContent=`${from}–${to} / ${state.total} 张`;
     q('#galleryPrevious').disabled=state.offset===0; q('#galleryNext').disabled=state.offset+state.limit>=state.total;
-    document.querySelectorAll('[data-gallery-kind]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.galleryKind===state.kind)));
+    document.querySelectorAll('[data-gallery-kind]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.galleryKind===state.renderedKind)));
     window.dispatchEvent(new CustomEvent('soda-gallery-rendered',{detail:{items:state.items}}));
+  }
+  function galleryCard(asset, wall) {
+    const id = esc(asset.asset_id);
+    const title = esc(asset.title || asset.filename || window.t?.('未命名图片') || '未命名图片');
+    const offline = assetOffline(asset);
+    const frame = wall ? ` style="--art-ratio:${window.SodaGalleryWallLayout.aspectRatio(asset)}"` : '';
+    const preview = asset.thumbnail_url
+      ? `<img src="${esc(asset.thumbnail_url)}" alt="${title}" loading="lazy" decoding="async">`
+      : '<span class="gallery-no-image">暂无缩略图</span>';
+    return `<article class="gallery-card${offline ? ' is-offline' : ''}"${frame}>
+      <button type="button" class="gallery-image-button" data-gallery-open="${id}" aria-labelledby="gallery-caption-${id}"
+        ${offline ? `aria-describedby="gallery-scan-${id}"` : ''}>
+        ${preview}${offline ? `<span class="gallery-offline-badge" id="gallery-scan-${id}">上次扫描未找到原图</span>` : ''}
+      </button>
+      <div class="gallery-card-body">
+        <strong id="gallery-caption-${id}" data-i18n-ignore title="${title}">${title}</strong>
+        ${wall ? '' : managementFields(asset, id)}
+      </div></article>`;
+  }
+  function managementFields(asset, id) {
+    const favoriteLabel = asset.favorite ? '取消收藏' : '收藏';
+    return `<span>${kindLabel(asset.kind)} · ${Number(asset.width) || '?'} × ${Number(asset.height) || '?'}</span>
+      ${compactEvidence(asset)}${asset.albums?.length ? `<small>${asset.albums.map(esc).join(' · ')}</small>` : ''}
+      <div class="gallery-card-actions">
+        <button type="button" data-gallery-favorite="${id}" aria-pressed="${Boolean(asset.favorite)}" title="${favoriteLabel}" aria-label="${favoriteLabel}"><span aria-hidden="true">${asset.favorite ? '♥' : '♡'}</span></button>
+        <button type="button" data-gallery-open="${id}">查看</button>
+        <button type="button" class="gallery-card-delete" data-gallery-delete="${id}" aria-label="删除图片" title="删除图片">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7"/></svg>
+        </button></div>`;
+  }
+  function layoutWall() {
+    const grid = q('#galleryGrid');
+    if (q('#galleryLocalHost')?.dataset.workView !== 'wall' || !grid.clientWidth) return;
+    const style = getComputedStyle(grid);
+    const widths = window.SodaGalleryWallLayout(state.items, grid.clientWidth,
+      parseFloat(style.columnGap), Number(style.getPropertyValue('--wall-height')));
+    widths.forEach((width, index) => { grid.children[index].style.width = width + 'px'; });
   }
   async function loadAssets() {
     const run=++state.run;
     const params=new URLSearchParams({kind:state.kind,q:q('#galleryQuery').value.trim(),album:q('#galleryAlbum').value,model:q('#galleryModelFilter').value,lora:q('#galleryLoraFilter').value,favorite:String(q('#galleryFavoriteOnly').checked),offset:String(state.offset),limit:String(state.limit)});
     params.set('backend',q('#galleryBackend')?.value || '');
-    const result=await api(`/api/gallery/assets?${params}`);
+    let result;
+    try {
+      result = await api(`/api/gallery/assets?${params}`);
+    } catch (err) {
+      if (run !== state.run) return;
+      state.kind = state.renderedKind;
+      state.offset = state.renderedOffset;
+      throw err;
+    }
     if(run!==state.run) return;
-    state.items=result.items||[]; state.total=Number(result.total)||0;
-    if(state.offset>=state.total&&state.offset>0) { state.offset=Math.max(0,Math.floor(Math.max(0,state.total-1)/state.limit)*state.limit); return loadAssets(); }
-    renderGrid(); message(`共 ${state.total} 张；点击图片可以整理、分析或加入创作参考。`);
+    const total = Number(result.total) || 0;
+    if (state.offset >= total && state.offset > 0) {
+      state.offset = Math.floor(Math.max(0, total - 1) / state.limit) * state.limit;
+      return loadAssets();
+    }
+    state.items = result.items || [];
+    state.total = total;
+    if (state.renderedKind !== state.kind) state.managing = false;
+    state.renderedKind = state.kind;
+    state.renderedOffset = state.offset;
+    state.filtered = params.get('favorite') === 'true' ||
+      ['q', 'album', 'model', 'lora', 'backend'].some(key => Boolean(params.get(key)));
+    renderGrid();
+    message(state.renderedKind === 'work' ? '' : `共 ${state.total} 张；点击图片可以整理、分析或加入创作参考。`);
   }
   async function loadAlbums() {
     const current=q('#galleryAlbum').value,albums=await api('/api/gallery/albums');
@@ -236,7 +316,21 @@
     const metadata=asset.metadata||{}; q('#galleryMetadata').textContent=Object.keys(metadata).length?JSON.stringify(metadata,null,2):'无生成元数据。'; renderGeneration(asset);
     renderAnalysis(asset.analysis); message(asset.analysis_stale||asset.analysis?.stale?'旧分析已过期，不会用于 AI 场景与画风建议。请连接原目录，重新分析并确认保存。':'',true); if(!q('#galleryDetailDialog').open) q('#galleryDetailDialog').showModal(); window.dispatchEvent(new CustomEvent('soda-gallery-opened',{detail:asset})); await loadModelsAndProjects();
   }
-  function closeAsset() { if(state.deleteBusy) return; cancelDelete(); state.detailRun++; state.active=null; state.analysis=null; q('#galleryDetailDialog').close(); if(state.opener?.isConnected) state.opener.focus({preventScroll:true}); else q('#galleryRefresh').focus({preventScroll:true}); window.dispatchEvent(new Event('soda-gallery-closed')); }
+  function closeAsset() {
+    if (state.deleteBusy) return;
+    cancelDelete();
+    state.detailRun++;
+    state.active=null; state.analysis=null;
+    q('#galleryDetailDialog').close();
+    const id = state.opener?.dataset?.galleryOpen;
+    const target = state.opener?.isConnected ? state.opener :
+      id && q('#galleryGrid [data-gallery-open="' + CSS.escape(id) + '"]');
+    (target || galleryFocusFallback()).focus({preventScroll:true});
+    window.dispatchEvent(new Event('soda-gallery-closed'));
+  }
+  function galleryFocusFallback() {
+    return q(state.renderedKind === 'work' && !state.managing ? '#galleryManage' : '#galleryRefresh');
+  }
   function requestDelete(asset=state.active,opener=null) {
     if(!asset?.asset_id||state.deleteBusy) return;
     state.deleteTarget=asset.asset_id; state.deleteOpener=opener;
@@ -266,7 +360,7 @@
       q('#galleryDeleteConfirm').disabled=false; q('#galleryDeleteCancel').disabled=false;
     }
     if(state.active?.asset_id===assetId) closeAsset(); else cancelDelete();
-    try { await Promise.all([loadAlbums(),loadFacets()]); await loadAssets(); message('已从 Hub 删除图片，源文件保留。'); q('#galleryRefresh').focus(); }
+    try { await Promise.all([loadAlbums(),loadFacets()]); await loadAssets(); message('已从 Hub 删除图片，源文件保留。'); galleryFocusFallback().focus(); }
     catch(err) { message(`图片已从 Hub 删除，刷新列表失败：${err.message}`); }
   }
   async function updateActive(body) {
@@ -274,7 +368,12 @@
     const asset=await send(`/api/gallery/assets/${encodeURIComponent(assetId)}`,body,'PUT');
     const index=state.items.findIndex(item=>item.asset_id===assetId); if(index>=0) state.items[index]={...asset,availability:state.items[index].availability};
     if(state.active?.asset_id===assetId) state.active=asset;
-    renderGrid(); return asset;
+    if (state.renderedKind === 'work' && (asset.kind !== 'work' || state.filtered)) {
+      await loadAssets();
+    } else {
+      renderGrid();
+    }
+    return asset;
   }
   async function analyzeActive() {
     const assetId=state.active?.asset_id,model=q('#galleryVisionModel').value;
@@ -306,6 +405,21 @@
   }
   window.loadGallery=async function() { await Promise.all([loadAlbums(),loadFacets(),loadRoots(),refreshJobs()]); await loadAssets(); };
   window.SodaGallery={open:openAsset,close:closeAsset,items:()=>state.items,renderGeneration};
+  let wallWidth;
+  new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width === wallWidth) return;
+    wallWidth = entry.contentRect.width;
+    layoutWall();
+  }).observe(q('#galleryGrid'));
+  q('#galleryManage').addEventListener('click', () => {
+    state.managing = !state.managing;
+    renderGrid();
+  });
+  q('#galleryClearFilters').addEventListener('click', () => {
+    q('#gallerySearchForm').reset();
+    q('#galleryManage').focus();
+    q('#gallerySearchForm').requestSubmit();
+  });
 
   q('#gallerySearchForm').addEventListener('submit',event=>{ event.preventDefault(); state.offset=0; loadAssets().catch(error); });
   q('#galleryAlbum').addEventListener('change',()=>{ state.offset=0; loadAssets().catch(error); });
@@ -318,7 +432,15 @@
   q('#galleryNext').addEventListener('click',()=>{ state.offset+=state.limit; loadAssets().catch(error); });
   q('#galleryGrid').addEventListener('click',async event=>{
     const remove=event.target.closest('[data-gallery-delete]'); if(remove) { const asset=state.items.find(item=>item.asset_id===remove.dataset.galleryDelete); if(asset) requestDelete(asset,remove); return; }
-    const open=event.target.closest('[data-gallery-open]'); if(open) { openAsset(open.dataset.galleryOpen,open).catch(err=>error(err,true)); return; }
+    const open=event.target.closest('[data-gallery-open]');
+    if (open) {
+      if (state.renderedKind === 'work' && !state.managing) {
+        window.SodaGalleryViewer.open(state.items, open.dataset.galleryOpen, open);
+      } else {
+        openAsset(open.dataset.galleryOpen,open).catch(err=>error(err,true));
+      }
+      return;
+    }
     const favorite=event.target.closest('[data-gallery-favorite]'); if(!favorite) return;
     const asset=state.items.find(item=>item.asset_id===favorite.dataset.galleryFavorite); if(!asset) return;
     favorite.disabled=true; try { await send(`/api/gallery/assets/${encodeURIComponent(asset.asset_id)}`,{favorite:!asset.favorite},'PUT'); await loadAssets(); } catch(err) { error(err); } finally { favorite.disabled=false; }
