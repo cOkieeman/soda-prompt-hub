@@ -132,6 +132,36 @@
 .gallery-view-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .gallery-view-actions button[hidden] { display: none; }
 
+/* Each local card has one caption line. Its disclosure contains the editing controls. */
+#galleryGrid .gallery-card { align-self: start; }
+#galleryGrid .gallery-card-body:has(.gallery-card-details) { --caption-height: 36px; position: relative; padding: 0; }
+#galleryGrid .gallery-card-details > summary {
+  display: flex; align-items: center; gap: 6px; min-height: var(--caption-height);
+  padding: 0 9px; list-style: none; cursor: pointer; color: var(--muted);
+}
+#galleryGrid .gallery-card-details > summary::-webkit-details-marker { display: none; }
+#galleryGrid .gallery-card-details > summary strong {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 400 .8125rem/1.45 var(--font-ui);
+}
+#galleryGrid .gallery-card-details > summary svg { flex: none; }
+#galleryGrid .gallery-card-details > summary:is(:hover, :focus-visible),
+#galleryGrid .gallery-card-details[open] > summary { color: var(--ink); }
+#galleryGrid .gallery-card-details > summary:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+#galleryGrid .workbench-gallery-select {
+  position: absolute; inset: 0 auto auto 0; width: var(--caption-height); height: var(--caption-height);
+  display: grid; place-items: center; padding: 0; cursor: pointer;
+}
+#galleryGrid .workbench-gallery-select input { width: 14px; height: 14px; margin: 0; accent-color: var(--signal); cursor: pointer; }
+#galleryGrid .workbench-gallery-select + .gallery-card-details > summary { margin-inline-start: var(--caption-height); padding-inline-start: 0; }
+#galleryGrid .gallery-card-meta { padding: 9px 10px; border-top: 1px solid var(--line); }
+#galleryGrid .gallery-card-meta > :is(span, small) {
+  display: block; color: var(--muted); font: 400 .8125rem/1.5 var(--font-ui); overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  #galleryGrid .gallery-card-body:has(.gallery-card-details) { --caption-height: 44px; }
+}
+
 /* The collection header belongs only to the local artwork wall. */
 #galleryPage:has(#galleryLocalHost[data-work-view="wall"]:not([hidden])) .gallery-heading {
   background: var(--paper);
@@ -193,7 +223,7 @@
 #galleryLocalHost[data-work-view="wall"] .gallery-card-body { padding: 7px 0 0; }
 #galleryLocalHost[data-work-view="wall"] .gallery-card-body > strong {
   text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
-  font: 500 .875rem/1.5 var(--font-ui); color: var(--ink);
+  font: 400 .8125rem/1.5 var(--font-ui); color: var(--muted);
 }
 #galleryLocalHost[data-work-view="wall"] .gallery-empty { flex: 1; border: 0; }
 #galleryLocalHost[data-work-view="wall"] .gallery-pagination:has(#galleryPrevious:disabled):has(#galleryNext:disabled) { display: none; }

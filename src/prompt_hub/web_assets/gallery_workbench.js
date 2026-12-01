@@ -134,11 +134,12 @@
   window.addEventListener("soda-gallery-rendered",event=>{
     if(local.dataset.workView==="wall"){renderSelection();return;}
     document.querySelectorAll("#galleryGrid .gallery-card").forEach((card,index)=>{
-      const label=document.createElement("label");label.className="workbench-gallery-select";
-      label.innerHTML='<input type="checkbox" data-gallery-select="'+esc(event.detail.items[index].asset_id)+'">選取';
-      card.appendChild(label);
       const item=event.detail.items[index];
-      if(item.hub_generation){const source=document.createElement('small');source.textContent=item.hub_generation.recipe?.creation_origin==='agent'?'Agent':item.hub_generation.backend;card.querySelector('.gallery-card-body').prepend(source);}
+      const label=document.createElement("label");label.className="workbench-gallery-select";
+      label.title=window.t?.("選取")||"選取";
+      label.innerHTML=`<input type="checkbox" data-gallery-select="${esc(item.asset_id)}" aria-describedby="gallery-caption-${esc(item.asset_id)}"><span class="sr-only">選取</span>`;
+      card.querySelector('.gallery-card-body').prepend(label);
+      if(item.hub_generation){const source=document.createElement('small');source.textContent=item.hub_generation.recipe?.creation_origin==='agent'?'Agent':item.hub_generation.backend;card.querySelector('.gallery-card-meta').prepend(source);}
     });renderSelection();
   });
   $("#galleryGrid").addEventListener("change",event=>{const id=event.target.dataset.gallerySelect;if(!id)return;event.target.checked?selected.add(id):selected.delete(id);renderSelection();});

@@ -126,6 +126,7 @@
     const id = esc(asset.asset_id);
     const title = esc(asset.title || asset.filename || window.t?.('未命名图片') || '未命名图片');
     const offline = assetOffline(asset);
+    const caption = `<strong id="gallery-caption-${id}" data-i18n-ignore title="${title}">${title}</strong>`;
     const frame = wall ? ` style="--art-ratio:${window.SodaGalleryWallLayout.aspectRatio(asset)}"` : '';
     const preview = asset.thumbnail_url
       ? `<img src="${esc(asset.thumbnail_url)}" alt="${title}" loading="lazy" decoding="async">`
@@ -136,20 +137,24 @@
         ${preview}${offline ? `<span class="gallery-offline-badge" id="gallery-scan-${id}">上次扫描未找到原图</span>` : ''}
       </button>
       <div class="gallery-card-body">
-        <strong id="gallery-caption-${id}" data-i18n-ignore title="${title}">${title}</strong>
-        ${wall ? '' : managementFields(asset, id)}
+        ${wall ? caption : managementFields(asset, id, caption)}
       </div></article>`;
   }
-  function managementFields(asset, id) {
+  function managementFields(asset, id, caption) {
     const favoriteLabel = asset.favorite ? '取消收藏' : '收藏';
-    return `<span>${kindLabel(asset.kind)} · ${Number(asset.width) || '?'} × ${Number(asset.height) || '?'}</span>
+    return `<details class="gallery-card-details">
+      <summary title="图片信息与操作">
+        ${caption}<span class="sr-only">图片信息与操作</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+      </summary>
+      <div class="gallery-card-meta"><span>${kindLabel(asset.kind)} · ${Number(asset.width) || '?'} × ${Number(asset.height) || '?'}</span>
       ${compactEvidence(asset)}${asset.albums?.length ? `<small>${asset.albums.map(esc).join(' · ')}</small>` : ''}
       <div class="gallery-card-actions">
         <button type="button" data-gallery-favorite="${id}" aria-pressed="${Boolean(asset.favorite)}" title="${favoriteLabel}" aria-label="${favoriteLabel}"><span aria-hidden="true">${asset.favorite ? '♥' : '♡'}</span></button>
         <button type="button" data-gallery-open="${id}">查看</button>
         <button type="button" class="gallery-card-delete" data-gallery-delete="${id}" aria-label="删除图片" title="删除图片">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7"/></svg>
-        </button></div>`;
+        </button></div></div></details>`;
   }
   function layoutWall() {
     const grid = q('#galleryGrid');
@@ -443,7 +448,18 @@
     }
     const favorite=event.target.closest('[data-gallery-favorite]'); if(!favorite) return;
     const asset=state.items.find(item=>item.asset_id===favorite.dataset.galleryFavorite); if(!asset) return;
-    favorite.disabled=true; try { await send(`/api/gallery/assets/${encodeURIComponent(asset.asset_id)}`,{favorite:!asset.favorite},'PUT'); await loadAssets(); } catch(err) { error(err); } finally { favorite.disabled=false; }
+    const kind = state.renderedKind;
+    favorite.disabled = true;
+    try {
+      await send(`/api/gallery/assets/${encodeURIComponent(asset.asset_id)}`, {favorite:!asset.favorite}, 'PUT');
+      const restore = favorite.isConnected && (document.activeElement === favorite || document.activeElement === document.body);
+      await loadAssets();
+      if (restore && !favorite.isConnected && state.renderedKind === kind && document.activeElement === document.body) {
+        const replacement = q('#galleryGrid [data-gallery-favorite="' + CSS.escape(asset.asset_id) + '"]');
+        if (replacement) replacement.closest('details').open = true;
+        (replacement || galleryFocusFallback()).focus({preventScroll:true});
+      }
+    } catch(err) { error(err); } finally { favorite.disabled=false; }
   });
   q('#galleryRootForm').addEventListener('submit',async event=>{
     event.preventDefault(); const button=event.currentTarget.querySelector('button'); button.disabled=true;

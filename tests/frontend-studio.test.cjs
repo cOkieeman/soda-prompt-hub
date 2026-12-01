@@ -2444,7 +2444,7 @@ test("only loaded works enter the wall and a failed category switch preserves th
   }
   const settled = () => new Promise(resolve => setImmediate(resolve));
   async function respond(request, kind) {
-    const item = {asset_id: kind + "-id", kind, width: 768, height: 1024};
+    const item = {asset_id: kind + "-id", kind, title: '雪樱 <花影> & "特写"', width: 768, height: 1024};
     request.resolve({ok: true, status: 200, json: async () => ({items: [item], total: 1})});
     await settled();
   }
@@ -2452,10 +2452,21 @@ test("only loaded works enter the wall and a failed category switch preserves th
   await respond(clickTab("work"), "work");
   assert.equal(host.dataset.workView, "wall");
   assert.match(grid.innerHTML, /data-gallery-open="work-id"/);
-  assert.doesNotMatch(grid.innerHTML, /data-gallery-delete/);
+  assert.doesNotMatch(grid.innerHTML, /<details\b|data-gallery-delete/);
   manage.dispatchEvent(new Event("click"));
   assert.equal(host.dataset.workView, "manage");
-  assert.match(grid.innerHTML, /data-gallery-delete="work-id"/);
+  const panel = grid.innerHTML.match(/<details\b([^>]*)>\s*<summary\b[^>]*>(.*?)<\/summary>(.*?)<\/details>/s);
+  assert.ok(panel, "management fields belong in a native disclosure");
+  const [, attributes, summary, contents] = panel;
+  assert.doesNotMatch(attributes, /\bopen\b/);
+  assert.match(summary, />\s*雪樱 &lt;花影&gt; &amp; &quot;特写&quot;\s*</);
+  assert.doesNotMatch(grid.innerHTML, /<花影>/);
+  assert.match(contents, /768\s*×\s*1024/);
+  assert.match(contents, /data-gallery-favorite="work-id"/);
+  assert.match(contents, /data-gallery-delete="work-id"/);
+  const outside = grid.innerHTML.replace(panel[0], "");
+  assert.match(outside, /<button\b[^>]*data-gallery-open="work-id"/);
+  assert.doesNotMatch(outside + summary, /768\s*×\s*1024|data-gallery-(?:favorite|delete)/);
 
   const stale = clickTab("all");
   clickTab("reference").reject(new Error("source unavailable"));

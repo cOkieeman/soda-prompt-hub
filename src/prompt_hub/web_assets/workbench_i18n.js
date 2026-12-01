@@ -1,4 +1,5 @@
 window.sodaWorkbenchMessages = [
+ ["圖片資訊與操作","图片信息与操作","Image info and actions"],
  ["上一件作品","上一件作品","Previous artwork"],
  ["下一件作品","下一件作品","Next artwork"],
  ["作品詳情","作品详情","Artwork details"],
