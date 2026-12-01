@@ -88,6 +88,7 @@
   function persistDraft(unresolved = Boolean(state.pendingDraft)) {
     if (state.project) return writeDraft(draftKey(state.project.project_id), {
       revision:state.project.revision, studio:state.project.studio, step:state.step, unresolved,
+      recovered:state.recoveredBackup || undefined,
     });
   }
 
@@ -142,6 +143,7 @@
       return;
     }
     project.studio = draft.studio;
+    state.recoveredBackup = draft.recovered || null;
     if (draft.editor !== editorId) {
       const migrated = writeDraft(key, draft);
       if (!draft.editor && migrated) clearDraft(key, raw);
@@ -186,6 +188,7 @@
     const project = state.project;
     const key = draftKey(project.project_id);
     const submittedDraft = tabDraft(key) || persistDraft();
+    const recovered = state.recoveredBackup;
     const snapshot = structuredClone(project.studio);
     const serialized = JSON.stringify(snapshot);
     state.dirty = false;
@@ -193,6 +196,10 @@
       method:"PUT", body:{expected_revision:project.revision, studio:snapshot, step:state.step},
     }).then(saved => {
       project.revision = saved.revision;
+      if (recovered) {
+        try { localStorage.setItem("used-" + key + ":" + recovered.editor, recovered.version); } catch { /* API save succeeded. */ }
+        if (state.project === project && state.recoveredBackup === recovered) state.recoveredBackup = null;
+      }
       if (JSON.stringify(project.studio) === serialized) clearDraft(key, submittedDraft);
       else persistDraft();
       if (state.project === project) $("#studioSaveState").textContent = "已保存";
@@ -218,17 +225,19 @@
     $("#studioDraftRecovery").hidden = true;
     project.revision = latest.revision;
     if (keepDraft) {
-      if (!pending.owned) project.studio = JSON.parse(pending.raw).studio;
-      markChanged();
-      await saveCurrent();
       if (!pending.owned) {
         const draft = JSON.parse(pending.raw);
-        try { localStorage.setItem("used-" + key + ":" + draft.editor, draft.version); } catch { /* The recipe was saved. */ }
+        state.recoveredBackup = {editor:draft.editor, version:draft.version};
+        project.studio = draft.studio;
+        populateRecipe();
       }
+      markChanged();
+      await saveCurrent();
     } else {
       clearTimeout(state.saveTimer);
       if (pending.owned) clearDraft(key, pending.raw);
       project.studio = latest.studio;
+      state.recoveredBackup = null;
       state.preview = null;
       state.lastDraw = null;
       state.dirty = false;
@@ -925,6 +934,7 @@
       state.v2CharacterEditing = false;
       state.dirty = false;
       state.pendingDraft = null;
+      state.recoveredBackup = null;
       $("#studioDraftRecovery").hidden = true;
       $("#studioOtherDrafts").open = false;
       try { loadDraft(state.project); } catch { }

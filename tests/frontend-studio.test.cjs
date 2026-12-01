@@ -440,6 +440,46 @@ test("a fresh tab can explicitly recover a crash backup without claiming a live 
   assert.equal(newcomer.otherDrafts(newcomer.state.project)[0].draft.studio.body,"the writer kept editing");
 });
 
+test("retrying a recovered draft after a conflict and reload acknowledges the original backup", async () => {
+  const key = "soda-studio-draft-project-1", shared = storage(), tab = storage();
+  const writer = studio(undefined,shared);
+  writer.state.project.studio.body = "recovered text";
+  writer.markChanged();
+  clearTimeout(writer.state.saveTimer);
+  let current = {project_id:"project-1",revision:4,studio:{body:"server recipe"}};
+  const puts = [];
+  const server = async (_url, options) => {
+    if (options.method !== "PUT") return {ok:true,json:async () => ({project:structuredClone(current)})};
+    const update = JSON.parse(options.body);
+    puts.push(update.expected_revision);
+    if (puts.length === 1) current = {...current,revision:5,studio:{body:"intervening edit"}};
+    if (update.expected_revision !== current.revision) return {ok:false,status:409,json:async () => ({detail:"revision conflict"})};
+    current = {...current,revision:current.revision + 1,studio:update.studio};
+    return {ok:true,json:async () => ({revision:current.revision})};
+  };
+  const editor = studio(server,shared,tab,"navigate",true);
+  editor.state.project = structuredClone(current);
+  const [record] = editor.otherDrafts(editor.state.project);
+  editor.showDraftChoice(record.raw,false);
+  await assert.rejects(editor.resolveDraft(true), /revision conflict/);
+  assert.equal(current.studio.body,"intervening edit");
+  assert.equal(editor.state.pendingDraft.owned,true);
+  assert.deepEqual(JSON.parse(tab.getItem(key)).recovered,{editor:record.draft.editor,version:record.draft.version});
+  const reload = studio(server,shared,tab,"reload",true);
+  reload.state.project = structuredClone(current);
+  reload.loadDraft(reload.state.project);
+  assert.equal(reload.state.project.studio.body,"recovered text");
+  assert.equal(reload.state.pendingDraft.owned,true);
+  await reload.resolveDraft(true);
+  assert.deepEqual(puts,[4,5]);
+  assert.equal(current.studio.body,"recovered text");
+  assert.equal(current.revision,6);
+  assert.equal(tab.getItem(key),null);
+  assert.equal(shared.getItem(key + ":" + record.draft.editor),record.raw);
+  reload.state.project.studio.body = "later edit";
+  assert.equal(reload.otherDrafts(reload.state.project).length,0);
+});
+
 test("Studio starts and saves through the API with browser draft storage blocked", async () => {
   const unavailable = {getItem() {throw Error("storage blocked");},setItem() {throw Error("storage blocked");},
     removeItem() {throw Error("storage blocked");}};
