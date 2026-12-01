@@ -8,7 +8,7 @@
   let results = [];
   let inspected = null;
   let visualIndex = 0;
-  let selectedEdition = "";
+  const editionChoices = new Map();
   let dragged = "";
   try { selection = JSON.parse(localStorage.getItem("soda-library-selection-v1") || "[]"); }
   catch { selection = []; }
@@ -38,8 +38,9 @@
     const syntax = find("#librarySyntax").value;
     return selection.map(item => {
       const weight = Number(item.weight ?? 1);
-      if (weight === 1 || syntax === "plain") return item.content;
-      return syntax === "novelai" ? weight + "::" + item.content + "::" : "(" + item.content + ":" + weight + ")";
+      const content = editions(item).find(edition => edition.key === item.editionKey)?.text || item.content;
+      if (weight === 1 || syntax === "plain") return content;
+      return syntax === "novelai" ? weight + "::" + content + "::" : "(" + content + ":" + weight + ")";
     }).join("\n\n");
   }
   function renderSelection() {
@@ -67,8 +68,14 @@
     return available.find(edition => edition.family === family)
       || available.find(edition => edition.family === "krea2") || available[0];
   }
-  function currentEdition() {
-    return editions(inspected).find(edition => edition.key === selectedEdition);
+  function editionFor(item, available = editions(item)) {
+    if (!available.length) return undefined;
+    const itemKey = key(item);
+    const selected = selection.find(entry => key(entry) === itemKey);
+    const choice = editionChoices.get(itemKey) || selected?.editionKey;
+    return available.find(edition => edition.key === choice)
+      || (selected && available.find(edition => edition.text === item.content))
+      || defaultEdition(available);
   }
   async function sendEdition(edition, button, onError = notice) {
     if (!edition || button.disabled) return;
@@ -95,7 +102,6 @@
     const available = editions(item);
     if (inspected !== item) {
       visualIndex = 0;
-      selectedEdition = defaultEdition(available)?.key || "";
     }
     inspected = item;
     const detail = find("#libraryDetail");
@@ -122,14 +128,15 @@
       const select = document.createElement("select");
       select.id = "libraryEdition";
       select.append(...available.map(edition => new Option(edition.name, edition.key)));
-      select.value = selectedEdition;
+      const edition = editionFor(item, available);
+      select.value = edition.key;
       label.append(select);
       const send = document.createElement("button");
       send.type = "button";
       send.dataset.librarySendEdition = "";
       send.textContent = "用作创作台正文";
       prompt.before(info, label);
-      prompt.textContent = currentEdition().text;
+      prompt.textContent = edition.text;
       prompt.after(send);
     }
     if(item.visuals?.length>1){const controls=document.createElement("div");controls.className="library-toolbar";controls.innerHTML='<button type="button" data-library-shot="-1">上一張</button><span>'+String(visualIndex+1)+' / '+item.visuals.length+'</span><button type="button" data-library-shot="1">下一張</button>';detail.querySelector("img").after(controls);}
@@ -150,20 +157,20 @@
   }
   function render(items) {
     results = items;
+    selection = selection.map(selected => ({...selected,...(items.find(item => key(item) === key(selected)) || {})}));
     grid.innerHTML = items.map((item,index) => {
       const visual = item.visuals?.[0];
-      const edition = defaultEdition(editions(item));
-      const send = edition ? `<button type="button" class="library-inspect" data-library-send="${index}"><span>用作创作台正文</span> · ${escape(familyNames[edition.family] || edition.family)}</button>` : "";
+      const edition = editionFor(item);
+      const send = edition ? `<button type="button" class="library-inspect" data-library-send="${index}"><span>用作创作台正文</span> · <span data-library-edition-name>${escape(edition.name)}</span></button>` : "";
       return '<article class="library-card" data-library-key="' + escape(key(item)) + '" aria-pressed="' + selection.some(selected => key(selected) === key(item)) + '"><button type="button" class="library-card-select" data-library-index="' + index + '">' + (visual ? '<img src="' + escape(visual.thumbnail_url) + '" alt="' + escape(item.title) + '" loading="lazy" decoding="async">' : '<span class="library-no-image">暂无预览</span>') + '<strong>' + escape(item.title) + '</strong><small>' + escape(item.model_family || item.kind) + ' · ' + escape(item.source_name || item.source_id) + '</small></button><button type="button" class="library-inspect" data-library-inspect="' + index + '">查看详情</button>' + send + '</article>';
     }).join("");
     tabs.querySelectorAll("[data-library-kind]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.libraryKind === document.querySelector("#kind").value)));
-    selection = selection.map(selected => ({...selected,...(items.find(item => key(item) === key(selected)) || {})}));
     renderSelection();
   }
   grid.addEventListener("click", async event => {
     const send = event.target.closest("[data-library-send]");
     if (send) {
-      await sendEdition(defaultEdition(editions(results[Number(send.dataset.librarySend)])), send);
+      await sendEdition(editionFor(results[Number(send.dataset.librarySend)]), send);
       return;
     }
     const button = event.target.closest("[data-library-index],[data-library-inspect]");
@@ -172,7 +179,7 @@
     inspect(item);
     if (button.hasAttribute("data-library-index")) {
       const index = selection.findIndex(selected => key(selected) === key(item));
-      if (index < 0) selection.push({...item,weight:1});
+      if (index < 0) selection.push({...item,weight:1,editionKey:editionFor(item)?.key});
       else selection.splice(index,1);
       renderSelection();
     }
@@ -183,8 +190,18 @@
   });
   side.addEventListener("change", event => {
     if (event.target.id === "libraryEdition") {
-      selectedEdition = event.target.value;
-      find("#libraryDetail pre").textContent = currentEdition().text;
+      const itemKey = key(inspected);
+      editionChoices.set(itemKey, event.target.value);
+      const edition = editionFor(inspected);
+      find("#libraryDetail pre").textContent = edition.text;
+      const row = results.findIndex(item => key(item) === itemKey);
+      const cardLabel = grid.querySelector(`[data-library-send="${row}"] [data-library-edition-name]`);
+      if (cardLabel) cardLabel.textContent = edition.name;
+      const selected = selection.find(item => key(item) === itemKey);
+      if (selected) {
+        selected.editionKey = edition.key;
+        renderSelection();
+      }
     }
     if (event.target.id === "librarySyntax") renderSelection();
     if (event.target.matches("[data-library-weight]") && event.target.validity.valid) {
@@ -206,8 +223,8 @@
     }
     if (button.hasAttribute("data-library-enlarge")) enlarge();
     if (button.hasAttribute("data-library-shot")) {visualIndex=(visualIndex+Number(button.dataset.libraryShot)+inspected.visuals.length)%inspected.visuals.length;inspect(inspected);}
-    if (button.hasAttribute("data-library-copy")) navigator.clipboard.writeText(currentEdition()?.text || inspected.content).catch(error => notice(error.message));
-    if (button.hasAttribute("data-library-send-edition")) await sendEdition(currentEdition(), button);
+    if (button.hasAttribute("data-library-copy")) navigator.clipboard.writeText(editionFor(inspected)?.text || inspected.content).catch(error => notice(error.message));
+    if (button.hasAttribute("data-library-send-edition")) await sendEdition(editionFor(inspected), button);
     if (button.hasAttribute("data-library-favorite") || button.hasAttribute("data-library-note")) {
       const values = {source_id:inspected.source_id,external_id:inspected.external_id,favorite:Boolean(inspected.favorite),note:inspected.user_note || "",rating:inspected.user_rating || null};
       if (button.hasAttribute("data-library-favorite")) values.favorite = !inspected.favorite;
@@ -222,7 +239,9 @@
       } catch(error) { notice(error.message); }
     }
     if (button.id === "libraryApply") {
-      if (window.SodaWorkbench) await window.SodaWorkbench.applySlots({[find("#librarySlot").value]:combined()});
+      const slot = find("#librarySlot").value;
+      const manualBody = slot === "body" && selection.some(item => item.source_id === "soda-wildcards");
+      if (window.SodaWorkbench) await window.SodaWorkbench.applySlots({[slot]:combined()}, {manualBody});
       else notice("创作台正在载入，请稍后重试。");
     }
   });

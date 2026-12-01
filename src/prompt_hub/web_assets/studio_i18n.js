@@ -100,6 +100,8 @@
     ["目前模型沒有 Soda-Wildcards 詞池。", "当前模型没有 Soda-Wildcards 词池。", "No Soda-Wildcards pools were found for this model."],
     ["已保存的詞池不存在，請選擇其他詞池。", "已保存的词池不存在，请选择其他词池。", "The saved pool is missing. Choose another pool."],
     ["已保存的畫幅變體不存在，請切換畫幅或詞池。", "已保存的画幅变体不存在，请切换画幅或词池。", "The saved aspect variant is missing. Change the aspect or pool."],
+    ["Soda-Wildcards 詞池或展開方式有誤", "Soda-Wildcards 词池或展开方式有误", "Invalid Soda-Wildcards pool or expansion method."],
+    ["本機未完整展開 Soda-Wildcards，請檢查空詞池或循環引用", "本地未完整展开 Soda-Wildcards，请检查空词池或循环引用", "Could not fully expand Soda-Wildcards. Check for empty pools or circular references."],
     ["手寫", "手写", "Manual"],
     ["插入詞庫", "插入词库", "Insert wildcard"],
     ["選擇詞庫", "选择词库", "Choose wildcard"],
@@ -352,6 +354,9 @@
     lookup.set(english, entry);
   }
   const dynamic = [
+    [/^本機找不到 Soda-Wildcards 詞池 (.+)，請檢查 ComfyUI 目錄與已同步的詞庫$/, m => [`本地找不到 Soda-Wildcards 词池 ${m[1]}，请检查 ComfyUI 目录与已同步的词库`, `Soda-Wildcards pool ${m[1]} was not found. Check the ComfyUI folder and synced wildcards.`]],
+    [/^本機找不到 Soda-Wildcards 引用 (.+)$/, m => [`本地找不到 Soda-Wildcards 引用 ${m[1]}`, `Soda-Wildcards reference ${m[1]} was not found.`]],
+    [/^本機無法讀取 Soda-Wildcards 詞池 (.+)$/, m => [`本地无法读取 Soda-Wildcards 词池 ${m[1]}`, `Could not read Soda-Wildcards pool ${m[1]}.`]],
     [/^(\d+) 個物件$/, m => [`${m[1]} 个物件`, `${m[1]} objects`]],
     [/^全圖 tags \((\d+)\)$/, m => [`全图 tags (${m[1]})`, `Image tags (${m[1]})`]],
     [/^查看 (.+)$/, m => [`查看 ${m[1]}`, `View ${m[1]}`]],

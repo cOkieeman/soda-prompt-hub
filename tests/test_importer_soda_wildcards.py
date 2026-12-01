@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import Mock
 
 import pytest
@@ -12,6 +14,7 @@ from prompt_hub.database import EntryInput, PromptDatabase
 from prompt_hub.importers import discover_sources, import_report
 from prompt_hub.local_sources import SODA_WILDCARDS_CATALOG, SODA_WILDCARDS_ID
 from prompt_hub.media import resolve_media_path
+from prompt_hub.soda_wildcards import load_soda_catalog
 from prompt_hub.source_sync import SourceSyncService
 
 
@@ -77,7 +80,16 @@ def test_local_mapping_search_and_preview_urls(settings, catalog, monkeypatch):
         assert facets["lines"] == ["cinema_style"]
         assert facets["categories"] == ["cinema_style/narrative_stills"]
         assert facets["labels"]["cinema_style/narrative_stills"] == "叙事剧照"
-        for query in ("Rain on the Eaves", "电影构图", "叙事剧照", "雨滴", "anima panorama"):
+        for query in (
+            "Rain on the Eaves",
+            "电影构图",
+            "叙事剧照",
+            "雨滴",
+            "anima panorama",
+            "电影构图 雨滴",
+            "panorama 雨滴",
+            "rainy panorama",
+        ):
             data = client.get("/api/search", params={"query": query, "has_visual": True}).json()
             assert data["total"] == 1
             assert data["results"][0]["external_id"] == "cs_001"
@@ -141,6 +153,34 @@ def test_incremental_import_updates_changed_entries_and_preview_membership(setti
     assert db.search()[0]["updated_at"] == empty["updated_at"]
 
 
+@pytest.mark.parametrize("old_entries", [[], [catalog_entry("stale")]])
+def test_concurrent_reimport_keeps_newest_catalog(settings, tmp_path, monkeypatch, old_entries):
+    db = PromptDatabase(settings.database_path)
+    root = tmp_path / "catalog"
+    write_catalog(root, old_entries)
+    SourceSyncService(settings, db).map_local_source(SODA_WILDCARDS_ID, root)
+    scanned, resume = Event(), Event()
+
+    def pause_first_scan(path):
+        snapshot = load_soda_catalog(path)
+        if not scanned.is_set():
+            scanned.set()
+            assert resume.wait(10), "Timed out waiting for the newer import"
+        return snapshot
+
+    monkeypatch.setattr("prompt_hub.importers.load_soda_catalog", pause_first_scan)
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        old_import = worker.submit(import_report, settings, db, {SODA_WILDCARDS_ID})
+        try:
+            assert scanned.wait(10)
+            write_catalog(root, [catalog_entry("latest")])
+            assert not import_report(settings, db, {SODA_WILDCARDS_ID})["failed"]
+        finally:
+            resume.set()
+        assert not old_import.result(timeout=10)["failed"]
+    assert [row["external_id"] for row in db.search()] == ["latest"]
+
+
 def test_catalog_keyword_results_keep_legacy_substrings_ranking_and_pagination(settings, catalog):
     db = PromptDatabase(settings.database_path)
     SourceSyncService(settings, db).map_local_source(SODA_WILDCARDS_ID, catalog)
@@ -164,7 +204,59 @@ def test_catalog_keyword_results_keep_legacy_substrings_ranking_and_pagination(s
     assert db.search("panorama")[0]["source_id"] == "legacy"
 
 
-@pytest.mark.parametrize("case", ["duplicate", "unsafe-id", "empty", "broken"])
+def test_preview_switches_with_successful_index_and_stays_offline_if_disconnected(
+    settings, catalog, tmp_path
+):
+    db = PromptDatabase(settings.database_path)
+    service = SourceSyncService(settings, db)
+    replacement = tmp_path / "replacement"
+    replacement_entry = catalog_entry("cs_001", title_zh="新目录")
+    write_catalog(replacement, [replacement_entry])
+    new_preview = write_preview(replacement, "anima", "cs_001")
+    Image.new("RGB", (8, 8), "red").save(new_preview)
+    relative = "previews/anima/cs_001.webp"
+    url = f"/media/{SODA_WILDCARDS_ID}/thumbnail/{relative}"
+    original = (catalog / relative).read_bytes()
+    with TestClient(create_app(settings)) as client:
+        service.map_local_source(SODA_WILDCARDS_ID, catalog)
+        import_report(settings, db)
+        assert client.get(url).content == original
+        service.map_local_source(SODA_WILDCARDS_ID, replacement)
+        assert client.get(url).content == original
+        write_catalog(replacement, [{"id": "broken"}])
+        assert import_report(settings, db)["failed"]
+        assert client.get(url).content == original
+        write_catalog(replacement, [replacement_entry])
+        assert not import_report(settings, db)["failed"]
+        assert db.search("新目录")[0]["external_id"] == "cs_001"
+        assert client.get(url).content == new_preview.read_bytes()
+        new_preview.unlink()
+        assert client.get(url).status_code == 404
+
+
+def test_single_source_sync_preserves_unselected_indexes_and_thumbnails(
+    source_tree, catalog, monkeypatch
+):
+    db = PromptDatabase(source_tree.database_path)
+    service = SourceSyncService(source_tree, db)
+    service.map_local_source(SODA_WILDCARDS_ID, catalog)
+    monkeypatch.setattr("prompt_hub.importers._git_commit", lambda _path: "fixture")
+    import_report(source_tree, db)
+    clio = db.search(source_id="clio-style-preview")[0]
+    path = source_tree.git_sources_root / "clio-style-preview" / "styles.json"
+    path.write_text('[{"name":"Changed","prompt":"new text"}]', encoding="utf-8")
+    build_thumbnails = Mock(side_effect=AssertionError("An unrelated source was refreshed"))
+    monkeypatch.setattr("prompt_hub.importers.build_kisega_thumbnails", build_thumbnails)
+    result = service.job({"source_ids": [SODA_WILDCARDS_ID]}, Mock())
+    assert not result["index_failed"]
+    assert result["entry_counts"] == {SODA_WILDCARDS_ID: 1}
+    assert db.search(source_id="clio-style-preview") == [clio]
+    build_thumbnails.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "case", ["duplicate", "unsafe-id", "empty", "broken", "line-label", "subline-label", "tags"]
+)
 def test_unsuccessful_scan_keeps_index(settings, case):
     root = settings.git_sources_root / "Soda-Wildcards"
     entry = catalog_entry("demo_01")
@@ -179,6 +271,9 @@ def test_unsuccessful_scan_keeps_index(settings, case):
         "unsafe-id": [{**entry, "id": "../escape"}],
         "empty": [],
         "broken": [{**entry, "compiled": {}}],
+        "line-label": [{**entry, "line_label": 7}],
+        "subline-label": [{**entry, "subline_label": True}],
+        "tags": [{**entry, "tags": "urban"}],
     }
     write_catalog(root, entries[case])
     assert import_report(settings, db)["failed"][0]["source_id"] == SODA_WILDCARDS_ID

@@ -213,9 +213,12 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _query_terms(query: str) -> list[str]:
+    return _TOKEN_RE.findall(query.strip())
+
+
 def _to_fts_query(query: str) -> str:
-    tokens = _TOKEN_RE.findall(query.strip())
-    return " AND ".join(f'"{token}"*' for token in tokens)
+    return " AND ".join(f'"{token}"*' for token in _query_terms(query))
 
 
 def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:

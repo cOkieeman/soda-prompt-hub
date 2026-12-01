@@ -14,6 +14,7 @@ from prompt_hub.database_support import (
     EntryInput,
     _mark_dict,
     _now,
+    _query_terms,
     _row_to_dict,
     _search_filters,
     _to_fts_query,
@@ -276,12 +277,15 @@ class PromptDatabase(DatabaseOCMixin):
                     row[0]
                     for row in connection.execute(
                         """
-                        SELECT id FROM entries WHERE source_id = ? AND EXISTS (
-                            SELECT 1 FROM json_tree(entries.metadata_json)
-                            WHERE type = 'text' AND instr(lower(value), lower(?)) > 0
+                        SELECT id FROM entries WHERE source_id = ? AND NOT EXISTS (
+                            SELECT 1 FROM json_each(?) term WHERE NOT EXISTS (
+                                SELECT 1 FROM json_tree(entries.metadata_json) field
+                                WHERE field.type = 'text'
+                                  AND instr(lower(field.value), lower(term.value)) > 0
+                            )
                         )
                         """,
-                        (SODA_WILDCARDS_ID, query.strip()),
+                        (SODA_WILDCARDS_ID, json.dumps(_query_terms(query) or [query.strip()])),
                     )
                 ]
             source = "FROM entries e"
@@ -500,6 +504,16 @@ class PromptDatabase(DatabaseOCMixin):
             },
             "oc_manager": self.oc_stats(),
         }
+
+    def indexed_source_root(self, source_id: str) -> Path | None:
+        """Use the root committed together with the indexed entries and their media refs."""
+        if not self.path.is_file():
+            return None
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT local_path FROM sources WHERE source_id = ?", (source_id,)
+            ).fetchone()
+        return Path(row["local_path"]) if row is not None else None
 
     def get_source(self, source_id: str) -> dict[str, Any] | None:
         with self.connect() as connection:

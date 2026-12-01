@@ -85,7 +85,7 @@ class SourceSyncService:
         report = (
             {"sources": dict(self._reindexer()), "failed": [], "skipped": []}
             if self._reindexer is not None
-            else import_report(self.settings, self.database)
+            else import_report(self.settings, self.database, selected or None)
         )
         context.update(len(sources) + 1, len(sources) + 1, "资料检查结束，请查看各来源结果")
         return {

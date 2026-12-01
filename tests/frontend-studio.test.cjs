@@ -1035,6 +1035,53 @@ test("library chooses an available Soda edition and sends its exact text to the 
   assert.equal(button.disabled, false);
 });
 
+test("Soda library selections retain their edition and weight across a search or reload", () => {
+  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const item = {source_id:"soda-wildcards", external_id:"cs_001", weight:1.25, content:"Krea default", metadata:{compiled:{
+    krea2:{flex:"Krea default"}, anima:{wide_21x9:"Anima wide"},
+  }}};
+  const other = {source_id:"legacy", external_id:"x", content:"legacy text"};
+  const context = {window:{}, key:entry => entry.source_id + "/" + entry.external_id,
+    selection:[item, other], editionChoices:new Map(), find:() => ({value:"sd"})};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  function combined()"), source.indexOf("  function renderSelection()")), context);
+  vm.runInContext(source.slice(source.indexOf("  const familyNames"), source.indexOf("  async function sendEdition")), context);
+  assert.equal(context.editionFor(item).key, "krea2/flex"); // Stored before version selection existed.
+  context.editionChoices.set("soda-wildcards/cs_001", "anima/wide_21x9");
+  item.editionKey = context.editionFor(item).key;
+  context.selection = JSON.parse(JSON.stringify(context.selection));
+  context.editionChoices.clear();
+  assert.equal(context.editionFor({...item}).key, "anima/wide_21x9");
+  assert.equal(context.combined(), "(Anima wide:1.25)\n\nlegacy text");
+  delete context.selection[0].metadata.compiled.anima; // Edition removed in a later import.
+  assert.equal(context.editionFor(context.selection[0]).key, "krea2/flex");
+  assert.equal(context.combined(), "(Krea default:1.25)\n\nlegacy text");
+});
+
+test("applying a Soda combination to the body activates the appended text", async () => {
+  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const button = {id:"libraryApply", closest:() => null, hasAttribute:() => false};
+  const event = {target:{closest:() => button}};
+  const calls = [];
+  let slot = "body", click;
+  const context = {side:{addEventListener:(_, fn) => { click = fn; }}, selection:[{source_id:"soda-wildcards"}],
+    find:() => ({value:slot}), combined:() => "combo", window:{SodaWorkbench:{applySlots:(fields, options) => {
+      calls.push([Object.entries(fields), options.manualBody, options.replace === true]);
+    }}}};
+  vm.runInNewContext(source.slice(source.indexOf('  side.addEventListener("click"'), source.indexOf('  side.addEventListener("dragstart"')), context);
+  await click(event);
+  slot = "prefix";
+  await click(event);
+  slot = "body";
+  context.selection = [{source_id:"legacy"}];
+  await click(event);
+  assert.deepEqual(calls, [
+    [[["body","combo"]], true, false],
+    [[["prefix","combo"]], false, false],
+    [[["body","combo"]], false, false],
+  ]);
+});
+
 test("sending a library prompt replaces a locked Studio body and retains the other fields", async () => {
   const source = fs.readFileSync(path.join(assets, "workbench.js"), "utf8");
   const recipe = {text_mode:"wildcard", body:"old", prefix:"my style", locked_values:{body:"old draw", prefix:"my style"}};
@@ -1559,4 +1606,50 @@ test("Agent connection management opens the chat model endpoint manager", () => 
   });
   handler();
   assert.equal(opened, 1);
+});
+
+test("Soda family selection reconciles a pending scan, preserves edits and refreshes wide canvas controls", async () => {
+  const source = wildcardV2StudioSource();
+  const recipe = {backend:"comfyui", text_mode:"wildcard", width:1536, height:704, steps:14,
+    wildcard_v2:{enabled:true,layout:"soda",family:"moss",soda_pool:"line/moss_only",soda_wide:true}};
+  const cold = {moss:{"line/moss_only":{flex:false,wide:true}},krea2:{all_pure_2d:{flex:true,wide:false}}};
+  let respond, populated = 0;
+  const state = {project:{studio:recipe},bootstrap:{wildcard_v2_sampling_presets:{krea2:{width:832,height:1216}},
+    wildcard_v2_wide_resolutions:{krea2:{width:1536,height:704}}}};
+  const context = {state, api:() => new Promise(resolve => {respond = resolve;}), $:() => ({}),
+    populateRecipe:() => {populated++;}, markChanged() {}, renderSodaPools() {}, renderWildcardV2() {}};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  const wildcardV2Active"), source.indexOf("  const v2RandomModes")), context);
+  vm.runInContext(source.slice(source.indexOf("  async function loadSodaPools"), source.indexOf("  function renderWildcardV2(recipe")), context);
+  vm.runInContext(source.slice(source.indexOf("  function applyWildcardV2SamplingPreset"), source.indexOf("  async function loadWildcardV2Pools")), context);
+  const pending = context.loadSodaPools();
+  context.setWildcardV2Value("family", "krea2");
+  context.setWildcardV2Value("character", "typed while loading");
+  recipe.width = 960;
+  respond({families:cold});
+  await pending;
+  assert.equal(recipe.wildcard_v2.soda_pool, "all_pure_2d");
+  assert.equal(recipe.wildcard_v2.character, "typed while loading");
+  assert.equal(recipe.wildcard_v2.soda_wide, false);
+  assert.deepEqual([recipe.width, recipe.height, recipe.steps], [960,1216,14]);
+
+  // A scan without a model change exposes missing saved pools for the user to resolve.
+  recipe.wildcard_v2.soda_pool = "uninstalled/saved";
+  const rescan = context.loadSodaPools();
+  respond({families:cold});
+  await rescan;
+  assert.equal(recipe.wildcard_v2.soda_pool, "uninstalled/saved");
+  recipe.wildcard_v2.soda_wide = true;
+  populated = 0;
+  context.setWildcardV2Value("enabled", false);
+  assert.equal(populated, 1);
+});
+
+test("Soda expansion errors keep the pool key visible in the current Studio language", () => {
+  const context = {window:{}};
+  vm.runInNewContext(fs.readFileSync(path.join(assets, "studio_i18n.js"), "utf8"), context);
+  const message = "本機找不到 Soda-Wildcards 詞池 soda_moss/cinema_style/all，請檢查 ComfyUI 目錄與已同步的詞庫";
+  const translate = context.window.promptHubStudioI18n.translate;
+  assert.match(translate(message, "en"), /Soda-Wildcards pool soda_moss\/cinema_style\/all was not found/);
+  assert.match(translate(message, "zh-CN"), /本地找不到 Soda-Wildcards 词池 soda_moss\/cinema_style\/all/);
 });

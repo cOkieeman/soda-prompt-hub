@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageOps
 
+from prompt_hub.database import PromptDatabase
 from prompt_hub.local_sources import (
     SODA_WILDCARDS_ID,
     mapped_catalogue_path,
     mapped_source_path,
-    soda_wildcards_root,
 )
 from prompt_hub.style_explorers import style_media_root
 
@@ -144,7 +144,8 @@ def _preview_media_request(
             or ":" in relative.name
         ):
             return None
-        return soda_wildcards_root(settings), Path(*relative.parts), ".webp"
+        root = PromptDatabase(settings.database_path).indexed_source_root(source_id)
+        return (root, Path(*relative.parts), ".webp") if root else None
     snapshot = relative.parts[:1] == ("snapshot",)
     image_relative = PurePosixPath(*relative.parts[1:]) if snapshot else relative
     style_root = style_media_root(settings, source_id, snapshot=snapshot)

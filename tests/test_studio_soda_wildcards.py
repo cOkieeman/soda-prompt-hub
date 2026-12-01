@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from prompt_hub.api import create_app
 from prompt_hub.background_jobs import BackgroundJobRunner
-from prompt_hub.studio_prompts import prepare_batch, wildcard_v2_scene_pools
+from prompt_hub.studio_prompts import prepare_batch, soda_pool_catalogue, wildcard_v2_scene_pools
 from prompt_hub.studio_store import StudioError, normalize_recipe
 
 
@@ -204,3 +204,75 @@ def test_new_whole_pool_cannot_enter_legacy_slot_or_workflow_style_via_alias(imp
     for recipe in (legacy, soda_recipe(style_mode="preset")):
         with pytest.raises(StudioError, match="整句詞池"):
             prepare_batch(None, recipe, config)
+
+
+def test_local_seeded_choices_match_impact_order_and_canonical_pool_names(impact):
+    directory = impact / "custom_nodes" / "ComfyUI-Impact-Pack" / "wildcards"
+    put_pool(directory, "soda_anima/future/Night Screen", "0::unused\n2::Small moon\n")
+    put_pool(directory, "soda_anima/moon", r"__SODA_ANIMA\FUTURE\NIGHT-SCREEN__")
+    assert "future/night-screen" in soda_pool_catalogue(str(impact))["anima"]
+    recipe = soda_recipe(soda_pool="moon", soda_expansion="local", style_mode="preset")
+    recipe.update(text_seed=1, count=2)
+    config = {
+        "comfy_root": str(impact),
+        "wildcard_v2_workflow_style": "{0::__styles/uninstalled__|1::{ink}}",
+    }
+    assert [row["positive"] for row in prepare_batch(None, recipe, config)] == [
+        "ink, Small moon",
+        "ink, Small moon",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("style", "expected"),
+    [
+        ("{2$$, $$red|green|blue}", "green, blue"),
+        ("{2$$__styles/print__}", "green blue"),
+        ("__PRINT__", "green"),
+        ("2#__styles/print__", "green|blue"),
+        (r"\{red|green\}", r"\{red|green\}"),
+    ],
+)
+def test_dynamic_style_supports_impact_choices_and_nested_txt(impact, style, expected):
+    directory = impact / "custom_nodes" / "ComfyUI-Impact-Pack" / "wildcards"
+    put_pool(directory, "styles/print", "red\ngreen\nblue\n")
+    config = {"comfy_root": str(impact), "wildcard_v2_workflow_style": style}
+    recipe = soda_recipe("krea2", soda_expansion="local", style_mode="preset")
+    assert prepare_batch(None, recipe, config)[0]["positive"] == f"{expected}. krea2 interior"
+
+
+def test_shortcut_alias_cannot_supply_a_whole_pool_as_a_style(impact):
+    config = {"comfy_root": str(impact), "wildcard_v2_workflow_style": "__*/alias__"}
+    with pytest.raises(StudioError, match="整句詞池"):
+        prepare_batch(None, soda_recipe(soda_expansion="local", style_mode="preset"), config)
+
+
+@pytest.mark.parametrize(("limit", "winner"), [(50, "custom"), (0, "bundled")])
+def test_duplicate_txt_respects_impact_cache_mode(impact, limit, winner):
+    pack = impact / "custom_nodes" / "ComfyUI-Impact-Pack"
+    (pack / "impact-pack.ini").write_text(
+        f"[default]\nwildcard_cache_limit_mb = {limit}", encoding="utf-8"
+    )
+    for directory, label in (("wildcards", "bundled"), ("custom_wildcards", "custom")):
+        put_pool(pack / directory, "soda_anima/same", f"{label} body")
+        put_pool(pack / directory, "styles/print", f"{label} prefix")
+    config = {"comfy_root": str(impact), "wildcard_v2_workflow_style": "__styles/print__"}
+    recipe = soda_recipe(soda_pool="same", soda_expansion="local", style_mode="preset")
+    assert prepare_batch(None, recipe, config)[0]["positive"] == f"{winner} prefix, {winner} body"
+
+
+def test_wide_resolution_follows_family_across_deactivation_and_legacy_layouts():
+    wide = soda_recipe(soda_pool="cinema_style/all", soda_wide=True)
+    for changes, size in (
+        ({"family": "krea2"}, (1536, 704)),
+        ({"enabled": False}, (1536, 704)),
+        ({"enabled": True, "soda_wide": False}, (832, 1216)),
+        ({"soda_wide": True}, (1536, 704)),
+        ({"family": "anima", "layout": "bundled"}, (1024, 1536)),
+        ({"layout": "soda"}, (1472, 640)),
+        ({"layout": "independent"}, (1024, 1536)),
+    ):
+        wide = normalize_recipe(
+            {**wide, "wildcard_v2": wide["wildcard_v2"] | changes}, previous=wide
+        )
+        assert (wide["width"], wide["height"]) == size

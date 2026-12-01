@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+from configparser import ConfigParser
+from configparser import Error as ConfigError
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -32,6 +34,54 @@ def impact_wildcard_roots(comfy_root: str) -> tuple[Path, ...]:
     )
     impact = install / "custom_nodes" / "ComfyUI-Impact-Pack"
     return tuple(path.resolve() for path in (impact / "custom_wildcards", impact / "wildcards"))
+
+
+def impact_on_demand_cache(roots: tuple[Path, ...]) -> bool:
+    config = ConfigParser(interpolation=None)
+    try:
+        config.read(roots[-1].parent / "impact-pack.ini", encoding="utf-8-sig")
+        limit = config.getfloat("default", "wildcard_cache_limit_mb", fallback=50)
+    except (ConfigError, ValueError):
+        limit = 50
+    remaining = limit * 1024 * 1024
+    for root in roots:
+        for path in root.rglob("*"):
+            if path.suffix not in {".txt", ".yaml", ".yml"} or not path.resolve().is_relative_to(
+                root
+            ):
+                continue
+            if {".git", ".github"}.intersection(path.relative_to(root).parts):
+                continue
+            try:
+                remaining -= path.stat().st_size
+            except OSError:
+                continue
+            if remaining <= 0:
+                return True
+    return False
+
+
+def impact_txt_files(roots: tuple[Path, ...], namespace: str = "") -> dict[str, Path]:
+    files: dict[str, Path] = {}
+    on_demand = None
+    for root in roots:
+        directory = root / namespace
+        resolved = directory.resolve()
+        if not resolved.is_relative_to(root) or not directory.is_dir():
+            continue
+        for path in sorted(directory.rglob("*.txt")):
+            target = path.resolve()
+            if not target.is_relative_to(resolved) or not target.is_file():
+                continue
+            key = path.relative_to(root).with_suffix("").as_posix().replace(" ", "-").lower()
+            if key in files:
+                # Full cache loads custom last. On demand, Impact probes the bundled TXT first.
+                if on_demand is None:
+                    on_demand = impact_on_demand_cache(roots)
+                if not on_demand:
+                    continue
+            files[key] = target
+    return files
 
 
 def impact_pool_entries(ref: str, roots: tuple[Path, ...]) -> list[tuple[str, dict[str, set[str]]]]:
