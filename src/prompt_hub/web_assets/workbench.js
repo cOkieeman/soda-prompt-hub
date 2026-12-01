@@ -200,7 +200,7 @@
         const tab=["online","soda-wildcards"].includes(route.tab)?route.tab:"local";
         await window.SodaOnlineGallery?.open(tab);
         if(run!==state.serial)return;
-        if(tab==="local") await window.loadGallery();
+        if(tab==="local") await window.loadGallery(route.kind || "all");
         if(tab==="soda-wildcards") await window.SodaWildcardGallery.open();
         if(run!==state.serial)return;
         if (tab==="local" && route.asset) await window.SodaGallery?.open(route.asset);

@@ -868,6 +868,16 @@ test("online gallery tab is restored from its explicit URL", () => {
   assert.equal(app.nav.read().view,"gallery");
 });
 
+test("a local gallery category can be bookmarked and stays local when switching tabs", () => {
+  const app = navigation("http://localhost/?view=gallery&tab=local&kind=work");
+  assert.equal(app.nav.read().kind, "work");
+  app.nav.commit({...app.nav.read(), kind:"reference"}, "replace");
+  assert.equal(navigation(app.window.location.href).nav.read().kind, "reference");
+  app.nav.commit({...app.nav.read(), tab:"online"});
+  assert.equal(app.window.location.searchParams.has("kind"), false);
+  assert.equal(navigation("http://localhost/?view=gallery&kind=unknown").nav.read().kind, undefined);
+});
+
 test("Soda gallery cards show both source previews and the selected compiled edition", () => {
   const source = fs.readFileSync(path.join(assets, "gallery_workbench.js"), "utf8");
   const available = [
@@ -2412,12 +2422,30 @@ test("gallery wall fits narrow screens, bounds extreme frames and tolerates miss
   assert.deepEqual(Array.from(layout([], 320, 8, 180)), []);
 });
 
-test("only loaded works enter the wall and a failed category switch preserves the displayed works", async () => {
+test("management rows keep reference portraits usable at mobile and desktop widths", () => {
+  const layout = galleryWallLayout();
+  const items = [{width:967, height:2160}, {width:1920, height:1920}, {width:3072, height:2048}];
+  const desktop = Array.from(layout(items, 1024, 9.5, 232, 144));
+  assert.equal(desktop[0], 144);
+  assert.ok(desktop.reduce((sum, width) => sum + width, 19) <= 1024);
+  const heights = desktop.map((width, i) => width / layout.aspectRatio(items[i]));
+  assert.ok(Math.max(...heights) - Math.min(...heights) < 2);
+  for (const available of [97, 144, 320, 374.75, 560, 720, 1600]) {
+    const widths = layout(items, available, 9.5, 148, 144);
+    assert.ok(widths.every(width => width >= Math.min(144, available) && width <= available));
+  }
+  const strip = {width:1, height:4}, wide = {width:4, height:1};
+  assert.deepEqual(Array.from(layout([strip, wide], 1600, 9, 232, 144)), [144, 928]);
+  assert.deepEqual(Array.from(layout([strip, strip, strip, wide], 1600, 9, 232, 144)), [144, 144, 144, 928]);
+});
+
+function galleryWallBrowser() {
   const elements = new Map();
   function element(selector) {
     if (!elements.has(selector)) {
       elements.set(selector, Object.assign(new EventTarget(), {
         dataset: {}, value: "", setAttribute(key, value) { this[key] = value; },
+        focus() { context.document.activeElement = this; }, scrollIntoView() { this.scrolled = true; },
       }));
     }
     return elements.get(selector);
@@ -2432,7 +2460,7 @@ test("only loaded works enter the wall and a failed category switch preserves th
     document: {querySelector: element, querySelectorAll: () => tabs},
     window: {dispatchEvent() {}, SodaGalleryWallLayout: galleryWallLayout()},
     ResizeObserver: class { observe() {} }, URLSearchParams, CustomEvent,
-    fetch: url => new Promise((resolve, reject) => requests.push({url, resolve, reject})),
+    fetch: (url, options) => new Promise((resolve, reject) => requests.push({url, options, resolve, reject})),
   };
   vm.runInNewContext(fs.readFileSync(path.join(assets, "gallery.js"), "utf8"), context);
 
@@ -2443,6 +2471,32 @@ test("only loaded works enter the wall and a failed category switch preserves th
     return request;
   }
   const settled = () => new Promise(resolve => setImmediate(resolve));
+  return {element, requests, context, clickTab, settled};
+}
+
+test("only management and reference cards reserve space for their controls", async () => {
+  const {context, clickTab, element, settled} = galleryWallBrowser();
+  const grid = element("#galleryGrid");
+  grid.clientWidth = 1024;
+  grid.children = [{style:{}}];
+  context.getComputedStyle = () => ({columnGap:"12px", getPropertyValue: () => "148"});
+  async function openTab(kind) {
+    const item = {asset_id:"portrait", width:1, height:4, kind};
+    clickTab(kind).resolve({ok:true, json:async () => ({items:[item], total:1})});
+    await settled();
+  }
+  await openTab("work");
+  assert.equal(grid.children[0].style.width, "37px");
+  element("#galleryManage").dispatchEvent(new Event("click"));
+  assert.equal(grid.children[0].style.width, "144px");
+  await openTab("reference");
+  assert.equal(grid.children[0].style.width, "144px");
+  await openTab("work");
+  assert.equal(grid.children[0].style.width, "37px");
+});
+
+test("only loaded works enter the wall and a failed category switch preserves the displayed works", async () => {
+  const {element, requests, clickTab, settled} = galleryWallBrowser();
   async function respond(request, kind) {
     const item = {asset_id: kind + "-id", kind, title: '雪樱 <花影> & "特写"', width: 768, height: 1024};
     request.resolve({ok: true, status: 200, json: async () => ({items: [item], total: 1})});
@@ -2489,6 +2543,18 @@ test("only loaded works enter the wall and a failed category switch preserves th
   assert.equal(host.dataset.workView, "wall");
 });
 
+test("exhibition captions preserve edited titles and keep export specifications in the original name", () => {
+  const {context} = galleryWallBrowser();
+  const label = context.window.SodaGallery.artworkTitle;
+  const filename = "14_画集_花影特写_4K静态桌面壁纸_3840x2160.png";
+  const imported = {filename, title:filename.slice(0, -4), albums:["画集"]};
+  assert.equal(label(imported), "画集 · 花影特写");
+  assert.equal(label({...imported, title:"作者_自题_4K"}), "作者_自题_4K");
+  assert.equal(label({...imported, albums:[]}), imported.title);
+  assert.equal(label({filename:"系列__10_city_rain.png"}), "系列 · city rain");
+  assert.equal(label({filename:"系列__2026-10-01-213045_seed.png"}), "系列 · 2026-10-01 21:30:45");
+});
+
 function artworkViewer() {
   const nodes = new Map();
   const cards = new Map();
@@ -2503,23 +2569,33 @@ function artworkViewer() {
     return nodes.get(id);
   }
   const mount = node("galleryViewerImageMount");
-  mount.replaceChildren = () => { mount.image = null; };
-  mount.append = image => { mount.image = image; };
-  mount.contains = image => mount.image === image;
+  mount.children = [];
+  mount.replaceChildren = () => { mount.children = []; };
+  mount.append = child => { mount.children.push(child); };
+  mount.contains = child => mount.children.includes(child);
+  Object.defineProperty(mount, "image", {get: () => mount.children.find(child => child.tagName === "img") || null});
   const document = {
     getElementById: node,
-    createElement: () => ({setAttribute() {}, remove() { mount.image = null; }}),
-    querySelector: selector => cards.get(selector),
+    createElement: tagName => ({
+      tagName, setAttribute(key, value) { this[key] = value; },
+      getContext() { return {drawImage: source => { this.drawn = source; }}; },
+      remove() { mount.children = mount.children.filter(child => child !== this); },
+    }),
+    querySelector: selector => selector.endsWith(" img") ? cards.get(selector.slice(0, -4))?.thumbnail : cards.get(selector),
   };
   const window = node("window");
   window.SodaGallery = {open: (id, target) => details.push({id, target})};
   vm.runInNewContext(fs.readFileSync(path.join(assets, "gallery_viewer.js"), "utf8"),
-    {window, document, CSS: {escape: String}});
-  const open = (items, index = 0) => {
+    {window, document, CSS: {escape: String}, AbortController});
+  const renderCards = items => {
+    cards.clear();
     items.forEach(item => cards.set('#galleryGrid [data-gallery-open="' + item.asset_id + '"]', node(item.asset_id)));
-    window.SodaGalleryViewer.open(items, items[index].asset_id, node(items[index].asset_id));
   };
-  return {node, document, mount, open, details};
+  const open = (items, index = 0, collection) => {
+    renderCards(items);
+    window.SodaGalleryViewer.open(items, items[index].asset_id, node(items[index].asset_id), collection);
+  };
+  return {node, document, mount, open, details, renderCards};
 }
 
 test("artwork viewer falls back to the thumbnail and ignores late callbacks from the preceding artwork", () => {
@@ -2590,3 +2666,5 @@ test("artwork viewer returns focus and opens details on the current card after k
   node("window").handlers.popstate();
   assert.equal(dialog.open, false);
 });
+
+require("./frontend-gallery-navigation.test.cjs")(artworkViewer, galleryWallBrowser);

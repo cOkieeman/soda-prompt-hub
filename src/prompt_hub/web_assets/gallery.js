@@ -2,7 +2,7 @@
   const q=selector=>document.querySelector(selector);
   const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
   const state={
-    kind:'all', offset:0, renderedKind:'all', renderedOffset:0, managing:false, filtered:false,
+    kind:'all', offset:0, renderedKind:'all', renderedOffset:0, renderedQuery:'', loading:false, managing:false, filtered:false,
     limit:36,total:0,items:[],roots:[],jobs:[],projects:[],models:[],facets:{models:[],loras:[]},
     active:null,analysis:null,evidence:null,run:0,detailRun:0,jobTimer:null,opener:null,deleteTarget:null,deleteBusy:false,
   };
@@ -103,33 +103,59 @@
     q('#galleryManage').hidden = !work;
     q('#galleryManage').textContent = wall ? '整理作品' : '返回作品墙';
     q('#galleryManage').setAttribute('aria-pressed', String(work && state.managing));
-    q('#galleryClearFilters').hidden = !work || !state.filtered;
+    q('#galleryClearFilters').hidden = !state.filtered;
     const count = q('#galleryWorkCount [data-work-count]');
     if (count) count.textContent = String(state.total);
+    const heading = q('.gallery-work-title');
+    if (heading) {
+      const album = new URLSearchParams(state.renderedQuery).get('album') || '';
+      heading.toggleAttribute?.('data-i18n-ignore', Boolean(album));
+      heading.textContent = album || window.t?.('我的作品') || '我的作品';
+    }
     if (state.items.length) {
-      grid.innerHTML = state.items.map(asset => galleryCard(asset, wall)).join('');
+      grid.innerHTML = state.items.map((asset, index) => galleryCard(asset, wall, index)).join('');
     } else if (work) {
       grid.innerHTML = state.filtered
         ? '<div class="gallery-empty"><h2>没有符合筛选条件的作品</h2></div>'
         : '<div class="gallery-empty"><h2>尚无作品</h2><p>在「整理作品」中添加图片或映射作品目录。</p></div>';
+    } else if (state.filtered) {
+      grid.innerHTML = '<div class="gallery-empty"><h2>没有符合筛选条件的图片</h2></div>';
     } else {
       grid.innerHTML = '<div class="gallery-empty"><h2>把值得留下的画面放在一起</h2><p>这里可以整理自己的作品与收集参考。展开“添加图片与目录”，映射已有图库或选择图片。</p></div>';
     }
-    if (wall) layoutWall();
-    const from=state.total?state.offset+1:0,to=Math.min(state.offset+state.items.length,state.total);
+    layoutWall();
+    const from=state.total?state.renderedOffset+1:0,to=Math.min(state.renderedOffset+state.items.length,state.total);
     q('#galleryPageCount').textContent=`${from}–${to} / ${state.total} 张`;
-    q('#galleryPrevious').disabled=state.offset===0; q('#galleryNext').disabled=state.offset+state.limit>=state.total;
+    setGridBusy(state.loading);
     document.querySelectorAll('[data-gallery-kind]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.galleryKind===state.renderedKind)));
-    window.dispatchEvent(new CustomEvent('soda-gallery-rendered',{detail:{items:state.items}}));
+    window.dispatchEvent(new CustomEvent('soda-gallery-rendered',{detail:{items:state.items,kind:state.renderedKind}}));
   }
-  function galleryCard(asset, wall) {
+  function artworkTitle(asset) {
+    const stem = (asset.filename || '').replace(/\.(?:png|jpe?g|webp)$/i, '');
+    if (asset.title && asset.title !== stem) return asset.title;
+    // Only format automatically derived file titles. The editable title and filename stay intact.
+    const series = stem.match(/^(.+?)__(\d{1,3})_(.+)$/);
+    if (series) return series[1] + ' · ' + series[3].replaceAll('_', ' ');
+    const capture = stem.match(/^(.+?)__(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2})(?:_|$)/);
+    if (capture) return `${capture[1]} · ${capture[2]} ${capture[3]}:${capture[4]}:${capture[5]}`;
+    const parts = stem.split('_');
+    if (/^\d{1,3}$/.test(parts[0]) && parts.length >= 3 && asset.albums?.includes(parts[1])) {
+      // Keep descriptive segments, stripping export specifications only from the end.
+      const exportSpec = /^(?:\d{3,5}[x×]\d{3,5}|\d+k(?:静态桌面壁纸)?|seedvr2|无字纯净版)$/i;
+      while (parts.length > 3 && exportSpec.test(parts.at(-1))) parts.pop();
+      return parts.slice(1).join(' · ');
+    }
+    return asset.title || stem;
+  }
+  function galleryCard(asset, wall, index) {
     const id = esc(asset.asset_id);
     const title = esc(asset.title || asset.filename || window.t?.('未命名图片') || '未命名图片');
     const offline = assetOffline(asset);
-    const caption = `<strong id="gallery-caption-${id}" data-i18n-ignore title="${title}">${title}</strong>`;
-    const frame = wall ? ` style="--art-ratio:${window.SodaGalleryWallLayout.aspectRatio(asset)}"` : '';
+    const display = wall ? esc(artworkTitle(asset)) || title : title;
+    const caption = `<strong id="gallery-caption-${id}" data-i18n-ignore title="${title}">${display}</strong>`;
+    const frame = ` style="--art-ratio:${window.SodaGalleryWallLayout.aspectRatio(asset)}"`;
     const preview = asset.thumbnail_url
-      ? `<img src="${esc(asset.thumbnail_url)}" alt="${title}" loading="lazy" decoding="async">`
+      ? `<img src="${esc(asset.thumbnail_url)}" alt="${display}" loading="${index === 0 ? 'eager' : 'lazy'}" decoding="async">`
       : '<span class="gallery-no-image">暂无缩略图</span>';
     return `<article class="gallery-card${offline ? ' is-offline' : ''}"${frame}>
       <button type="button" class="gallery-image-button" data-gallery-open="${id}" aria-labelledby="gallery-caption-${id}"
@@ -158,52 +184,107 @@
   }
   function layoutWall() {
     const grid = q('#galleryGrid');
-    if (q('#galleryLocalHost')?.dataset.workView !== 'wall' || !grid.clientWidth) return;
+    if (!grid.clientWidth) return;
     const style = getComputedStyle(grid);
     const widths = window.SodaGalleryWallLayout(state.items, grid.clientWidth,
-      parseFloat(style.columnGap), Number(style.getPropertyValue('--wall-height')));
+      parseFloat(style.columnGap), Number(style.getPropertyValue('--wall-height')),
+      state.renderedKind === 'work' && !state.managing ? 0 : 144);
     widths.forEach((width, index) => { grid.children[index].style.width = width + 'px'; });
   }
-  async function loadAssets() {
+  function setGridBusy(busy) {
+    state.loading = busy;
+    q('#galleryGrid').setAttribute('aria-busy', String(busy));
+    q('#galleryGrid').dataset.singlePage = String(state.total <= state.limit);
+    q('#galleryPrevious').disabled = busy || state.renderedOffset === 0;
+    q('#galleryNext').disabled = busy || state.renderedOffset + state.limit >= state.total;
+  }
+  function applyPage(result, params) {
+    const kind = params.get('kind');
+    if (state.renderedKind !== kind) state.managing = false;
+    state.kind = state.renderedKind = kind;
+    state.offset = state.renderedOffset = Number(params.get('offset'));
+    state.items = result.items || [];
+    state.total = Number(result.total) || 0;
+    state.renderedQuery = params.toString();
+    state.filtered = params.get('favorite') === 'true' ||
+      ['q', 'album', 'model', 'lora', 'backend'].some(key => Boolean(params.get(key)));
+    renderGrid();
+    message('');
+  }
+  async function loadAssets({focusFirst = false} = {}) {
     const run=++state.run;
+    const pagingTrigger = focusFirst ? document.activeElement : null;
+    const pagingStatus = q('#galleryPagingStatus');
+    pagingStatus.textContent = focusFirst ? '正在翻页…' : '';
     const params=new URLSearchParams({kind:state.kind,q:q('#galleryQuery').value.trim(),album:q('#galleryAlbum').value,model:q('#galleryModelFilter').value,lora:q('#galleryLoraFilter').value,favorite:String(q('#galleryFavoriteOnly').checked),offset:String(state.offset),limit:String(state.limit)});
     params.set('backend',q('#galleryBackend')?.value || '');
-    let result;
+    params.set('view', 'card');
+    setGridBusy(true);
     try {
-      result = await api(`/api/gallery/assets?${params}`);
+      const result = await api(`/api/gallery/assets?${params}`);
+      if (run !== state.run) return;
+      if (state.offset >= result.total && state.offset > 0) {
+        state.offset = Math.floor(Math.max(0, result.total - 1) / state.limit) * state.limit;
+        return loadAssets({focusFirst});
+      }
+      applyPage(result, params);
+      pagingStatus.textContent = '';
+      if (focusFirst) {
+        const first = q('#galleryGrid .gallery-image-button');
+        if (first) {
+          first.focus({preventScroll:true});
+          first.scrollIntoView({block:'start', behavior:'instant'});
+        }
+      }
     } catch (err) {
       if (run !== state.run) return;
       state.kind = state.renderedKind;
       state.offset = state.renderedOffset;
+      setGridBusy(false);
+      if (focusFirst) pagingStatus.textContent = '翻页失败，请再试一次。';
+      if (pagingTrigger && document.activeElement === document.body && !pagingTrigger.disabled) {
+        pagingTrigger.focus({preventScroll:true});
+      }
       throw err;
+    } finally {
+      if (run === state.run) setGridBusy(false);
     }
-    if(run!==state.run) return;
-    const total = Number(result.total) || 0;
-    if (state.offset >= total && state.offset > 0) {
-      state.offset = Math.floor(Math.max(0, total - 1) / state.limit) * state.limit;
-      return loadAssets();
-    }
-    state.items = result.items || [];
-    state.total = total;
-    if (state.renderedKind !== state.kind) state.managing = false;
-    state.renderedKind = state.kind;
-    state.renderedOffset = state.offset;
-    state.filtered = params.get('favorite') === 'true' ||
-      ['q', 'album', 'model', 'lora', 'backend'].some(key => Boolean(params.get(key)));
-    renderGrid();
-    message(state.renderedKind === 'work' ? '' : `共 ${state.total} 张；点击图片可以整理、分析或加入创作参考。`);
+  }
+  function viewerCollection() {
+    const query = state.renderedQuery;
+    const pageParams = offset => {
+      const params = new URLSearchParams(query);
+      params.set('offset', String(offset));
+      return params;
+    };
+    return {
+      offset:state.renderedOffset, limit:state.limit, total:state.total,
+      loadPage:(offset, signal) => api(`/api/gallery/assets?${pageParams(offset)}`, {signal}),
+      restorePage(page, id) {
+        if (state.managing || state.renderedQuery !== query) return;
+        if (state.renderedOffset === page.offset && state.total === page.total &&
+            state.items.some(item => item.asset_id === id)) return;
+        // Return directly to the page already seen in the viewer, even if the network is offline.
+        state.run++;
+        setGridBusy(false);
+        applyPage(page, pageParams(page.offset));
+      },
+    };
   }
   async function loadAlbums() {
-    const current=q('#galleryAlbum').value,albums=await api('/api/gallery/albums');
-    q('#galleryAlbum').innerHTML='<option value="">全部图集</option>'+(albums||[]).map(album=>`<option value="${esc(album)}">${esc(album)}</option>`).join('');
-    if(albums.includes(current)) q('#galleryAlbum').value=current;
+    const albums=await api('/api/gallery/albums');
+    const select=q('#galleryAlbum'), current=select.dataset.restoreValue || select.value;
+    select.innerHTML='<option value="">全部图集</option>'+(albums||[]).map(album=>`<option data-i18n-ignore value="${esc(album)}">${esc(album)}</option>`).join('');
+    if(albums.includes(current)) select.value=current;
+    delete select.dataset.restoreValue;
   }
   async function loadFacets() {
     state.facets=await api('/api/gallery/facets');
     for(const [key,selector,label] of [['models','#galleryModelFilter','全部底模'],['loras','#galleryLoraFilter','全部 LoRA']]) {
-      const select=q(selector),current=select.value,items=state.facets[key]||[];
+      const select=q(selector),current=select.dataset.restoreValue || select.value,items=state.facets[key]||[];
       select.innerHTML=`<option value="">${label}</option>`+items.map(item=>{ const name=typeof item==='string'?item:item.name||item.value||''; return `<option value="${esc(name)}" data-i18n-ignore>${esc(name)}${item.count?` (${Number(item.count)})`:''}</option>`; }).join('');
       if([...select.options].some(option=>option.value===current)) select.value=current;
+      delete select.dataset.restoreValue;
     }
   }
   function renderRoots() {
@@ -223,7 +304,7 @@
   async function refreshJobs() {
     const previous=state.jobs;
     state.jobs=(await api('/api/jobs?limit=100')).filter(job=>job.job_type==='gallery_scan'); renderJobs();
-    if(state.jobs.some(job=>job.status==='completed'&&previous.find(old=>old.job_id===job.job_id)?.status!=='completed')) await Promise.all([loadAssets(),loadAlbums(),loadRoots(),loadFacets()]);
+    if(state.jobs.some(job=>job.status==='completed'&&previous.some(old=>old.job_id===job.job_id&&activeJob(old)))) await Promise.all([loadAssets(),loadAlbums(),loadRoots(),loadFacets()]);
     if(state.jobs.some(activeJob)) scheduleJobs(); else clearTimeout(state.jobTimer);
   }
   async function scanRoot(rootId) {
@@ -364,6 +445,7 @@
       state.deleteBusy=false;
       q('#galleryDeleteConfirm').disabled=false; q('#galleryDeleteCancel').disabled=false;
     }
+    window.dispatchEvent(new CustomEvent('soda-gallery-deleted', {detail:{assetId}}));
     if(state.active?.asset_id===assetId) closeAsset(); else cancelDelete();
     try { await Promise.all([loadAlbums(),loadFacets()]); await loadAssets(); message('已从 Hub 删除图片，源文件保留。'); galleryFocusFallback().focus(); }
     catch(err) { message(`图片已从 Hub 删除，刷新列表失败：${err.message}`); }
@@ -373,7 +455,7 @@
     const asset=await send(`/api/gallery/assets/${encodeURIComponent(assetId)}`,body,'PUT');
     const index=state.items.findIndex(item=>item.asset_id===assetId); if(index>=0) state.items[index]={...asset,availability:state.items[index].availability};
     if(state.active?.asset_id===assetId) state.active=asset;
-    if (state.renderedKind === 'work' && (asset.kind !== 'work' || state.filtered)) {
+    if (state.filtered || (state.renderedKind !== 'all' && asset.kind !== state.renderedKind)) {
       await loadAssets();
     } else {
       renderGrid();
@@ -408,8 +490,25 @@
     if(run!==state.detailRun||state.active?.asset_id!==assetId) return;
     message(state.active?.analysis_stale||state.active?.analysis?.stale?'图片已加入参考；旧分析已过期，不会用于 AI 建议，请重新分析并确认保存。':state.active?.analysis&&Object.keys(state.active.analysis).length?'已按所选用途加入参考；可以进入项目继续设计场景。':'图片已加入参考。尚未确认图像分析，AI 设计时先参考备注与标签；可在这里分析并保存。',true);
   }
-  window.loadGallery=async function() { await Promise.all([loadAlbums(),loadFacets(),loadRoots(),refreshJobs()]); await loadAssets(); };
-  window.SodaGallery={open:openAsset,close:closeAsset,items:()=>state.items,renderGeneration};
+  window.loadGallery=async function(kind) {
+    if (['all', 'work', 'reference'].includes(kind) && kind !== state.kind) {
+      state.kind = kind;
+      state.offset = 0;
+    }
+    const waitForOptions = ['#galleryAlbum','#galleryModelFilter','#galleryLoraFilter'].some(id => {
+      const select = q(id);
+      return select.value || select.dataset.restoreValue;
+    });
+    const options = Promise.all([loadAlbums(),loadFacets()]);
+    const page = waitForOptions ? options.then(() => loadAssets()) : loadAssets();
+    await Promise.all([page,options,loadRoots(),refreshJobs()]);
+  };
+  window.SodaGallery={open:openAsset,close:closeAsset,items:()=>state.items,renderGeneration,artworkTitle};
+  const appNav = q('.app-nav');
+  if (appNav) new ResizeObserver(() => {
+    const sticky = ['sticky', 'fixed'].includes(getComputedStyle(appNav).position);
+    q('#galleryGrid').style.setProperty('--gallery-nav-height', (sticky ? appNav.offsetHeight : 0) + 'px');
+  }).observe(appNav);
   let wallWidth;
   new ResizeObserver(([entry]) => {
     if (entry.contentRect.width === wallWidth) return;
@@ -418,11 +517,20 @@
   }).observe(q('#galleryGrid'));
   q('#galleryManage').addEventListener('click', () => {
     state.managing = !state.managing;
+    setFiltersOpen(state.managing);
     renderGrid();
   });
+  function setFiltersOpen(open) {
+    q('#galleryLocalHost').dataset.filtersOpen = String(open);
+    q('#galleryFilterToggle').setAttribute('aria-expanded', String(open));
+  }
+  q('#galleryFilterToggle').addEventListener('click', () => {
+    setFiltersOpen(q('#galleryLocalHost').dataset.filtersOpen !== 'true');
+  });
   q('#galleryClearFilters').addEventListener('click', () => {
+    for (const select of q('#gallerySearchForm').querySelectorAll('select')) delete select.dataset.restoreValue;
     q('#gallerySearchForm').reset();
-    q('#galleryManage').focus();
+    q('#galleryFilterToggle').focus();
     q('#gallerySearchForm').requestSubmit();
   });
 
@@ -433,14 +541,22 @@
   q('#galleryFavoriteOnly').addEventListener('change',()=>{ state.offset=0; loadAssets().catch(error); });
   q('#galleryRefresh').addEventListener('click',()=>window.loadGallery().catch(error));
   document.querySelectorAll('[data-gallery-kind]').forEach(button=>button.addEventListener('click',()=>{ state.kind=button.dataset.galleryKind; state.offset=0; loadAssets().catch(error); }));
-  q('#galleryPrevious').addEventListener('click',()=>{ state.offset=Math.max(0,state.offset-state.limit); loadAssets().catch(error); });
-  q('#galleryNext').addEventListener('click',()=>{ state.offset+=state.limit; loadAssets().catch(error); });
+  q('#galleryPrevious').addEventListener('click',()=>{ state.offset=Math.max(0,state.renderedOffset-state.limit); loadAssets({focusFirst:true}).catch(error); });
+  q('#galleryNext').addEventListener('click',()=>{ state.offset=state.renderedOffset+state.limit; loadAssets({focusFirst:true}).catch(error); });
+  q('#galleryGrid').addEventListener('error', event => {
+    const image = event.target;
+    if (!image.matches?.('.gallery-image-button img')) return;
+    const placeholder = document.createElement('span');
+    placeholder.className = 'gallery-no-image';
+    placeholder.textContent = window.t?.('暂无缩略图') || '暂无缩略图';
+    image.replaceWith(placeholder);
+  }, true);
   q('#galleryGrid').addEventListener('click',async event=>{
     const remove=event.target.closest('[data-gallery-delete]'); if(remove) { const asset=state.items.find(item=>item.asset_id===remove.dataset.galleryDelete); if(asset) requestDelete(asset,remove); return; }
     const open=event.target.closest('[data-gallery-open]');
     if (open) {
       if (state.renderedKind === 'work' && !state.managing) {
-        window.SodaGalleryViewer.open(state.items, open.dataset.galleryOpen, open);
+        window.SodaGalleryViewer.open(state.items, open.dataset.galleryOpen, open, viewerCollection());
       } else {
         openAsset(open.dataset.galleryOpen,open).catch(err=>error(err,true));
       }

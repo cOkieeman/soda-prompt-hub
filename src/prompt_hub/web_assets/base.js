@@ -715,7 +715,7 @@
         await window.ensureHybridSearch();
       } else if (view === 'gallery' && window.loadGallery) {
         currentMode = view;
-        await window.loadGallery();
+        await window.loadGallery(route.kind || 'all');
       } else if (view === 'datasets' && window.ensureDatasetWorkspace) {
         currentMode = view;
         await window.ensureDatasetWorkspace();

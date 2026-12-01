@@ -696,7 +696,7 @@ def test_gallery_delete_requires_one_confirmation_and_preserves_target() -> None
         "close(){this.open=false},focus(){}});"
         "const state={active:{asset_id:'gallery-test',title:'test'},"
         "deleteBusy:false,deleteTarget:null,detailRun:0};"
-        "const window={dispatchEvent(){}},Event=class {};"
+        "const events=[],window={dispatchEvent(event){events.push(event)}};"
         "const message=()=>{},loadAlbums=async()=>{},loadFacets=async()=>{},loadAssets=async()=>{};"
         "let reject=false,release;const api=async(url,opts)=>{calls.push({url,...opts});"
         "if(reject)throw new Error('retry');await new Promise(r=>release=r)};"
@@ -705,10 +705,12 @@ def test_gallery_delete_requires_one_confirmation_and_preserves_target() -> None
 (async()=>{
 requestDelete();assert.equal(calls.length,0);assert.equal(q('#galleryDeleteDialog').open,true);
 cancelDelete();assert.equal(calls.length,0);assert.equal(state.deleteTarget,null);
+assert.equal(events.length,0);
 requestDelete();state.active={asset_id:'another'};await confirmDelete();
 assert.equal(calls.length,0);
 state.active={asset_id:'gallery-test',title:'test'};requestDelete();reject=true;
 await confirmDelete();assert.equal(q('#galleryDeleteStatus').textContent,'retry');
+assert.equal(events.length,0);
 assert.equal(q('#galleryDeleteDialog').open,true);assert.equal(state.deleteBusy,false);
 reject=false;const pending=confirmDelete();await confirmDelete();cancelDelete();closeAsset();
 assert.equal(state.active.asset_id,'gallery-test');assert.equal(calls.length,2);
@@ -716,6 +718,7 @@ assert.equal(calls[1].method,'DELETE');assert.equal(calls[1].url,'/api/gallery/a
 assert.equal(q('#galleryDeleteConfirm').disabled,true);release();await pending;
 assert.equal(state.active,null);assert.equal(q('#galleryDeleteDialog').open,false);
 assert.equal(q('#galleryDeleteConfirm').disabled,false);
+assert.deepEqual(events.filter(e=>e.type==='soda-gallery-deleted').map(e=>e.detail.assetId),['gallery-test']);
 })().catch(error=>{console.error(error);process.exitCode=1});
 """
     )
@@ -752,6 +755,7 @@ def test_gallery_card_delete_works_without_opening_details() -> None:
         "close(){this.open=false},focus(){}});"
         "const state={active:null,deleteBusy:false,deleteTarget:null,detailRun:0};"
         "const document={activeElement:null};"
+        "const events=[],window={dispatchEvent(event){events.push(event)}};"
         "const message=()=>{},loadAlbums=async()=>{},loadFacets=async()=>{},loadAssets=async()=>{};"
         "const api=async(url,opts)=>calls.push({url,...opts});"
         + snippet(GALLERY, "  function closeAsset()", "  async function updateActive")
@@ -765,6 +769,7 @@ requestDelete(selected);await confirmDelete();assert.equal(calls.length,1);
 assert.equal(calls[0].url,'/api/gallery/assets/gallery-card');assert.equal(calls[0].method,'DELETE');
 assert.equal(state.active,null);assert.equal(q('#galleryDetailDialog').open,undefined);
 assert.equal(q('#galleryDeleteDialog').open,false);
+assert.deepEqual(events.filter(e=>e.type==='soda-gallery-deleted').map(e=>e.detail.assetId),['gallery-card']);
 })().catch(error=>{console.error(error);process.exitCode=1});
 """
     )

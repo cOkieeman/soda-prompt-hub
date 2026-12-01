@@ -6,7 +6,8 @@
   heading.querySelector("h1").innerHTML='<span class="gallery-default-title">畫廊</span><span class="gallery-work-title">我的作品</span>';
   const workCount=document.createElement("span");
   workCount.id="galleryWorkCount";
-  workCount.innerHTML='<span class="sr-only">作品数量</span><span data-work-count></span>';
+  workCount.setAttribute("role","status");
+  workCount.innerHTML='<span class="sr-only">图片数量</span><span data-work-count></span>';
   heading.querySelector("h1").after(workCount);
   heading.querySelector(".eyebrow")?.remove();
   heading.querySelector("p").textContent="整理作品與參考，查看提示詞，選入資料集。";
@@ -123,6 +124,7 @@
   bulk.innerHTML='<label><input type="checkbox" id="gallerySelectPage">選取本頁</label><span id="gallerySelectionCount"></span><button type="button" id="galleryAddSelected">加入資料集</button><button type="button" id="galleryClearSelection">清除選取</button>';
   $("#galleryGrid").before(bulk);
   function renderSelection(){
+    bulk.dataset.hasSelection=String(selected.size>0);
     $("#gallerySelectionCount").textContent=(window.t?.("已選取")||"已選取")+" "+selected.size;
     $("#galleryAddSelected").disabled=!selected.size;
     document.querySelectorAll("[data-gallery-select]").forEach(input=>{input.checked=selected.has(input.dataset.gallerySelect);});
@@ -131,7 +133,15 @@
     $("#gallerySelectPage").indeterminate=ids.some(id=>selected.has(id))&&!ids.every(id=>selected.has(id));
     sessionStorage.setItem("soda-gallery-selection",JSON.stringify([...selected]));
   }
+  window.addEventListener("soda-gallery-deleted", event => {
+    if (selected.delete(event.detail.assetId)) renderSelection();
+  });
   window.addEventListener("soda-gallery-rendered",event=>{
+    const navigation=window.PromptHubNavigation, route=navigation?.current();
+    const kind=event.detail.kind;
+    if (route?.view==="gallery" && (!route.tab || route.tab==="local") && (route.kind || "all")!==kind) {
+      navigation.commit({...route,kind},"replace",{preserveScroll:true});
+    }
     if(local.dataset.workView==="wall"){renderSelection();return;}
     document.querySelectorAll("#galleryGrid .gallery-card").forEach((card,index)=>{
       const item=event.detail.items[index];
@@ -186,7 +196,18 @@
     if (status) status.textContent = "已用畫廊提示詞替換目前內容。";
   });
   const filterIds=["galleryQuery","galleryAlbum","galleryModelFilter","galleryLoraFilter","galleryFavoriteOnly","galleryBackend"];
-  try{const saved=JSON.parse(sessionStorage.getItem("soda-gallery-filters")||"{}");filterIds.forEach(id=>{if(saved[id]!==undefined){if($("#"+id).type==="checkbox")$("#"+id).checked=saved[id];else $("#"+id).value=saved[id];}});}catch{}
+  try {
+    const saved=JSON.parse(sessionStorage.getItem("soda-gallery-filters") || "{}");
+    for (const id of filterIds) {
+      if (saved[id]===undefined) continue;
+      const control=$("#"+id);
+      if (control.type==="checkbox") control.checked=saved[id];
+      else {
+        control.value=saved[id];
+        if (control.tagName==="SELECT" && saved[id] && !control.value) control.dataset.restoreValue=saved[id];
+      }
+    }
+  } catch {}
   $("#gallerySearchForm").addEventListener("change",saveFilters);$("#gallerySearchForm").addEventListener("submit",saveFilters);
   function saveFilters(){sessionStorage.setItem("soda-gallery-filters",JSON.stringify(Object.fromEntries(filterIds.map(id=>[id,$("#"+id).type==="checkbox"?$("#"+id).checked:$("#"+id).value]))));}
 })();

@@ -147,6 +147,38 @@ def test_stale_lora_summary_refreshes_offline_without_changing_personal_records(
     assert restarted.list_assets()["total"] == 1
 
 
+def test_card_upgrades_visible_page_then_finds_unvisited_model_and_lora(settings):
+    store = GalleryStore(settings)
+    store.initialize()
+    recorded = store.import_bytes(_recorded_png(connected=True), filename="recorded.png")
+    plain = store.import_bytes(_recorded_png(connected=False), filename="plain.png")
+    _write_stale_summary(store, recorded["asset_id"])
+    _write_stale_summary(store, plain["asset_id"])
+
+    first = store.list_assets(q="plain", limit=1, card_view=True)
+    assert first["items"][0]["asset_id"] == plain["asset_id"]
+    assert first["items"][0]["metadata"]["generation_evidence"]["extractor_version"] == (
+        EXTRACTOR_VERSION
+    )
+    with store.connect() as connection:
+        version = connection.execute(
+            "SELECT json_extract(image_json, '$.metadata.generation_evidence.extractor_version') "
+            "FROM gallery_assets WHERE asset_id = ?",
+            (recorded["asset_id"],),
+        ).fetchone()[0]
+    assert version == 1
+    results = store.list_assets(model="base.safetensors", lora="used.safetensors", card_view=True)
+    assert results["total"] == 1
+    card = results["items"][0]
+    assert card["asset_id"] == recorded["asset_id"]
+    final = card["metadata"]["generation_evidence"]["final_generation"]
+    expected = recorded["metadata"]["generation_evidence"]["final_generation"]
+    for key in ("status", "models", "loras"):
+        assert final[key] == expected[key]
+    for key in ("kind", "status"):
+        assert final["lora_source"][key] == expected["lora_source"][key]
+
+
 def test_stale_unconnected_loras_do_not_enter_default_filters(settings):
     store = GalleryStore(settings)
     store.initialize()

@@ -30,6 +30,8 @@ window.sodaWorkbenchMessages = [
  ["整理作品","整理作品","Manage works"],["返回作品牆","返回作品墙","Back to wall"],["清除篩選","清除筛选","Clear filters"],
  ["尚無作品","尚无作品","No artworks yet"],["在「整理作品」中新增圖片或映射作品目錄。","在「整理作品」中添加图片或映射作品目录。","Open Manage works to add images or link an artwork folder."],
  ["沒有符合篩選條件的作品","没有符合筛选条件的作品","No artworks match these filters"],["作品數量","作品数量","Artwork count"],
+ ["沒有符合篩選條件的圖片","没有符合筛选条件的图片","No images match these filters"],
+ ["圖片數量","图片数量","Image count"],["名稱、圖集、標籤、作者或備註","名称、图集、标签、作者或备注","Title, album, tag, author, or note"],
  ["圖片","图片","images"],
  ["請在設定填寫已安裝 PixAI／KohakuGBC 的 Python 路徑","请在设置填写已安装 PixAI／KohakuGBC 的 Python 路径","Set the Python path for the installed PixAI / KohakuGBC worker in Settings."],["失敗","失败","Failed"],["等待重試","等待重试","Waiting to retry"],
  ["全選待標註圖片","全选待标注图片","Select all pending images"],["清除選擇","清除选择","Clear selection"],["未選擇時處理全部待標註圖片","未选择时处理全部待标注图片","With no selection, all unconfirmed images are processed"],["選擇此圖片","选择此图片","Select image"],
@@ -223,4 +225,6 @@ window.sodaWorkbenchMessages = [
  ["請填寫有效的 Danbooru API Key", "请填写有效的 Danbooru API Key", "Enter a valid Danbooru API key"],
  ["請填寫 Danbooru 使用者名稱或數字 ID", "请填写 Danbooru 用户名或数字 ID", "Enter a Danbooru username or numeric ID"],
  ["舊詞條的收藏、評分或備註已保留，歸屬待核對。", "旧词条的收藏、评分或备注已保留，归属待核对。", "Saved favorites, ratings, or notes need review to identify the matching entries."],
+ ["正在翻頁…", "正在翻页…", "Loading the next set of artworks…"],
+ ["翻頁失敗，請再試一次。", "翻页失败，请再试一次。", "Couldn’t load this page. Please try again."],
 ];

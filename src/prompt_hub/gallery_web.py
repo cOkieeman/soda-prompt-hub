@@ -15,16 +15,16 @@ GALLERY_HTML = r"""
   <header class="gallery-heading"><div><span class="eyebrow">作品与参考</span><h1 id="galleryTitle">本地画廊</h1></div><p>留住自己的作品，也整理值得研究的图片。选好参考用途，让它帮助下一次场景设计和画风搭配。</p></header>
   <div class="gallery-toolbar">
     <div class="gallery-kind-tabs" role="group" aria-label="图片分类"><button type="button" data-gallery-kind="all" aria-pressed="true">全部</button><button type="button" data-gallery-kind="work" aria-pressed="false">我的作品</button><button type="button" data-gallery-kind="reference" aria-pressed="false">收集参考</button></div>
-    <div class="gallery-view-actions"><button id="galleryClearFilters" type="button" hidden>清除筛选</button><button id="galleryManage" type="button" aria-pressed="false" hidden>整理作品</button><button id="galleryRefresh" type="button">刷新</button></div>
+    <div class="gallery-view-actions"><button id="galleryFilterToggle" type="button" aria-controls="gallerySearchForm" aria-expanded="false">筛选</button><button id="galleryClearFilters" type="button" hidden>清除筛选</button><button id="galleryManage" type="button" aria-pressed="false" hidden>整理作品</button><button id="galleryRefresh" type="button">刷新</button></div>
   </div>
-  <form id="gallerySearchForm" class="gallery-search"><label><span class="sr-only">搜索画廊</span><input id="galleryQuery" type="search" maxlength="500" placeholder="搜索名称、标签、作者或备注"></label><label><span class="sr-only">图集</span><select id="galleryAlbum"><option value="">全部图集</option></select></label><label><span class="sr-only">按底模筛选</span><select id="galleryModelFilter"><option value="">全部底模</option></select></label><label><span class="sr-only">按 LoRA 筛选</span><select id="galleryLoraFilter"><option value="">全部 LoRA</option></select></label><label class="gallery-check"><input id="galleryFavoriteOnly" type="checkbox">只看收藏</label><button type="submit">搜索</button></form>
+  <form id="gallerySearchForm" class="gallery-search"><label><span class="sr-only">搜索画廊</span><input id="galleryQuery" type="search" maxlength="500" placeholder="名称、图集、标签、作者或备注"></label><label><span class="sr-only">图集</span><select id="galleryAlbum"><option value="">全部图集</option></select></label><label><span class="sr-only">按底模筛选</span><select id="galleryModelFilter"><option value="">全部底模</option></select></label><label><span class="sr-only">按 LoRA 筛选</span><select id="galleryLoraFilter"><option value="">全部 LoRA</option></select></label><label class="gallery-check"><input id="galleryFavoriteOnly" type="checkbox">只看收藏</label><button type="submit">搜索</button></form>
   <details class="gallery-import-panel" id="galleryImportPanel"><summary>添加图片与目录</summary><div class="gallery-import-grid">
     <form id="galleryRootForm"><h2>映射已有目录</h2><p>原图留在原目录，不会复制、移动或修改。Hub 只保存缩略图、索引和你确认的分析。</p><label>目录路径<input id="galleryRootPath" required maxlength="2000" placeholder="当前电脑可访问的绝对目录或已挂载共享目录"></label><div class="gallery-form-pair"><label>显示名称<input id="galleryRootLabel" maxlength="160" placeholder="例如：我的 Krea 2 作品"></label><label>默认分类<select id="galleryRootKind"><option value="work">我的作品</option><option value="reference">收集参考</option></select></label></div><label class="gallery-check"><input id="galleryRootRecursive" type="checkbox" checked>包含子目录</label><button type="submit" class="gallery-primary">登记并扫描</button></form>
     <form id="galleryUploadForm"><h2>添加选中的图片</h2><p>选择少量图片加入画廊，方便收藏、备注和用于创作参考。</p><label>选择图片<input id="galleryUploadFiles" type="file" accept="image/png,image/jpeg,image/webp" multiple required></label><label>分类<select id="galleryUploadKind"><option value="reference">收集参考</option><option value="work">我的作品</option></select></label><button type="submit">添加图片</button></form>
   </div><div class="gallery-root-list" id="galleryRoots"></div><div class="gallery-job-list" id="galleryJobs"></div></details>
   <p class="gallery-status" id="galleryStatus" role="status" aria-live="polite">正在读取本地画廊…</p>
   <div class="gallery-grid" id="galleryGrid"></div>
-  <nav class="gallery-pagination" aria-label="画廊分页"><button id="galleryPrevious" type="button" disabled>上一页</button><span id="galleryPageCount">0 张</span><button id="galleryNext" type="button" disabled>下一页</button></nav>
+  <nav class="gallery-pagination" aria-label="画廊分页"><button id="galleryPrevious" type="button" aria-controls="galleryGrid" disabled>上一页</button><span class="gallery-page-info"><span id="galleryPageCount">0 张</span><small id="galleryPagingStatus" role="status"></small></span><button id="galleryNext" type="button" aria-controls="galleryGrid" disabled>下一页</button></nav>
 </section>
 <dialog id="galleryViewerDialog" aria-labelledby="galleryViewerTitle">
   <div class="gallery-viewer-stage" id="galleryViewerStage">
@@ -35,6 +35,7 @@ GALLERY_HTML = r"""
     <div class="gallery-viewer-caption">
       <h2 id="galleryViewerTitle" data-i18n-ignore aria-live="polite"></h2>
       <p id="galleryViewerNote" role="status"></p>
+      <p id="galleryViewerPageStatus" role="status"></p>
     </div>
     <div class="gallery-viewer-nav" id="galleryViewerNav">
       <button type="button" id="galleryViewerPrevious" aria-label="上一件作品" aria-keyshortcuts="ArrowLeft"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m13 6-6 6 6 6M7 12h13"/></svg></button>

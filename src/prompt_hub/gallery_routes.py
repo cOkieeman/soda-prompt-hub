@@ -78,6 +78,7 @@ def create_gallery_router(
         backend: Literal["", "comfyui", "novelai", "openai", "agent"] = "",
         offset: Annotated[int, Query(ge=0)] = 0,
         limit: Annotated[int, Query(ge=1, le=200)] = 48,
+        view: Literal["summary", "card"] = "summary",
     ) -> dict[str, Any]:
         return store.list_assets(
             kind=kind,
@@ -89,6 +90,7 @@ def create_gallery_router(
             backend=backend,
             offset=offset,
             limit=limit,
+            card_view=view == "card",
         )
 
     @router.get("/api/gallery/facets")
