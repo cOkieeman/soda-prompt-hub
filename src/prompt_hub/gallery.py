@@ -434,7 +434,6 @@ class GalleryStore:
             asset_id=asset_id,
             size=stat.st_size,
             mtime=stat.st_mtime_ns,
-            scan="upload",
         )
         return self.require_asset(asset_id)
 
@@ -477,7 +476,6 @@ class GalleryStore:
                 asset_id=asset_id,
                 size=after.st_size,
                 mtime=after.st_mtime_ns,
-                scan="studio",
             )
             return self.require_asset(asset_id)
         if unverified is not None:
@@ -498,6 +496,16 @@ class GalleryStore:
             message = "画廊目录离线或已被替换，请恢复原目录后重试"
             raise GalleryError(message)
         scan = uuid4().hex
+        with self.connect() as connection:
+            # Keep this scan's view of the origin versions, without holding a database
+            # transaction across filesystem I/O or blocking Studio receipts.
+            initial_versions = dict(
+                connection.execute(
+                    "SELECT relative_path, seen_scan FROM gallery_origins "
+                    "WHERE root_id=? AND missing=0",
+                    (root_id,),
+                )
+            )
         report: dict[str, Any] = {
             "root_id": root_id,
             "scanned": 0,
@@ -518,9 +526,19 @@ class GalleryStore:
                 report["failed"].append({"path": relative, "error": str(error)})
         _checkpoint(context, report["scanned"], report["scanned"], "正在完成画廊索引")
         with self.connect() as connection:
-            connection.execute(
-                "UPDATE gallery_origins SET missing = 1 WHERE root_id = ? AND seen_scan != ?",
+            unseen = connection.execute(
+                "SELECT relative_path, seen_scan FROM gallery_origins "
+                "WHERE root_id=? AND missing=0 AND seen_scan!=?",
                 (root_id, scan),
+            ).fetchall()
+            connection.executemany(
+                "UPDATE gallery_origins SET missing=1, seen_scan=? "
+                "WHERE root_id=? AND relative_path=? AND seen_scan=? AND missing=0",
+                (
+                    (scan, root_id, relative, observed)
+                    for relative, observed in unseen
+                    if initial_versions.get(relative) == observed
+                ),
             )
             connection.execute(
                 "UPDATE gallery_roots SET last_scan_at = ? WHERE root_id = ?", (_now(), root_id)
@@ -565,6 +583,7 @@ class GalleryStore:
                     size=stat.st_size,
                     mtime=stat.st_mtime_ns,
                     scan=scan,
+                    previous=known["seen_scan"],
                 )
                 report["unchanged"] += 1
                 return
@@ -598,6 +617,7 @@ class GalleryStore:
             size=after.st_size,
             mtime=after.st_mtime_ns,
             scan=scan,
+            previous=known["seen_scan"] if known is not None else None,
         )
         report["imported" if created else "duplicates"] += 1
 
@@ -661,21 +681,42 @@ class GalleryStore:
         return asset_id, True
 
     def _record_origin(
-        self, *, root_id: str, relative: str, asset_id: str, size: int, mtime: int, scan: str
+        self,
+        *,
+        root_id: str,
+        relative: str,
+        asset_id: str,
+        size: int,
+        mtime: int,
+        scan: str | None = None,
+        previous: str | None = None,
     ) -> None:
+        version = scan or (uuid4().hex if root_id else "upload")
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             if not connection.execute(
                 "SELECT 1 FROM gallery_assets WHERE asset_id = ?", (asset_id,)
             ).fetchone():
                 return
+            # A scanner may have inspected an old file while another writer confirmed
+            # a new origin at this path. Preserve that writer's version.
             connection.execute(
                 "INSERT INTO gallery_origins "
                 "(root_id, relative_path, asset_id, size_bytes, mtime_ns, seen_scan) "
                 "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (root_id, relative_path) "
                 "DO UPDATE SET asset_id = excluded.asset_id, size_bytes = excluded.size_bytes, "
-                "mtime_ns = excluded.mtime_ns, seen_scan = excluded.seen_scan, missing = 0",
-                (root_id, relative, asset_id, size, mtime, scan),
+                "mtime_ns = excluded.mtime_ns, seen_scan = excluded.seen_scan, missing = 0 "
+                "WHERE ? OR gallery_origins.seen_scan = ?",
+                (
+                    root_id,
+                    relative,
+                    asset_id,
+                    size,
+                    mtime,
+                    version,
+                    scan is None,
+                    previous,
+                ),
             )
             connection.commit()
 

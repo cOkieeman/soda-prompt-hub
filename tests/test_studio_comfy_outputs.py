@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from io import BytesIO
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -10,7 +13,7 @@ from PIL import Image
 
 from prompt_hub.api import create_app
 from prompt_hub.background_jobs import BackgroundJobRunner, BackgroundJobStore
-from prompt_hub.gallery import GalleryError
+from prompt_hub.gallery import GalleryError, GalleryStore
 from prompt_hub.studio_outputs import collect_comfy_images
 from prompt_hub.studio_store import StudioError
 from prompt_hub.studio_workflows import final_output_node
@@ -35,6 +38,105 @@ def png(color, *, compression=6, changed_pixel=False):
 
 def descriptor(filename, kind="output", folder="Krea2"):
     return {"filename": filename, "subfolder": folder, "type": kind}
+
+
+@contextmanager
+def pause_scan(settings, root_id, method, monkeypatch):
+    worker = GalleryStore(settings)
+    reached, proceed = Event(), Event()
+    original = getattr(worker, method)
+
+    def wait_at_file(*args, **kwargs):
+        reached.set()
+        assert proceed.wait(10)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(worker, method, wait_at_file)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        result = pool.submit(worker.scan_root, root_id)
+        try:
+            assert reached.wait(10)
+            yield
+        finally:
+            proceed.set()
+        assert result.result(timeout=10)["failed"] == []
+
+
+@pytest.mark.parametrize("initial", ["new", "online", "missing"])
+def test_scan_keeps_simultaneous_studio_receipts_readable(
+    client, tmp_path, settings, monkeypatch, initial
+):
+    root = tmp_path / "output"
+    folder = root / "Krea2"
+    folder.mkdir(parents=True)
+    seed = folder / "seed.png"
+    seed.write_bytes(png("red"))
+    result = folder / "result.png"
+    raw = png("blue")
+    service, payload, context, _downloads = mock_execution(
+        client, monkeypatch, {"s": {"images": [descriptor(result.name)]}}, {result.name: raw}
+    )
+    gallery = service.store.gallery
+    rid = gallery.register_root({"path": str(root)})["root_id"]
+    service.providers.save({"comfy_output_root": str(root)})
+    prior_asset = None
+    if initial != "new":
+        result.write_bytes(raw)
+        prior_asset = gallery.import_mapped_output(raw, root=root, relatives=["Krea2/result.png"])
+        result.unlink()
+        if initial == "missing":
+            gallery.scan_root(rid)
+            assert gallery.require_asset(prior_asset["asset_id"])["availability"] == "offline"
+    # The walk has enumerated this folder with just seed.png in it.
+    with pause_scan(settings, rid, "_scan_image", monkeypatch):
+        result.write_bytes(raw)
+        item_id = service.generation_job(payload, context)["item_ids"][0]
+    asset_id = service.store.image(payload["project_id"], item_id)["asset_id"]
+    if prior_asset:
+        assert asset_id == prior_asset["asset_id"]
+    url = f"/api/gallery/assets/{asset_id}"
+    assert client.get(url).json()["availability"] == "online"
+    assert client.get(url + "/media/original").content == raw
+    assert service.store.image_path(payload["project_id"], item_id) == result
+    assert not list(gallery.original_root.iterdir())
+    result.unlink()
+    gallery.scan_root(rid)
+    assert client.get(url).json()["availability"] == "offline"
+    assert client.get(url + "/media/original").status_code == 404
+    assert client.get(url + "/media/thumbnail").status_code == 200
+
+
+@pytest.mark.parametrize("replaced", [True, False])
+def test_older_scan_cannot_reassign_origin_updated_by_newer_scan(
+    client, tmp_path, settings, monkeypatch, replaced
+):
+    root = tmp_path / "output"
+    root.mkdir()
+    path = root / "overwritten.png"
+    path.write_bytes(png("red"))
+    gallery = client.app.state.studio.store.gallery
+    rid = gallery.register_root({"path": str(root)})["root_id"]
+    gallery.scan_root(rid)
+    original_id = gallery.list_assets()["items"][0]["asset_id"]
+    # The older worker has inspected the old file but has not refreshed its origin.
+    with pause_scan(settings, rid, "_record_origin", monkeypatch):
+        if replaced:
+            raw = png("blue", compression=0)
+            path.write_bytes(raw)
+            assert gallery.scan_root(rid)["imported"] == 1
+        else:
+            path.unlink()
+            assert gallery.scan_root(rid)["scanned"] == 0
+    assert client.get(f"/api/gallery/assets/{original_id}/media/original").status_code == 404
+    if not replaced:
+        assert gallery.require_asset(original_id)["origins"][0]["missing"]
+        return
+    ids = {asset["asset_id"] for asset in gallery.list_assets()["items"]}
+    (newer_id,) = ids - {original_id}
+    assert client.get(f"/api/gallery/assets/{newer_id}/media/original").content == raw
+    path.unlink()
+    gallery.scan_root(rid)
+    assert client.get(f"/api/gallery/assets/{newer_id}/media/original").status_code == 404
 
 
 def mock_execution(client, monkeypatch, outputs, files, *, selected="", endpoint=None):  # noqa: PLR0913
