@@ -1008,6 +1008,50 @@ for (const replace of [false, true]) {
   });
 }
 
+test("explicit library details move keyboard focus while selecting a card keeps it in the grid", async () => {
+  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const item = {source_id:"test", external_id:"first"};
+  const heading = {focus() { this.focused = true; }, scrollIntoView() { this.scrolled = true; }};
+  const selection = [];
+  let click;
+  vm.runInNewContext(source.slice(source.indexOf('  grid.addEventListener("click"'), source.indexOf('  tabs.addEventListener("click"')), {
+    grid:{addEventListener:(_type, fn) => { click = fn; }}, results:[item], selection,
+    inspect:selected => assert.equal(selected, item), key:entry => entry.external_id,
+    renderSelection() {}, editionFor() {}, find:selector => { assert.equal(selector, "#libraryDetail h3"); return heading; },
+  });
+  const press = async (field, attribute) => {
+    const button = {dataset:{[field]:"0"}, hasAttribute:name => name === attribute};
+    await click({target:{closest:selector => selector === "[data-library-send]" ? null : button}});
+  };
+  await press("libraryIndex", "data-library-index");
+  assert.equal(selection.length, 1);
+  assert.equal(heading.focused, undefined);
+  await press("libraryInspect", "data-library-inspect");
+  assert.equal(heading.tabIndex, -1);
+  assert.equal(heading.focused, true);
+  assert.equal(heading.scrolled, true);
+  assert.equal(selection.length, 1);
+});
+
+test("cycling preview shots keeps the current controls and updates the picture and its caption", async () => {
+  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const image = {}, counter = {}, caption = {};
+  const fields = {"#libraryDetail img":image, "[data-library-shot-count]":counter, "[data-library-shot-family]":caption};
+  const inspected = {visuals:[{thumbnail_url:"first.webp"}, {thumbnail_url:"second.webp"}],
+    metadata:{image_refs:[{model_family:"anima"}, {model_family:"krea2"}]}};
+  let click;
+  vm.runInNewContext(source.slice(source.indexOf('  side.addEventListener("click"'), source.indexOf('  side.addEventListener("dragstart"')), {
+    side:{addEventListener:(_type, fn) => { click = fn; }}, inspected, visualIndex:0,
+    familyNames:{anima:"Anima", krea2:"Krea2"}, find:selector => fields[selector],
+    inspect:() => assert.fail("Switching previews must preserve the focused button and note editor"),
+  });
+  const next = {dataset:{libraryShot:"1"}, closest:() => null, hasAttribute:name => name === "data-library-shot"};
+  await click({target:{closest:() => next}});
+  assert.deepEqual([image.src, counter.textContent, caption.textContent], ["second.webp", "2 / 2", "Krea2"]);
+  await click({target:{closest:() => next}});
+  assert.deepEqual([image.src, counter.textContent, caption.textContent], ["first.webp", "1 / 2", "Anima"]);
+});
+
 test("library chooses an available Soda edition and sends its exact text to the ComfyUI draft", async () => {
   const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
   const recipe = {backend:"comfyui", wildcard_v2:{family:"anima"}};
@@ -1056,6 +1100,122 @@ test("Soda library selections retain their edition and weight across a search or
   delete context.selection[0].metadata.compiled.anima; // Edition removed in a later import.
   assert.equal(context.editionFor(context.selection[0]).key, "krea2/flex");
   assert.equal(context.combined(), "(Krea default:1.25)\n\nlegacy text");
+});
+
+test("library marks stay with the submitted entry and preserve newer drafts on return", async () => {
+  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const nodes = new Map(), requests = [], listeners = {};
+  const find = id => {
+    if (!nodes.has(id)) nodes.set(id, {value:"", hidden:true});
+    return nodes.get(id);
+  };
+  const entries = ["A", "B"].map(id => ({source_id:"test", external_id:id, title:id, user_note:id+" original"}));
+  const context = {inspected:null, key:item => item.source_id+"/"+item.external_id, visualIndex:0,
+    noteDrafts:new Map(), pendingMarks:new Set(), results:entries, selection:[], editions:() => [],
+    find, escape:String, notice:() => {}, side:{addEventListener:(name, fn) => { listeners[name] = fn; }},
+    fetch:(_url, options) => new Promise(resolve => requests.push({body:JSON.parse(options.body), resolve}))};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  function inspect("), source.indexOf("  async function request(")), context);
+  vm.runInContext(source.slice(source.indexOf("  function updateMarkButtons("), source.indexOf('  side.addEventListener("change"')), context);
+  const type = value => { find("#libraryNote").value = value; listeners.input({target:{id:"libraryNote", value}}); };
+  const reply = index => {
+    const {body,resolve} = requests[index];
+    resolve({ok:true, json:async () => ({favorite:body.favorite, user_note:body.note.trim(), user_rating:body.rating})});
+  };
+  context.inspect(entries[0]);
+  type("A submitted");
+  const pending = context.saveInspectedMark(true);
+  type("A newer draft");
+  await context.saveInspectedMark(true);
+  assert.equal(requests.length, 1);
+  context.inspect(entries[1]);
+  type("B draft");
+  reply(0); await pending;
+  assert.equal(find("#libraryNote").value, "B draft");
+  assert.equal(entries[1].user_note, "B original");
+  const favorite = context.saveInspectedMark(false);
+  assert.equal(requests[1].body.external_id, "B");
+  assert.equal(requests[1].body.note, "B original");
+  context.inspect({...entries[0]});
+  assert.equal(find("#libraryNote").value, "A newer draft");
+  reply(1); await favorite;
+  assert.equal(find("#libraryNote").value, "A newer draft");
+  const second = context.saveInspectedMark(true);
+  context.inspect(entries[1]);
+  assert.equal(find("#libraryNote").value, "B draft");
+  context.inspect({...entries[0]});
+  assert.equal(find("[data-library-note]").disabled, true);
+  type("A latest");
+  reply(2); await second;
+  assert.equal(context.inspected.user_note, "A newer draft");
+  assert.equal(find("#libraryNote").value, "A latest");
+  assert.equal(find("[data-library-note]").disabled, false);
+});
+
+test("a late source facet response cannot clear Animadex filters or replace its search", async () => {
+  const source = fs.readFileSync(path.join(assets, "base.js"), "utf8");
+  for (const fail of [false, true]) {
+    const queries = [], delayed = {}, nodes = new Map();
+    const select = id => {
+      if (!nodes.has(id)) nodes.set(id, {value:"", options:[{value:"red"}]});
+      return nodes.get(id);
+    };
+    const context = {$:select, sourceChangeRun:0, navigationRun:1, archiveSearchRun:0, archivePage:1,
+      document:{querySelectorAll:() => []}, escapeHtml:String,
+      fetchJsonWithTimeout:url => url.includes("soda-wildcards")
+        ? new Promise((resolve,reject) => Object.assign(delayed,{resolve,reject}))
+        : Promise.resolve({hair_colors:["red"]}),
+      searchPrompts:async () => queries.push([select("#source").value, select("#animadexHair").value])};
+    vm.createContext(context);
+    vm.runInContext(source.slice(source.indexOf("    function fillAnimadexFacets"), source.indexOf("    function sourceSetupSignature")), context);
+    select("#source").value = "soda-wildcards";
+    const old = context.handleSourceChange();
+    select("#source").value = "animadex";
+    await context.handleSourceChange();
+    select("#animadexHair").value = "red";
+    await context.searchPrompts();
+    if (fail) delayed.reject(new Error("old request failed")); else delayed.resolve({});
+    await old;
+    assert.equal(select("#animadexFilters").hidden, false);
+    assert.equal(select("#animadexHair").value, "red");
+    assert.deepEqual(queries, [["animadex",""],["animadex","red"]]);
+    assert.notEqual(select("#status").textContent, "old request failed");
+  }
+});
+
+test("archive reload restores available Animadex facets before requesting the saved page", async () => {
+  const source = fs.readFileSync(path.join(assets, "base.js"), "utf8");
+  const session = new Map(), queries = [];
+  function newPage() {
+    const nodes = new Map();
+    const select = id => {
+      if (!nodes.has(id)) nodes.set(id, {value:"", options:["","series","red","green"].map(value => ({value})),
+        classList:{remove() {}}, setAttribute() {}, getAttribute:() => "false"});
+      return nodes.get(id);
+    };
+    const context = {$:select, URLSearchParams, sourceChangeRun:0, navigationRun:1, archiveSearchRun:0, archivePage:1,
+      archivePageSize:48, archiveTotal:0, currentMode:"prompts", initialStats:Promise.resolve(), sourceDetails:new Map(),
+      document:{querySelectorAll:() => []}, escapeHtml:String, tagValuesFromItem:() => [], ensureTagLabels:async () => {},
+      sessionStorage:{getItem:key => session.get(key), setItem:(key,value) => session.set(key,value)},
+      fetchJsonWithTimeout:async url => {
+        if (url.includes("/facets")) return {categories:["series"], hair_colors:["red"], eye_colors:["green"]};
+        queries.push(new URLSearchParams(url.split("?")[1]));
+        return {total:96, results:[]};
+      }};
+    vm.createContext(context);
+    for (const [from,to] of [["function fillAnimadexFacets","function sourceSetupSignature"],["async function searchPrompts","async function searchCharacters"],["async function setMode","const VIEW_MOTION_SELECTORS"]]) {
+      vm.runInContext(source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from))), context);
+    }
+    return context;
+  }
+  const first = newPage();
+  for (const [id,value] of Object.entries({source:"animadex", animadexCopyright:"series", animadexHair:"red", animadexEyes:"green"})) first.$("#"+id).value = value;
+  first.archivePage = 2;
+  await first.searchPrompts(false);
+  await newPage().setMode("prompts");
+  assert.equal(queries.length, 2);
+  assert.equal(queries[1].toString(), queries[0].toString());
+  assert.deepEqual(["category","hair_color","eye_color","offset"].map(key => queries[1].get(key)), ["series","red","green","48"]);
 });
 
 test("applying a Soda combination to the body activates the appended text", async () => {

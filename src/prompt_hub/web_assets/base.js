@@ -8,6 +8,7 @@
     let archivePage = 1;
     let archiveTotal = 0;
     let archiveSearchRun = 0, navigationRun = 0;
+    let sourceChangeRun = 0;
     const archivePageSize = 48;
     let remoteDeviceName = __PROMPT_HUB_DEVICE_NAME_JSON__;
     let tagDisplayLanguage = 'zh';
@@ -221,8 +222,8 @@
     }
 
     async function loadStats() {
-      const selectedSource = $('#source').value;
       const [stats, sources, version] = await Promise.all([fetch('/api/stats').then(r => r.json()), fetch('/api/sources').then(r => r.json()), fetch('/api/system/version').then(r => r.json())]);
+      const selectedSource = $('#source').value;
       sourceDetails = new Map(sources.map(source => [source.source_id, source]));
       $('#entryCount').textContent = formatNumber(stats.entries);
       $('#sourceCount').textContent = formatNumber(stats.sources);
@@ -260,13 +261,10 @@
       }));
     }
 
-    async function loadAnimadexFacets() {
-      const response = await fetch('/api/sources/animadex/facets');
-      if (!response.ok) return;
-      const facets = await response.json();
+    function fillAnimadexFacets(facets, saved) {
       const optionLabel = value => String(value || '').replaceAll('_', ' ');
       const fill = (selector, label, values) => {
-        const selected = $(selector).value;
+        const selected = saved[selector.slice(1)] ?? $(selector).value;
         $(selector).innerHTML = `<option value="">${label}</option>` + (values || []).map(value => `<option value="${escapeHtml(value)}">${escapeHtml(optionLabel(value))}</option>`).join('');
         if ([...$(selector).options].some(option => option.value === selected)) $(selector).value = selected;
       };
@@ -275,26 +273,32 @@
       fill('#animadexEyes', '全部瞳色', facets.eye_colors);
     }
 
-    async function loadSodaLines(selected) {
-      const facets = await fetchJsonWithTimeout('/api/sources/soda-wildcards/facets');
-      window.SodaPromptLibrary.fillSodaLines($('#sodaLine'), facets, selected);
-    }
-
-    async function handleSourceChange(resetPage = true, sodaLine = $('#sodaLine').value) {
-      const isAnimadex = $('#source').value === 'animadex';
-      const isSoda = $('#source').value === 'soda-wildcards';
+    async function handleSourceChange(resetPage = true, saved = {}) {
+      const run = ++sourceChangeRun, navigation = navigationRun, source = $('#source').value;
+      const current = () => run === sourceChangeRun && navigation === navigationRun && source === $('#source').value;
+      ++archiveSearchRun;
+      if (resetPage) archivePage = 1;
+      const isAnimadex = source === 'animadex', isSoda = source === 'soda-wildcards';
       $('#sodaLineFilter').hidden = !isSoda;
-      if (isSoda) await loadSodaLines(sodaLine);
-      else $('#sodaLine').value = '';
+      if (!isSoda) $('#sodaLine').value = '';
       $('#animadexFilters').hidden = !isAnimadex;
-      if (isAnimadex) await loadAnimadexFacets();
-      else {
+      if (!isAnimadex) {
         $('#animadexCopyright').value = '';
         $('#animadexHair').value = '';
         $('#animadexEyes').value = '';
       }
-      document.querySelectorAll('[data-source-quick]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sourceQuick === $('#source').value)));
-      await searchPrompts(resetPage);
+      document.querySelectorAll('[data-source-quick]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sourceQuick === source)));
+      try {
+        if (isSoda || isAnimadex) {
+          const facets = await fetchJsonWithTimeout('/api/sources/' + source + '/facets');
+          if (!current()) return;
+          if (isSoda) window.SodaPromptLibrary.fillSodaLines($('#sodaLine'), facets, saved.sodaLine ?? $('#sodaLine').value);
+          else fillAnimadexFacets(facets, saved);
+        }
+        await searchPrompts(false);
+      } catch (error) {
+        if (current()) $('#status').textContent = error.message;
+      }
     }
 
     function sourceSetupSignature(sources) {
@@ -471,7 +475,9 @@
       $('#results').classList.remove('character-results');
       if (resetPage) archivePage = 1;
       if(currentMode==='prompts') {
-        try { sessionStorage.setItem('soda-prompt-filters',JSON.stringify({query:$('#query').value,kind:$('#kind').value,safety:$('#safety').value,source:$('#source').value,sodaLine:$('#sodaLine').value,favorite:$('#favoritesOnly').getAttribute('aria-pressed'),visual:$('#onlyWithVisuals').getAttribute('aria-pressed'),page:archivePage})); } catch {}
+        const filters = {favorite:$('#favoritesOnly').getAttribute('aria-pressed'), visual:$('#onlyWithVisuals').getAttribute('aria-pressed'), page:archivePage};
+        for (const id of ['query','kind','safety','source','sodaLine','animadexCopyright','animadexHair','animadexEyes']) filters[id] = $('#'+id).value;
+        try { sessionStorage.setItem('soda-prompt-filters', JSON.stringify(filters)); } catch {}
       }
       const params = new URLSearchParams({query: $('#query').value, kind: $('#kind').value, safety: $('#safety').value, source_id: $('#source').value, favorites_only: $('#favoritesOnly').getAttribute('aria-pressed'), has_visual: $('#onlyWithVisuals').getAttribute('aria-pressed'), category: $('#animadexCopyright').value, hair_color: $('#animadexHair').value, eye_color: $('#animadexEyes').value, limit: String(archivePageSize), offset: String((archivePage - 1) * archivePageSize)});
       if ($('#source').value === 'soda-wildcards') params.set('category', $('#sodaLine').value);
@@ -534,10 +540,15 @@
       $('#archiveNotice').innerHTML = characterMode ? '<strong>OC 角色库：</strong>导入 OC Manager JSON 后，可以按角色名、世界、故事和外观查找角色。' : '<strong>提示词与视觉资料库：</strong>输入服装、动作、构图、场景或画风关键词。找到合适内容后可以收藏并记录实测备注。';
       $('#query').value = '';
       if (!characterMode) {
+        const sourceRun = sourceChangeRun;
         await initialStats;
-        let sodaLine = '';
-        try {const saved=JSON.parse(sessionStorage.getItem('soda-prompt-filters')||'{}');for(const id of ['query','kind','safety','source'])if(saved[id]!==undefined)$('#'+id).value=saved[id];for(const [id,key] of [['favoritesOnly','favorite'],['onlyWithVisuals','visual']])if(saved[key]!==undefined)$('#'+id).setAttribute('aria-pressed',saved[key]);archivePage=saved.page||1;sodaLine=saved.sodaLine||'';}catch{}
-        await handleSourceChange(false, sodaLine);
+        if (run !== navigationRun || sourceRun !== sourceChangeRun) return;
+        let saved = {};
+        try { saved = JSON.parse(sessionStorage.getItem('soda-prompt-filters') || '{}') || {}; } catch {}
+        for (const id of ['query','kind','safety','source']) if (saved[id] !== undefined) $('#'+id).value = saved[id];
+        for (const [id,key] of [['favoritesOnly','favorite'],['onlyWithVisuals','visual']]) if (saved[key] !== undefined) $('#'+id).setAttribute('aria-pressed',saved[key]);
+        archivePage = Number.isInteger(saved.page) && saved.page > 0 ? saved.page : 1;
+        await handleSourceChange(false, saved);
       }
       if (characterMode) await loadOcWorlds();
       if (run !== navigationRun) return;
