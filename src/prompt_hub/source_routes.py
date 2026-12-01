@@ -54,6 +54,10 @@ def create_source_router(
     def get_source_sync_status() -> list[dict[str, Any]]:
         return service.status()
 
+    @router.get("/api/sources/available/sync-status")
+    def get_available_source_status() -> list[dict[str, Any]]:
+        return service.status(include_unconfigured_local=True)
+
     @router.put("/api/sources/{source_id}/local-mapping")
     def set_local_source_mapping(
         source_id: str, payload: LocalSourceMappingInput
@@ -89,7 +93,7 @@ def create_source_router(
         return job_runner.store.list_jobs(job_type="source_sync", limit=20)
 
     @router.get("/api/sources/{source_id}/facets")
-    def get_source_facets(source_id: str) -> dict[str, list[str]]:
+    def get_source_facets(source_id: str) -> dict[str, list[str] | dict[str, str]]:
         source = service.database.get_source(source_id)
         if source is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="资料来源不存在")

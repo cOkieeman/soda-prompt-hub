@@ -9,8 +9,108 @@
   const local=document.createElement("div");local.id="galleryLocalHost";
   [...page.children].filter(child=>child!==heading).forEach(child=>local.appendChild(child));
   const tabs=document.createElement("nav");tabs.className="workbench-gallery-tabs";
-  tabs.innerHTML='<button type="button" data-gallery-tab="local" aria-pressed="true">本地畫廊</button><button type="button" data-gallery-tab="online" aria-pressed="false">線上畫廊</button>';
+  tabs.innerHTML='<button type="button" data-gallery-tab="local" aria-pressed="true">本地畫廊</button><button type="button" data-gallery-tab="online" aria-pressed="false">線上畫廊</button><button type="button" data-gallery-tab="soda-wildcards" aria-pressed="false">Soda-Wildcards</button>';
   page.append(tabs,local);
+  const soda = document.createElement("section");
+  soda.id = "gallerySodaHost";
+  soda.hidden = true;
+  soda.setAttribute("aria-label", "Soda-Wildcards");
+  soda.innerHTML = `<form class="gallery-search" id="gallerySodaSearch">
+    <label><span class="sr-only">搜尋詞條</span><input name="query" type="search" maxlength="500" placeholder="搜尋標題、標籤或提示詞"></label>
+    <label><span class="sr-only">主線 / 子線</span><select name="category"><option value="">全部主線</option></select></label>
+    <label class="gallery-check"><input type="checkbox" name="has_visual" checked>只看有預覽</label>
+    <button type="submit">搜尋</button></form>
+    <p class="gallery-status" id="gallerySodaStatus" role="status"></p><div class="gallery-grid" id="gallerySodaGrid"></div>
+    <nav class="gallery-pagination" aria-label="Soda-Wildcards"><button type="button" data-soda-page="-1" disabled>上一頁</button>
+    <span id="gallerySodaPage"></span><button type="button" data-soda-page="1" disabled>下一頁</button></nav>`;
+  page.append(soda);
+  const sodaForm = $("#gallerySodaSearch"), sodaGrid = $("#gallerySodaGrid"), sodaStatus = $("#gallerySodaStatus");
+  const library = window.SodaPromptLibrary;
+  const pageSize = 24;
+  let sodaPage = 1, sodaRun = 0, sodaEntries = [];
+
+  function sodaCard(item, index) {
+    const available = library.editions(item);
+    const edition = library.defaultEdition(available);
+    const metadata = item.metadata;
+    const previews = (item.visuals || []).map((visual, i) => {
+      const family = metadata.image_refs?.[i]?.model_family || "";
+      return `<a href="${esc(visual.original_url)}" target="_blank" rel="noreferrer"><img src="${esc(visual.thumbnail_url)}" loading="lazy" decoding="async" alt="${esc(item.title)}"><span>${esc(family.toUpperCase())}</span></a>`;
+    }).join("");
+    return `<article class="gallery-card" data-soda-row="${index}"><div class="soda-gallery-previews">${previews || '<span class="gallery-no-image">暫無預覽</span>'}</div>
+      <div class="gallery-card-body"><strong data-i18n-ignore>${esc(item.title)}</strong>
+      <small data-i18n-ignore>${esc([metadata.line_label || metadata.line, metadata.subline_label || metadata.subline].filter(Boolean).join(" / "))}</small>
+      <label><span class="sr-only">模型與畫幅</span><select data-soda-edition>${available.map(option => `<option value="${esc(option.key)}"${option.key === edition?.key ? " selected" : ""}>${esc(option.name)}</option>`).join("")}</select></label>
+      <details><summary>提示詞預覽</summary><pre data-soda-text data-i18n-ignore>${esc(edition?.text)}</pre></details>
+      <button type="button" data-soda-send ${edition ? "" : "disabled"}>使用為創作台正文</button></div></article>`;
+  }
+
+  async function searchSodaGallery(requestedPage, {refreshLines = false} = {}) {
+    const run = ++sodaRun;
+    const category = sodaForm.elements.category;
+    const requestedCategory = category.value;
+    const query = sodaForm.elements.query.value.trim();
+    const hasVisual = sodaForm.elements.has_visual.checked;
+    sodaStatus.textContent = "正在讀取詞條…";
+    soda.querySelectorAll("[data-soda-page]").forEach(button => { button.disabled = true; });
+    try {
+      if (refreshLines) {
+        const response = await fetch("/api/sources/soda-wildcards/facets");
+        if (run !== sodaRun) return;
+        if (response.status === 404) {
+          library.fillSodaLines(category, {lines:[],categories:[],labels:{}}, "");
+        } else {
+          if (!response.ok) throw new Error((await response.json()).detail || response.statusText);
+          const facets = await response.json();
+          if (run !== sodaRun) return;
+          library.fillSodaLines(category, facets, requestedCategory);
+        }
+      }
+      const params = new URLSearchParams({source_id:"soda-wildcards", query, category:category.value, has_visual:String(hasVisual),
+        limit:String(pageSize), offset:String((requestedPage - 1) * pageSize)});
+      const response = await fetch("/api/search?" + params);
+      const data = await response.json();
+      if (run !== sodaRun) return;
+      if (!response.ok) throw new Error(data.detail || response.statusText);
+      const pages = Math.max(1, Math.ceil(data.total / pageSize));
+      if (requestedPage > pages) return searchSodaGallery(pages);
+      sodaEntries = data.results;
+      sodaPage = requestedPage;
+      sodaGrid.innerHTML = sodaEntries.map(sodaCard).join("");
+      let empty = "沒有符合條件的詞條。";
+      if (category.options.length === 1) empty = "尚無 Soda-Wildcards 詞條，請在「設定 → 資料管理」匯入本地目錄。";
+      else if (hasVisual) empty = "目前篩選條件下沒有預覽圖。取消「只看有預覽」可顯示文字詞條。";
+      sodaStatus.textContent = data.total ? "" : empty;
+      $("#gallerySodaPage").textContent = data.total ? `${sodaPage} / ${pages} · ${data.total}` : "";
+      soda.querySelector('[data-soda-page="-1"]').disabled = sodaPage <= 1;
+      soda.querySelector('[data-soda-page="1"]').disabled = sodaPage >= pages;
+    } catch (error) {
+      if (run !== sodaRun) return;
+      sodaEntries = [];
+      sodaGrid.replaceChildren();
+      $("#gallerySodaPage").textContent = "";
+      sodaStatus.textContent = error.message;
+    }
+  }
+  sodaForm.addEventListener("submit", event => { event.preventDefault(); void searchSodaGallery(1); });
+  sodaForm.elements.category.addEventListener("change", () => { void searchSodaGallery(1); });
+  sodaForm.elements.has_visual.addEventListener("change", () => { void searchSodaGallery(1); });
+  function sodaCardEdition(card) {
+    return library.editions(sodaEntries[Number(card.dataset.sodaRow)]).find(edition => edition.key === card.querySelector("[data-soda-edition]").value);
+  }
+  sodaGrid.addEventListener("change", event => {
+    if (!event.target.matches("[data-soda-edition]")) return;
+    const card = event.target.closest("[data-soda-row]");
+    card.querySelector("[data-soda-text]").textContent = sodaCardEdition(card)?.text || "";
+  });
+  soda.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (button?.dataset.sodaPage) void searchSodaGallery(sodaPage + Number(button.dataset.sodaPage));
+    if (button?.hasAttribute("data-soda-send")) {
+      void library.sendEdition(sodaCardEdition(button.closest("[data-soda-row]")), button, message => { sodaStatus.textContent = message; });
+    }
+  });
+  window.SodaWildcardGallery = {open:() => searchSodaGallery(sodaPage, {refreshLines:true})};
   const backend=document.createElement("label");backend.innerHTML='<span class="sr-only">生成來源</span><select id="galleryBackend"><option value="">全部生成來源</option><option value="comfyui">ComfyUI</option><option value="novelai">NovelAI</option><option value="agent">Agent</option><option value="openai">圖片 API</option></select>';
   $("#gallerySearchForm").appendChild(backend);
   backend.addEventListener("change",()=>$("#gallerySearchForm").requestSubmit());

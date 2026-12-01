@@ -6,25 +6,44 @@ import re
 import subprocess
 import sys
 from contextlib import closing
+from functools import cache
 from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from string import Template
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.request import Request, urlopen
+
+import numpy as np
 
 from prompt_hub.studio_store import (
     FIELDS,
+    MAX_WILDCARD_CHARS,
+    WILDCARD_V2_FAMILIES,
     StudioError,
     StudioStore,
+    valid_soda_pool_key,
     wildcard_v2_active,
     wildcard_v2_slot_text_field,
 )
-from prompt_hub.studio_wildcard_v2_tags import route_tagged_template, strip_tag_headers
+from prompt_hub.studio_wildcard_v2_tags import (
+    impact_on_demand_cache,
+    impact_txt_files,
+    impact_wildcard_roots,
+    route_tagged_template,
+    strip_tag_headers,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 V2_WILDCARD = re.compile(r"__([\w.\-+/*\\]+?)__")
+SODA_CHOICE = re.compile(r"(?<!\\)\{((?:[^{}]|(?<=\\)[{}])*?)(?<!\\)\}")
+SODA_WEIGHT = re.compile(r"^\s*(-?(?:\d+(?:\.\d*)?|\.\d+))::")
+SODA_REPETITION = re.compile(r"(\d+)#(" + V2_WILDCARD.pattern + ")")
 V2_COMFY_PORT = 8190
 V2_TEMPLATE_PATH = Path(__file__).with_name("studio_wildcard_v2_templates.json")
+SODA_WHOLE_NAMESPACES = {f"soda_{family}" for family in WILDCARD_V2_FAMILIES} | {"00_新母库快捷"}
 V2_WHOLE_POOL_KEYS = {
     "moss_lora_v2/all",
     "moss_lora_v2/anima/editorial_design",
@@ -87,7 +106,15 @@ def seed_value(start: int, mode: str, index: int, limit: int = 2**53) -> int:
     return (start + index) % limit if mode == "increment" else start % limit
 
 
-def expand_local(text: str, seed: int, wordlists: dict[str, list[str]]) -> str:
+def expand_local(
+    text: str,
+    seed: int,
+    wordlists: dict[str, list[str]] | Callable[[str], list[str]],
+    *,
+    is_impact_alias: Callable[[str], bool] | None = None,
+) -> str:
+    if not isinstance(wordlists, dict):
+        return _expand_impact_txt(text, seed, wordlists, is_impact_alias)
     generator = random.Random(seed)  # noqa: S311 - seeded visual sampling, never used for credentials
     for _ in range(32):
         previous = text
@@ -113,6 +140,91 @@ def expand_local(text: str, seed: int, wordlists: dict[str, list[str]]) -> str:
         text = re.sub(r"\{([^{}]*\|[^{}]*)\}", replace_choice, text)
         if text == previous:
             return text
+    msg = "詞庫循環引用或巢狀層數過多"
+    raise StudioError(msg)
+
+
+def _draw_impact_options(
+    options: list[str], generator: np.random.Generator, count: int | None = None
+) -> list[str]:
+    weights = np.array(
+        [float(match[1]) if (match := SODA_WEIGHT.match(option)) else 1.0 for option in options]
+    )
+    total = weights.sum()
+    if not np.isfinite(total) or total <= 0 or (weights < 0).any():
+        msg = "Impact 詞池需要非負權重及至少一個可選詞條"
+        raise StudioError(msg)
+    if count is not None and (count > len(options) or (len(options) == 1 and total <= 1)):
+        indexes = generator.permutation(len(options))
+    else:
+        try:
+            indexes = np.atleast_1d(
+                generator.choice(len(options), size=count, replace=False, p=weights / total)
+            )
+        except ValueError as error:
+            msg = "Impact 多選數量超過可抽取的詞條數"
+            raise StudioError(msg) from error
+    return [SODA_WEIGHT.sub("", options[index], count=1) for index in indexes]
+
+
+def _impact_choice(
+    match: re.Match[str], generator: np.random.Generator, load_pool: Callable[[str], list[str]]
+) -> str:
+    options = match[1].split("|")
+    parts = options[0].split("$$", 2)
+    separator = " "
+    count = 1
+    if len(parts) > 1:
+        selection, *joiner, options[0] = parts
+        bounds = re.fullmatch(r"(\d+)(?:-(\d+))?|-(\d+)", selection)
+        if bounds is None:
+            msg = "Impact 多選數量格式有誤"
+            raise StudioError(msg)
+        separator = joiner[0] if joiner else " "
+        if len(options) == 1 and (pool := V2_WILDCARD.fullmatch(options[0])):
+            options = load_pool(pool[1])
+        low = int(bounds[1] or 1)
+        high = int(bounds[2] or bounds[3] or low)
+        if high < low:
+            msg = "Impact 多選數量範圍有誤"
+            raise StudioError(msg)
+        available_high = min(high, len(options))
+        count = int(generator.integers(low, available_high + 1)) if low < available_high else low
+    return separator.join(_draw_impact_options(options, generator, count))
+
+
+def _repeat_impact_ref(match: re.Match[str]) -> str:
+    count = int(match[1])
+    ref = match[2]
+    if count * (len(ref) + 1) > MAX_WILDCARD_CHARS:
+        msg = "Impact 詞池重複次數超出提示詞長度限制"
+        raise StudioError(msg)
+    return "|".join([ref] * count) if count else "____"
+
+
+def _expand_impact_txt(
+    text: str,
+    seed: int,
+    load_pool: Callable[[str], list[str]],
+    is_alias: Callable[[str], bool] | None,
+) -> str:
+    # Impact resolves choices before it touches the selected TXT references.
+    generator = np.random.default_rng(seed)
+
+    def draw(match: re.Match[str]) -> str:
+        options = load_pool(match[1])
+        if options and is_alias and is_alias(match[1]):
+            return str(generator.choice(options))
+        return _draw_impact_options(options, generator)[0]
+
+    for _ in range(99):
+        text = SODA_REPETITION.sub(_repeat_impact_ref, text)
+        if SODA_CHOICE.search(text):
+            text = SODA_CHOICE.sub(lambda match: _impact_choice(match, generator, load_pool), text)
+            continue
+        if not V2_WILDCARD.search(text):
+            return text
+        text = V2_WILDCARD.sub(draw, text)
     msg = "詞庫循環引用或巢狀層數過多"
     raise StudioError(msg)
 
@@ -233,25 +345,37 @@ def _generic_v2_character(value: str) -> bool:
     return bool(tags) and tags <= V2_GENERIC_CHARACTER_TAGS
 
 
-def _is_v2_whole_pool(key: str) -> bool:
-    key = key.replace("\\", "/").lower()
-    if key in V2_WHOLE_POOL_KEYS or key.startswith("moss_lora_v2/world/"):
-        return True
+def _matches_impact_alias(key: str, pool: str) -> bool:
     if key.startswith("*/") or ("/" not in key and "*" not in key):
         base = key.removeprefix("*/")
-        return any(f"/{base}/" in f"/{pool}/" for pool in V2_WHOLE_POOL_KEYS)
+        return f"/{base}/" in f"/{pool}/"
     if "*" not in key:
         return False
-    # Impact treats a glob as a regex prefix. Reject a selection that could include an empty scene.
-    pattern = key.replace("*", ".*").replace("+", r"\+")
-    return any(re.match(pattern, f"{pool}/") for pool in V2_WHOLE_POOL_KEYS)
+    pattern = re.escape(key).replace(r"\*", ".*")
+    return re.match(pattern, f"{pool}/") is not None
+
+
+def _is_v2_whole_pool(key: str, whole_pools: set[str] = V2_WHOLE_POOL_KEYS) -> bool:
+    key = key.replace("\\", "/").lower()
+    return (
+        key.partition("/")[0] in SODA_WHOLE_NAMESPACES
+        or key in whole_pools
+        or key.startswith("moss_lora_v2/world/")
+        or any(_matches_impact_alias(key, pool) for pool in whole_pools)
+    )
 
 
 def wildcard_v2_scene_pools(pools: list[str]) -> list[str]:
+    whole_pools = V2_WHOLE_POOL_KEYS | {
+        match[1].lower()
+        for pool in pools
+        if (match := V2_WILDCARD.fullmatch(pool))
+        and match[1].partition("/")[0].lower() in SODA_WHOLE_NAMESPACES
+    }
     return [
         pool
         for pool in pools
-        if (match := V2_WILDCARD.fullmatch(pool)) and not _is_v2_whole_pool(match[1])
+        if (match := V2_WILDCARD.fullmatch(pool)) and not _is_v2_whole_pool(match[1], whole_pools)
     ]
 
 
@@ -322,6 +446,8 @@ def _v2_template(recipe: dict[str, Any], *, workflow_style: str = "") -> str:
     }:
         msg = "Wildcard V2 需要本機 ComfyUI http://127.0.0.1:8190"
         raise StudioError(msg)
+    if options["layout"] == "soda":
+        return _soda_template(options, workflow_style)
     profile = json.loads(V2_TEMPLATE_PATH.read_text(encoding="utf-8"))[options["family"]]
     defaults = profile["defaults"]
     segment = Template(profile["segment"])
@@ -411,22 +537,153 @@ def _expand_v2(text: str, seed: int) -> str:
     return cleaned
 
 
+def _soda_pool_ref(options: dict[str, Any]) -> str:
+    suffix = "_21x9" if options["soda_wide"] else ""
+    return f"soda_{options['family']}/{options['soda_pool']}{suffix}".lower()
+
+
+def _soda_template(options: dict[str, Any], workflow_style: str) -> str:
+    prefixes = []
+    for slot in ("style", "character"):
+        mode = options[f"{slot}_mode"]
+        if mode == "fixed":
+            prefixes.append(_literal_slot(options[slot], V2_SLOT_LABELS[slot]))
+        elif slot == "style" and mode == "preset":
+            prefixes.append(workflow_style)
+    parts = [part.strip().rstrip(" ,，.。!?\uff01\uff1f").strip() for part in prefixes]
+    parts.append(f"__{_soda_pool_ref(options)}__")
+    separator = ", " if options["family"] == "anima" else ". "
+    return separator.join(filter(None, parts))
+
+
+def _soda_pool_files(comfy_root: str, family: str) -> dict[str, Path]:
+    files = impact_txt_files(impact_wildcard_roots(comfy_root), f"soda_{family}")
+    return {
+        key: path
+        for key, path in files.items()
+        if valid_soda_pool_key(key.split("/", 1)[1].removesuffix("_21x9"))
+    }
+
+
+def soda_pool_catalogue(comfy_root: str) -> dict[str, dict[str, dict[str, bool]]]:
+    catalogue: dict[str, dict[str, dict[str, bool]]] = {}
+    for family in WILDCARD_V2_FAMILIES:
+        pools: dict[str, dict[str, bool]] = {}
+        for ref in _soda_pool_files(comfy_root, family):
+            key = ref.split("/", 1)[1]
+            variants = pools.setdefault(key.removesuffix("_21x9"), {"flex": False, "wide": False})
+            variants["wide" if key.endswith("_21x9") else "flex"] = True
+        catalogue[family] = pools
+    return catalogue
+
+
+def _check_slot_aliases(text: str, comfy_root: str) -> None:
+    aliases = [key for key in V2_WILDCARD.findall(text) if "*" in key or "/" not in key]
+    if not aliases:
+        return
+    roots = impact_wildcard_roots(comfy_root)
+    whole_pools = V2_WHOLE_POOL_KEYS | {
+        ref for namespace in SODA_WHOLE_NAMESPACES for ref in impact_txt_files(roots, namespace)
+    }
+    if any(_is_v2_whole_pool(key, whole_pools) for key in aliases):
+        msg = "整句詞池只能單獨使用，請改選人物場景或槽位詞池"
+        raise StudioError(msg)
+
+
+def _read_soda_txt(path: Path) -> list[str]:
+    try:
+        content = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError) as error:
+        msg = f"本機無法讀取 Soda-Wildcards 詞池 {path.stem}"
+        raise StudioError(msg) from error
+    return [
+        row.strip()
+        for row in content.splitlines()
+        if row.strip() and not row.lstrip().startswith("#")
+    ]
+
+
+def _prefix_pool_paths(ref: str, others: dict[str, Path]) -> list[Path]:
+    if not _is_v2_whole_pool(ref):
+        if ref in others:
+            return [others[ref]]
+        if matches := [
+            path
+            for key, path in others.items()
+            if _matches_impact_alias(ref, key) and not _is_v2_whole_pool(key)
+        ]:
+            return matches
+    msg = f"本機找不到 Soda-Wildcards 引用 {ref}"
+    raise StudioError(msg)
+
+
+def _soda_expander(options: dict[str, Any], comfy_root: str) -> Callable[[str, int], str]:
+    files = _soda_pool_files(comfy_root, options["family"])
+    selected = _soda_pool_ref(options)
+    if selected not in files:
+        msg = f"本機找不到 Soda-Wildcards 詞池 {selected}，請檢查 ComfyUI 目錄與已同步的詞庫"
+        raise StudioError(msg)
+    if options["soda_expansion"] == "impact":
+        return _expand_v2
+    roots = impact_wildcard_roots(comfy_root)
+    read_file = cache(_read_soda_txt)
+    on_demand = cache(lambda: impact_on_demand_cache(roots))
+
+    @cache
+    def prefix_files() -> dict[str, Path]:
+        return impact_txt_files(roots)
+
+    @cache
+    def load_pool(ref: str) -> list[str]:
+        ref = ref.replace("\\", "/").lower()
+        if ref in files:
+            return read_file(files[ref])
+        return [row for path in _prefix_pool_paths(ref, prefix_files()) for row in read_file(path)]
+
+    def is_alias(ref: str) -> bool:
+        key = ref.replace("\\", "/").lower()
+        return "*" in key or ("/" not in key and key not in prefix_files() and not on_demand())
+
+    def expand(text: str, seed: int) -> str:
+        result = strip_tag_headers(expand_local(text, seed, load_pool, is_impact_alias=is_alias))
+        if not result.strip() or V2_WILDCARD.search(result):
+            msg = "本機未完整展開 Soda-Wildcards，請檢查空詞池或循環引用"
+            raise StudioError(msg)
+        return result
+
+    return expand
+
+
 def _prepare_v2_batch(recipe: dict[str, Any], config: dict[str, Any]) -> list[dict[str, Any]]:
     workflow_style = str(config.get("wildcard_v2_workflow_style") or "")
     template = _v2_template(recipe, workflow_style=workflow_style)
-    filters = recipe["wildcard_v2"]["tag_filters"]
+    options = recipe["wildcard_v2"]
+    soda = options["layout"] == "soda"
+    filters = {} if soda else options["tag_filters"]
     comfy_root = str(config.get("comfy_root") or "")
+    expand = _soda_expander(options, comfy_root) if soda else _expand_v2
+    dynamic_style = (
+        soda
+        and options["style_mode"] == "preset"
+        and (V2_WILDCARD.search(workflow_style) or SODA_CHOICE.search(workflow_style))
+    )
+    if dynamic_style and any(_is_v2_whole_pool(key) for key in V2_WILDCARD.findall(workflow_style)):
+        msg = "整句詞池只能單獨使用，請改選畫風詞池"
+        raise StudioError(msg)
+    _check_slot_aliases(template, comfy_root)
     rows = []
     for index in range(recipe["count"]):
         text_seed = seed_value(recipe["text_seed"], "increment", index)
+        if dynamic_style:
+            template = _soda_template(options, expand(workflow_style, text_seed))
         routed = route_tagged_template(
             template,
             filters,
             comfy_root=comfy_root,
             seed=text_seed,
-            expand=_expand_v2,
+            expand=expand,
         )
-        text = _expand_v2(routed, text_seed)
+        text = expand(routed, text_seed)
         rows.append(
             {
                 "prefix": "",

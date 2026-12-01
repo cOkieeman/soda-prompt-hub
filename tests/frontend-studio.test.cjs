@@ -474,6 +474,69 @@ test("online gallery tab is restored from its explicit URL", () => {
   assert.equal(app.nav.read().view,"gallery");
 });
 
+test("Soda gallery cards show both source previews and the selected compiled edition", () => {
+  const source = fs.readFileSync(path.join(assets, "gallery_workbench.js"), "utf8");
+  const available = [
+    {key:"anima/flex",name:"Anima",text:"tag one, tag two"},
+    {key:"moss/wide_21x9",name:"MOSS · 21:9",text:"Wide shot."},
+  ];
+  const context = {library:{editions:() => available, defaultEdition:() => available[1]}, esc:value => String(value ?? "")};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  function sodaCard("), source.indexOf("  async function searchSodaGallery")), context);
+  const item = {title:"Sample",metadata:{line:"cinema_style",image_refs:[{model_family:"krea2"},{model_family:"anima"}]},
+    visuals:[{original_url:"/first",thumbnail_url:"/thumb1"},{original_url:"/second",thumbnail_url:"/thumb2"}]};
+  const card = context.sodaCard(item, 0);
+  assert.match(card, /href="\/first".*src="\/thumb1".*KREA2/);
+  assert.match(card, /href="\/second".*src="\/thumb2".*ANIMA/);
+  assert.match(card, /value="moss\/wide_21x9" selected/);
+  assert.match(card, /data-soda-text data-i18n-ignore>Wide shot\./);
+  assert.match(card, /data-soda-send/);
+  assert.doesNotMatch(card, /data-gallery-select|galleryDelete|soda-gallery-rendered/);
+});
+
+test("Soda gallery restores its tab and pages a source-filtered search without stale results", async () => {
+  assert.equal(navigation("http://localhost/?view=gallery&tab=soda-wildcards").nav.read().tab, "soda-wildcards");
+  const source = fs.readFileSync(path.join(assets, "gallery_workbench.js"), "utf8");
+  assert.match(source, /type="checkbox" name="has_visual" checked/);
+  const fields = {category:{value:"cinema_style/geometry_depth",options:[{},{}]}, query:{value:"old"},has_visual:{checked:true}};
+  let finishOld;
+  const requests = [];
+  const grid = {innerHTML:""};
+  const context = {sodaForm:{elements:fields}, sodaStatus:{}, sodaGrid:grid, $:() => ({}),
+    soda:{querySelectorAll:() => [], querySelector:() => ({})}, URLSearchParams, sodaCard:item => item.title,
+    fetch:async url => {
+      const params = new URL(url, "http://localhost").searchParams;
+      requests.push(params);
+      if (params.get("query") === "old") await new Promise(resolve => {finishOld = resolve;});
+      const total = params.get("query") === "absent" ? 0 : 55;
+      return {ok:true, json:async () => ({total, results:total ? [{title:params.get("query")}] : []})};
+    }};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  const pageSize ="), source.indexOf("  function sodaCard(")), context);
+  vm.runInContext(source.slice(source.indexOf("  async function searchSodaGallery"), source.indexOf("  sodaForm.addEventListener")), context);
+  const waiting = context.searchSodaGallery(1);
+  fields.query.value = "new";
+  await context.searchSodaGallery(2);
+  finishOld();
+  await waiting;
+  assert.equal(grid.innerHTML, "new");
+  assert.equal(requests[1].get("source_id"), "soda-wildcards");
+  assert.equal(requests[1].get("category"), "cinema_style/geometry_depth");
+  assert.equal(requests[1].get("offset"), requests[1].get("limit"));
+  assert.equal(requests[1].get("has_visual"), "true");
+  fields.query.value = "absent";
+  await context.searchSodaGallery(1);
+  assert.match(context.sodaStatus.textContent, /取消「只看有預覽」/);
+  fields.has_visual.checked = false;
+  await context.searchSodaGallery(1);
+  assert.equal(requests.at(-1).get("has_visual"), "false");
+  assert.equal(requests.at(-1).get("offset"), "0");
+  assert.match(context.sodaStatus.textContent, /沒有符合條件/);
+  fields.category.options = [{}];
+  await context.searchSodaGallery(1);
+  assert.match(context.sodaStatus.textContent, /匯入本地目錄/);
+});
+
 test("launcher quality and UC presets follow the selected model and preserve user text", () => {
   const context = {window: {}};
   vm.runInNewContext(fs.readFileSync(path.join(assets, "novelai_presets.js"), "utf8"), context);
@@ -945,6 +1008,299 @@ for (const replace of [false, true]) {
   });
 }
 
+test("explicit library details move keyboard focus while selecting a card keeps it in the grid", async () => {
+  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const item = {source_id:"test", external_id:"first"};
+  const heading = {focus() { this.focused = true; }, scrollIntoView() { this.scrolled = true; }};
+  const selection = [];
+  let click;
+  vm.runInNewContext(source.slice(source.indexOf('  grid.addEventListener("click"'), source.indexOf('  tabs.addEventListener("click"')), {
+    grid:{addEventListener:(_type, fn) => { click = fn; }}, results:[item], selection,
+    inspect:selected => assert.equal(selected, item), key:entry => entry.external_id,
+    renderSelection() {}, editionFor() {}, find:selector => { assert.equal(selector, "#libraryDetail h3"); return heading; },
+  });
+  const press = async (field, attribute) => {
+    const button = {dataset:{[field]:"0"}, hasAttribute:name => name === attribute};
+    await click({target:{closest:selector => selector === "[data-library-send]" ? null : button}});
+  };
+  await press("libraryIndex", "data-library-index");
+  assert.equal(selection.length, 1);
+  assert.equal(heading.focused, undefined);
+  await press("libraryInspect", "data-library-inspect");
+  assert.equal(heading.tabIndex, -1);
+  assert.equal(heading.focused, true);
+  assert.equal(heading.scrolled, true);
+  assert.equal(selection.length, 1);
+});
+
+test("cycling preview shots keeps the current controls and updates the picture and its caption", async () => {
+  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const image = {}, counter = {}, caption = {};
+  const fields = {"#libraryDetail img":image, "[data-library-shot-count]":counter, "[data-library-shot-family]":caption};
+  const inspected = {visuals:[{thumbnail_url:"first.webp"}, {thumbnail_url:"second.webp"}],
+    metadata:{image_refs:[{model_family:"anima"}, {model_family:"krea2"}]}};
+  let click;
+  vm.runInNewContext(source.slice(source.indexOf('  side.addEventListener("click"'), source.indexOf('  side.addEventListener("dragstart"')), {
+    side:{addEventListener:(_type, fn) => { click = fn; }}, inspected, visualIndex:0,
+    familyNames:{anima:"Anima", krea2:"Krea2"}, find:selector => fields[selector],
+    inspect:() => assert.fail("Switching previews must preserve the focused button and note editor"),
+  });
+  const next = {dataset:{libraryShot:"1"}, closest:() => null, hasAttribute:name => name === "data-library-shot"};
+  await click({target:{closest:() => next}});
+  assert.deepEqual([image.src, counter.textContent, caption.textContent], ["second.webp", "2 / 2", "Krea2"]);
+  await click({target:{closest:() => next}});
+  assert.deepEqual([image.src, counter.textContent, caption.textContent], ["first.webp", "1 / 2", "Anima"]);
+});
+
+test("library chooses an available Soda edition and sends its exact text to the ComfyUI draft", async () => {
+  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const recipe = {backend:"comfyui", wildcard_v2:{family:"anima"}};
+  let received;
+  const context = {notice:() => {}, window:{
+    SodaStudio:{current:() => ({project:{studio:recipe}})},
+    SodaWorkbench:{applySlots:async (fields, options) => { received = {fields, options}; }},
+  }};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  const familyNames"), source.indexOf("  function inspect(")), context);
+  const item = {source_id:"soda-wildcards", metadata:{compiled:{
+    moss:{flex:"MOSS standard", wide_21x9:"MOSS wide."}, anima:{flex:"anima, tags"},
+  }}};
+  const variants = context.editions(item);
+  assert.deepEqual(Array.from(variants, edition => edition.key), ["moss/flex", "moss/wide_21x9", "anima/flex"]);
+  assert.equal(context.defaultEdition(variants).key, "anima/flex");
+  recipe.wildcard_v2.family = "krea2";
+  assert.equal(context.defaultEdition(variants).key, "moss/flex");
+  const button = {disabled:false};
+  await context.sendEdition(variants[1], button);
+  assert.equal(received.fields.body, "MOSS wide.");
+  assert.equal(received.options.engine, "comfyui");
+  assert.equal(received.options.replace, true);
+  assert.equal(received.options.manualBody, true);
+  assert.equal(button.disabled, false);
+});
+
+test("Soda library selections retain their edition and weight across a search or reload", () => {
+  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const item = {source_id:"soda-wildcards", external_id:"cs_001", weight:1.25, content:"Krea default", metadata:{compiled:{
+    krea2:{flex:"Krea default"}, anima:{wide_21x9:"Anima wide"},
+  }}};
+  const other = {source_id:"legacy", external_id:"x", content:"legacy text"};
+  const context = {window:{}, key:entry => entry.source_id + "/" + entry.external_id,
+    selection:[item, other], editionChoices:new Map(), find:() => ({value:"sd"})};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  function combined()"), source.indexOf("  function renderSelection()")), context);
+  vm.runInContext(source.slice(source.indexOf("  const familyNames"), source.indexOf("  async function sendEdition")), context);
+  assert.equal(context.editionFor(item).key, "krea2/flex"); // Stored before version selection existed.
+  context.editionChoices.set("soda-wildcards/cs_001", "anima/wide_21x9");
+  item.editionKey = context.editionFor(item).key;
+  context.selection = JSON.parse(JSON.stringify(context.selection));
+  context.editionChoices.clear();
+  assert.equal(context.editionFor({...item}).key, "anima/wide_21x9");
+  assert.equal(context.combined(), "(Anima wide:1.25)\n\nlegacy text");
+  delete context.selection[0].metadata.compiled.anima; // Edition removed in a later import.
+  assert.equal(context.editionFor(context.selection[0]).key, "krea2/flex");
+  assert.equal(context.combined(), "(Krea default:1.25)\n\nlegacy text");
+});
+
+test("library marks stay with the submitted entry and preserve newer drafts on return", async () => {
+  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const nodes = new Map(), requests = [], listeners = {};
+  const find = id => {
+    if (!nodes.has(id)) nodes.set(id, {value:"", hidden:true});
+    return nodes.get(id);
+  };
+  const entries = ["A", "B"].map(id => ({source_id:"test", external_id:id, title:id, user_note:id+" original"}));
+  const context = {inspected:null, key:item => item.source_id+"/"+item.external_id, visualIndex:0,
+    noteDrafts:new Map(), pendingMarks:new Set(), results:entries, selection:[], editions:() => [],
+    find, escape:String, notice:() => {}, side:{addEventListener:(name, fn) => { listeners[name] = fn; }},
+    fetch:(_url, options) => new Promise(resolve => requests.push({body:JSON.parse(options.body), resolve}))};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  function inspect("), source.indexOf("  async function request(")), context);
+  vm.runInContext(source.slice(source.indexOf("  function updateMarkButtons("), source.indexOf('  side.addEventListener("change"')), context);
+  const type = value => { find("#libraryNote").value = value; listeners.input({target:{id:"libraryNote", value}}); };
+  const reply = index => {
+    const {body,resolve} = requests[index];
+    resolve({ok:true, json:async () => ({favorite:body.favorite, user_note:body.note.trim(), user_rating:body.rating})});
+  };
+  context.inspect(entries[0]);
+  type("A submitted");
+  const pending = context.saveInspectedMark(true);
+  type("A newer draft");
+  await context.saveInspectedMark(true);
+  assert.equal(requests.length, 1);
+  context.inspect(entries[1]);
+  type("B draft");
+  reply(0); await pending;
+  assert.equal(find("#libraryNote").value, "B draft");
+  assert.equal(entries[1].user_note, "B original");
+  const favorite = context.saveInspectedMark(false);
+  assert.equal(requests[1].body.external_id, "B");
+  assert.equal(requests[1].body.note, "B original");
+  context.inspect({...entries[0]});
+  assert.equal(find("#libraryNote").value, "A newer draft");
+  reply(1); await favorite;
+  assert.equal(find("#libraryNote").value, "A newer draft");
+  const second = context.saveInspectedMark(true);
+  context.inspect(entries[1]);
+  assert.equal(find("#libraryNote").value, "B draft");
+  context.inspect({...entries[0]});
+  assert.equal(find("[data-library-note]").disabled, true);
+  type("A latest");
+  reply(2); await second;
+  assert.equal(context.inspected.user_note, "A newer draft");
+  assert.equal(find("#libraryNote").value, "A latest");
+  assert.equal(find("[data-library-note]").disabled, false);
+});
+
+test("a late source facet response cannot clear Animadex filters or replace its search", async () => {
+  const source = fs.readFileSync(path.join(assets, "base.js"), "utf8");
+  for (const fail of [false, true]) {
+    const queries = [], delayed = {}, nodes = new Map();
+    const select = id => {
+      if (!nodes.has(id)) nodes.set(id, {value:"", options:[{value:"red"}]});
+      return nodes.get(id);
+    };
+    const context = {$:select, sourceChangeRun:0, navigationRun:1, archiveSearchRun:0, archivePage:1,
+      document:{querySelectorAll:() => []}, escapeHtml:String,
+      fetchJsonWithTimeout:url => url.includes("soda-wildcards")
+        ? new Promise((resolve,reject) => Object.assign(delayed,{resolve,reject}))
+        : Promise.resolve({hair_colors:["red"]}),
+      searchPrompts:async () => queries.push([select("#source").value, select("#animadexHair").value])};
+    vm.createContext(context);
+    vm.runInContext(source.slice(source.indexOf("    function fillAnimadexFacets"), source.indexOf("    function sourceSetupSignature")), context);
+    select("#source").value = "soda-wildcards";
+    const old = context.handleSourceChange();
+    select("#source").value = "animadex";
+    await context.handleSourceChange();
+    select("#animadexHair").value = "red";
+    await context.searchPrompts();
+    if (fail) delayed.reject(new Error("old request failed")); else delayed.resolve({});
+    await old;
+    assert.equal(select("#animadexFilters").hidden, false);
+    assert.equal(select("#animadexHair").value, "red");
+    assert.deepEqual(queries, [["animadex",""],["animadex","red"]]);
+    assert.notEqual(select("#status").textContent, "old request failed");
+  }
+});
+
+test("an older archive search error cannot replace the status of a newer query", async () => {
+  const source = fs.readFileSync(path.join(assets, "base.js"), "utf8");
+  const nodes = new Map();
+  const select = id => {
+    if (!nodes.has(id)) nodes.set(id, {value:""});
+    return nodes.get(id);
+  };
+  let rejectOlder;
+  const context = {$:select, document:{querySelectorAll:() => []}, sourceChangeRun:0, navigationRun:0,
+    archiveSearchRun:0, archivePage:1, searchPrompts:async () => {
+      if (++context.archiveSearchRun === 2) return new Promise((_, reject) => { rejectOlder = reject; });
+      select("#status").textContent = "new result";
+    }};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("    async function handleSourceChange"), source.indexOf("    function sourceSetupSignature")), context);
+  const pending = context.handleSourceChange();
+  await context.searchPrompts();
+  rejectOlder(new Error("old search failed"));
+  await pending;
+  assert.equal(select("#status").textContent, "new result");
+});
+
+test("archive reload preserves Animadex filters and page even if facets are unavailable", async () => {
+  const source = fs.readFileSync(path.join(assets, "base.js"), "utf8");
+  const session = new Map(), queries = [];
+  function newPage(failFacets = false) {
+    const nodes = new Map();
+    const select = id => {
+      if (!nodes.has(id)) nodes.set(id, {value:"", options:(failFacets ? [""] : ["","series","red","green"]).map(value => ({value})),
+        add(option) { this.options.push(option); },
+        classList:{remove() {}}, setAttribute() {}, getAttribute:() => "false"});
+      return nodes.get(id);
+    };
+    const context = {$:select, URLSearchParams, Option:class { constructor(text,value) { this.text = text; this.value = value; } },
+      sourceChangeRun:0, navigationRun:1, archiveSearchRun:0, archivePage:1,
+      archivePageSize:48, archiveTotal:0, currentMode:"prompts", initialStats:Promise.resolve(), sourceDetails:new Map(),
+      document:{querySelectorAll:() => []}, escapeHtml:String, tagValuesFromItem:() => [], ensureTagLabels:async () => {},
+      sessionStorage:{getItem:key => session.get(key), setItem:(key,value) => session.set(key,value)},
+      fetchJsonWithTimeout:async url => {
+        if (url.includes("/facets")) {
+          if (failFacets) throw new Error("facets unavailable");
+          return {categories:["series"], hair_colors:["red"], eye_colors:["green"]};
+        }
+        queries.push(new URLSearchParams(url.split("?")[1]));
+        return {total:96, results:[]};
+      }};
+    vm.createContext(context);
+    for (const [from,to] of [["function fillAnimadexFacets","function sourceSetupSignature"],["async function searchPrompts","async function searchCharacters"],["async function setMode","const VIEW_MOTION_SELECTORS"]]) {
+      vm.runInContext(source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from))), context);
+    }
+    return context;
+  }
+  const first = newPage();
+  for (const [id,value] of Object.entries({source:"animadex", animadexCopyright:"series", animadexHair:"red", animadexEyes:"green"})) first.$("#"+id).value = value;
+  first.archivePage = 2;
+  await first.searchPrompts(false);
+  await newPage().setMode("prompts");
+  assert.equal(queries.length, 2);
+  assert.equal(queries[1].toString(), queries[0].toString());
+  assert.deepEqual(["category","hair_color","eye_color","offset"].map(key => queries[1].get(key)), ["series","red","green","48"]);
+  const saved = session.get("soda-prompt-filters");
+  const offline = newPage(true);
+  await offline.setMode("prompts");
+  assert.equal(queries.length, 3);
+  assert.equal(queries[2].toString(), queries[0].toString());
+  assert.equal(session.get("soda-prompt-filters"), saved);
+  assert.ok(offline.$("#animadexHair").options.some(option => option.value === "red"));
+  offline.$("#source").value = "soda-wildcards";
+  await offline.handleSourceChange(true, {sodaLine:"cinema_style"});
+  assert.equal(queries.at(-1).get("source_id"), "soda-wildcards");
+  assert.equal(queries.at(-1).get("category"), "cinema_style");
+  assert.equal(queries.at(-1).get("hair_color"), "");
+});
+
+test("applying a Soda combination to the body activates the appended text", async () => {
+  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const button = {id:"libraryApply", closest:() => null, hasAttribute:() => false};
+  const event = {target:{closest:() => button}};
+  const calls = [];
+  let slot = "body", click;
+  const context = {side:{addEventListener:(_, fn) => { click = fn; }}, selection:[{source_id:"soda-wildcards"}],
+    find:() => ({value:slot}), combined:() => "combo", window:{SodaWorkbench:{applySlots:(fields, options) => {
+      calls.push([Object.entries(fields), options.manualBody, options.replace === true]);
+    }}}};
+  vm.runInNewContext(source.slice(source.indexOf('  side.addEventListener("click"'), source.indexOf('  side.addEventListener("dragstart"')), context);
+  await click(event);
+  slot = "prefix";
+  await click(event);
+  slot = "body";
+  context.selection = [{source_id:"legacy"}];
+  await click(event);
+  assert.deepEqual(calls, [
+    [[["body","combo"]], true, false],
+    [[["prefix","combo"]], false, false],
+    [[["body","combo"]], false, false],
+  ]);
+});
+
+test("sending a library prompt replaces a locked Studio body and retains the other fields", async () => {
+  const source = fs.readFileSync(path.join(assets, "workbench.js"), "utf8");
+  const recipe = {text_mode:"wildcard", body:"old", prefix:"my style", locked_values:{body:"old draw", prefix:"my style"}};
+  let saved = false;
+  const context = {open:async () => true, window:{SodaStudio:{
+    current:() => ({project:{studio:recipe}}),
+    setFields:fields => Object.assign(recipe, fields),
+    save:async () => { saved = true; },
+  }}};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  async function applySlots("), source.indexOf("  async function repair(")), context);
+  await context.applySlots({body:"chosen sentence"}, {engine:"comfyui", manualBody:true, replace:true});
+  assert.equal(recipe.text_mode, "manual");
+  assert.equal(recipe.body, "chosen sentence");
+  assert.equal(recipe.locked_values.body, undefined);
+  assert.equal(recipe.locked_values.prefix, "my style");
+  assert.equal(recipe.prefix, "my style");
+  assert.equal(saved, true);
+});
+
 for (const [kind, expected, scripts, tools] of [
   ['preset', '提示詞預設', [], []],
   ['skill', 'SKILL 指南', [], []],
@@ -1049,6 +1405,41 @@ test("Wildcard V2 switches to a fixed character only after the user enters a spe
   assert.equal(recipe.wildcard_v2.character_mode, "fixed");
   context.setWildcardV2Value("character", "solo");
   assert.equal(recipe.wildcard_v2.character_mode, "random");
+});
+
+test("Soda pool variants follow the model and change only resolution when the aspect changes", () => {
+  const source = wildcardV2StudioSource();
+  const presets = {anima:{width:1024,height:1536}, krea2:{width:832,height:1216}};
+  const recipe = {backend:"comfyui", text_mode:"wildcard", steps:17, cfg:1.2,
+    ...presets.anima, wildcard_v2:{enabled:true, family:"anima", layout:"soda", soda_pool:"all_pure_2d"}};
+  const shared = {"all_pure_2d":{flex:true,wide:false}, "new_line/scene":{flex:true,wide:true}};
+  const context = {
+    state:{project:{studio:recipe}, sodaFamilies:{anima:{...shared,"extra/wide_only":{flex:false,wide:true}},krea2:shared},
+      bootstrap:{wildcard_v2_sampling_presets:presets, wildcard_v2_wide_resolutions:{anima:{width:1472,height:640},krea2:{width:1536,height:704}}}},
+    populateRecipe() {}, renderWildcardV2() {}, markChanged() {},
+  };
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  const wildcardV2Active"), source.indexOf("  const v2RandomModes")), context);
+  vm.runInContext(source.slice(source.indexOf("  function applyWildcardV2SamplingPreset"), source.indexOf("  async function loadWildcardV2Pools")), context);
+  context.setWildcardV2Value("soda_pool", "new_line/scene");
+  context.setWildcardV2Value("soda_wide", true);
+  assert.deepEqual([recipe.width,recipe.height,recipe.steps,recipe.cfg],[1472,640,17,1.2]);
+  context.setWildcardV2Value("family", "krea2");
+  assert.equal(recipe.wildcard_v2.soda_pool, "new_line/scene");
+  assert.deepEqual([recipe.width,recipe.height],[1536,704]);
+  context.setWildcardV2Value("soda_pool", "all_pure_2d");
+  assert.equal(recipe.wildcard_v2.soda_wide, false);
+  assert.deepEqual([recipe.width,recipe.height],[832,1216]);
+  context.setWildcardV2Value("family", "anima");
+  context.setWildcardV2Value("soda_pool", "extra/wide_only");
+  assert.equal(recipe.wildcard_v2.soda_wide, true);
+  context.setWildcardV2Value("character_mode", "fixed");
+  context.setWildcardV2Value("character", "1gril");
+  assert.equal(recipe.wildcard_v2.character_mode, "fixed");
+  context.setWildcardV2Value("family", "krea2");
+  assert.equal(recipe.wildcard_v2.soda_pool, "all_pure_2d");
+  assert.equal(recipe.wildcard_v2.soda_wide, false);
+  assert.deepEqual([recipe.width,recipe.height],[832,1216]);
 });
 
 test("general Wildcard V2 slot suggestions exclude whole-prompt pools", async () => {
@@ -1414,4 +1805,52 @@ test("Agent connection management opens the chat model endpoint manager", () => 
   });
   handler();
   assert.equal(opened, 1);
+});
+
+test("Soda family selection reconciles a pending scan, preserves edits and refreshes wide canvas controls", async () => {
+  const source = wildcardV2StudioSource();
+  const recipe = {backend:"comfyui", text_mode:"wildcard", width:1536, height:704, steps:14,
+    wildcard_v2:{enabled:true,layout:"soda",family:"moss",soda_pool:"line/moss_only",soda_wide:true}};
+  const cold = {moss:{"line/moss_only":{flex:false,wide:true}},krea2:{all_pure_2d:{flex:true,wide:false}}};
+  let respond, populated = 0;
+  const state = {project:{studio:recipe},bootstrap:{wildcard_v2_sampling_presets:{krea2:{width:832,height:1216}},
+    wildcard_v2_wide_resolutions:{krea2:{width:1536,height:704}}}};
+  const context = {state, api:() => new Promise(resolve => {respond = resolve;}), $:() => ({}),
+    populateRecipe:() => {populated++;}, markChanged() {}, renderSodaPools() {}, renderWildcardV2() {}};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  const wildcardV2Active"), source.indexOf("  const v2RandomModes")), context);
+  vm.runInContext(source.slice(source.indexOf("  async function loadSodaPools"), source.indexOf("  function renderWildcardV2(recipe")), context);
+  vm.runInContext(source.slice(source.indexOf("  function applyWildcardV2SamplingPreset"), source.indexOf("  async function loadWildcardV2Pools")), context);
+  const pending = context.loadSodaPools();
+  context.setWildcardV2Value("family", "krea2");
+  context.setWildcardV2Value("character", "typed while loading");
+  recipe.width = 960;
+  respond({families:cold});
+  await pending;
+  assert.equal(recipe.wildcard_v2.soda_pool, "all_pure_2d");
+  assert.equal(recipe.wildcard_v2.character, "typed while loading");
+  assert.equal(recipe.wildcard_v2.soda_wide, false);
+  assert.deepEqual([recipe.width, recipe.height, recipe.steps], [960,1216,14]);
+
+  // A scan without a model change exposes missing saved pools for the user to resolve.
+  recipe.wildcard_v2.soda_pool = "uninstalled/saved";
+  const rescan = context.loadSodaPools();
+  respond({families:cold});
+  await rescan;
+  assert.equal(recipe.wildcard_v2.soda_pool, "uninstalled/saved");
+  recipe.wildcard_v2.soda_wide = true;
+  populated = 0;
+  context.setWildcardV2Value("enabled", false);
+  assert.equal(populated, 1);
+});
+
+test("Soda expansion errors keep the pool key visible in the current Studio language", () => {
+  const context = {window:{}};
+  vm.runInNewContext(fs.readFileSync(path.join(assets, "studio_i18n.js"), "utf8"), context);
+  const message = "本機找不到 Soda-Wildcards 詞池 soda_moss/cinema_style/all，請檢查 ComfyUI 目錄與已同步的詞庫";
+  const translate = context.window.promptHubStudioI18n.translate;
+  assert.match(translate(message, "en"), /Soda-Wildcards pool soda_moss\/cinema_style\/all was not found/);
+  assert.match(translate(message, "zh-CN"), /本地找不到 Soda-Wildcards 词池 soda_moss\/cinema_style\/all/);
+  assert.equal(translate("Impact 多選數量範圍有誤", "en"), "Invalid Impact draw count range.");
+  assert.equal(translate("詞庫循環引用或巢狀層數過多", "zh-CN"), "词库存在循环引用或嵌套层数过多");
 });

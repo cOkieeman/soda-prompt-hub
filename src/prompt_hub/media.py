@@ -7,7 +7,12 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageOps
 
-from prompt_hub.local_sources import mapped_catalogue_path, mapped_source_path
+from prompt_hub.database import PromptDatabase
+from prompt_hub.local_sources import (
+    SODA_WILDCARDS_ID,
+    mapped_catalogue_path,
+    mapped_source_path,
+)
 from prompt_hub.style_explorers import style_media_root
 
 if TYPE_CHECKING:
@@ -114,7 +119,15 @@ def _media_request(
             Path(*relative.parts).with_suffix(".webp"),
             ".webp",
         )
-    if source_id == _CLIO_SOURCE_ID and variant in {"original", "thumbnail"}:
+    if variant in {"original", "thumbnail"}:
+        return _preview_media_request(settings, source_id, relative)
+    return None
+
+
+def _preview_media_request(
+    settings: Settings, source_id: str, relative: PurePosixPath
+) -> tuple[Path, Path, str] | None:
+    if source_id == _CLIO_SOURCE_ID:
         return (
             mapped_source_path(
                 settings, _CLIO_SOURCE_ID, settings.git_sources_root / "clio-style-preview"
@@ -122,14 +135,22 @@ def _media_request(
             Path(*relative.parts),
             ".jpg",
         )
-    if source_id == _ANIMADEX_SOURCE_ID and variant in {"original", "thumbnail"}:
+    if source_id == _ANIMADEX_SOURCE_ID:
         return _animadex_media_request(settings, relative)
-    if variant in {"original", "thumbnail"}:
-        snapshot = relative.parts[:1] == ("snapshot",)
-        image_relative = PurePosixPath(*relative.parts[1:]) if snapshot else relative
-        style_root = style_media_root(settings, source_id, snapshot=snapshot)
-        if style_root is not None and image_relative.parts[:1] == ("images",):
-            return style_root, Path(*image_relative.parts), ".webp"
+    if source_id == SODA_WILDCARDS_ID:
+        if (
+            relative.parent.as_posix() not in {"previews/krea2", "previews/anima"}
+            or "\\" in relative.name
+            or ":" in relative.name
+        ):
+            return None
+        root = PromptDatabase(settings.database_path).indexed_source_root(source_id)
+        return (root, Path(*relative.parts), ".webp") if root else None
+    snapshot = relative.parts[:1] == ("snapshot",)
+    image_relative = PurePosixPath(*relative.parts[1:]) if snapshot else relative
+    style_root = style_media_root(settings, source_id, snapshot=snapshot)
+    if style_root is not None and image_relative.parts[:1] == ("images",):
+        return style_root, Path(*image_relative.parts), ".webp"
     return None
 
 

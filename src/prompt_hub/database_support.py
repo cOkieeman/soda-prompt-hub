@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from prompt_hub.local_sources import SODA_WILDCARDS_ID
+
 SCHEMA = """
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -211,9 +213,12 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _query_terms(query: str) -> list[str]:
+    return _TOKEN_RE.findall(query.strip())
+
+
 def _to_fts_query(query: str) -> str:
-    tokens = _TOKEN_RE.findall(query.strip())
-    return " AND ".join(f'"{token}"*' for token in tokens)
+    return " AND ".join(f'"{token}"*' for token in _query_terms(query))
 
 
 def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
@@ -241,13 +246,22 @@ def _search_filters(
     for column, value in (
         ("e.kind", kind),
         ("e.source_id", source_id),
-        ("e.model_family", model_family),
         ("e.safety", safety),
-        ("e.category", category),
     ):
         if value:
             filters.append(f"{column} = ?")
             values.append(value)
+    if model_family:
+        filters.append(
+            "(e.model_family = ? OR (e.source_id = ? AND EXISTS "
+            "(SELECT 1 FROM json_each(e.metadata_json, '$.compiled') WHERE key = ?)))"
+        )
+        values.extend((model_family, SODA_WILDCARDS_ID, model_family))
+    if category:
+        filters.append(
+            "(e.category = ? OR (e.source_id = ? AND json_extract(e.metadata_json, '$.line') = ?))"
+        )
+        values.extend((category, SODA_WILDCARDS_ID, category))
     if favorites_only:
         filters.append("COALESCE(um.favorite, 0) = 1")
     if has_visual:

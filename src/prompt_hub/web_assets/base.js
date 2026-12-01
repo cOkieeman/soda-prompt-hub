@@ -8,6 +8,7 @@
     let archivePage = 1;
     let archiveTotal = 0;
     let archiveSearchRun = 0, navigationRun = 0;
+    let sourceChangeRun = 0;
     const archivePageSize = 48;
     let remoteDeviceName = __PROMPT_HUB_DEVICE_NAME_JSON__;
     let tagDisplayLanguage = 'zh';
@@ -221,8 +222,8 @@
     }
 
     async function loadStats() {
-      const selectedSource = $('#source').value;
       const [stats, sources, version] = await Promise.all([fetch('/api/stats').then(r => r.json()), fetch('/api/sources').then(r => r.json()), fetch('/api/system/version').then(r => r.json())]);
+      const selectedSource = $('#source').value;
       sourceDetails = new Map(sources.map(source => [source.source_id, source]));
       $('#entryCount').textContent = formatNumber(stats.entries);
       $('#sourceCount').textContent = formatNumber(stats.sources);
@@ -260,13 +261,10 @@
       }));
     }
 
-    async function loadAnimadexFacets() {
-      const response = await fetch('/api/sources/animadex/facets');
-      if (!response.ok) return;
-      const facets = await response.json();
+    function fillAnimadexFacets(facets, saved) {
       const optionLabel = value => String(value || '').replaceAll('_', ' ');
       const fill = (selector, label, values) => {
-        const selected = $(selector).value;
+        const selected = saved[selector.slice(1)] ?? $(selector).value;
         $(selector).innerHTML = `<option value="">${label}</option>` + (values || []).map(value => `<option value="${escapeHtml(value)}">${escapeHtml(optionLabel(value))}</option>`).join('');
         if ([...$(selector).options].some(option => option.value === selected)) $(selector).value = selected;
       };
@@ -275,17 +273,43 @@
       fill('#animadexEyes', '全部瞳色', facets.eye_colors);
     }
 
-    async function handleSourceChange(resetPage = true) {
-      const isAnimadex = $('#source').value === 'animadex';
+    async function handleSourceChange(resetPage = true, saved = {}) {
+      const run = ++sourceChangeRun, navigation = navigationRun, source = $('#source').value;
+      const current = () => run === sourceChangeRun && navigation === navigationRun && source === $('#source').value;
+      ++archiveSearchRun;
+      if (resetPage) archivePage = 1;
+      const isAnimadex = source === 'animadex', isSoda = source === 'soda-wildcards';
+      $('#sodaLineFilter').hidden = !isSoda;
+      if (!isSoda) $('#sodaLine').value = '';
       $('#animadexFilters').hidden = !isAnimadex;
-      if (isAnimadex) await loadAnimadexFacets();
-      else {
+      if (!isAnimadex) {
         $('#animadexCopyright').value = '';
         $('#animadexHair').value = '';
         $('#animadexEyes').value = '';
       }
-      document.querySelectorAll('[data-source-quick]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sourceQuick === $('#source').value)));
-      await searchPrompts(resetPage);
+      document.querySelectorAll('[data-source-quick]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sourceQuick === source)));
+      if (isSoda || isAnimadex) {
+        // The catalog can still be searched when only its list of filter choices is offline.
+        const facets = await fetchJsonWithTimeout('/api/sources/' + source + '/facets').catch(() => null);
+        if (!current()) return;
+        if (facets) {
+          if (isSoda) window.SodaPromptLibrary.fillSodaLines($('#sodaLine'), facets, saved.sodaLine ?? $('#sodaLine').value);
+          else fillAnimadexFacets(facets, saved);
+        } else {
+          for (const id of isSoda ? ['sodaLine'] : ['animadexCopyright','animadexHair','animadexEyes']) {
+            const value = saved[id], select = $('#'+id);
+            if (!value || select.value) continue;
+            if (![...select.options].some(option => option.value === value)) select.add(new Option(value, value));
+            select.value = value;
+          }
+        }
+      }
+      const search = searchPrompts(false), searchRun = archiveSearchRun;
+      try {
+        await search;
+      } catch (error) {
+        if (current() && searchRun === archiveSearchRun) $('#status').textContent = error.message;
+      }
     }
 
     function sourceSetupSignature(sources) {
@@ -361,7 +385,8 @@
         const mapping = `<button class="source-sync-fetch" data-map-source="${escapeHtml(item.source_id)}">选择来源</button>`;
         const label = item.local_only && item.status === 'missing' ? '映射目录未连接' : labels[item.status] || item.status;
         const time = indexed?.updated_at ? `最近读取：${new Date(indexed.updated_at).toLocaleString()}` : '尚未建立索引';
-        return `<article class="source-sync-row"><div><strong>${escapeHtml(item.name)}</strong><small>${formatNumber(indexed?.entry_count || 0)} 条资料 · ${escapeHtml(time)}</small></div><span class="source-sync-status"><span class="source-sync-state ${escapeHtml(item.status)}">${escapeHtml(label)}</span>${mapping}${action}<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">来源 ↗</a></span><details class="source-row-details"><summary>路径与详情</summary><code>${escapeHtml(item.path)}</code>${item.data_path?`<code>${escapeHtml(item.data_path)}</code>`:''}<p>${escapeHtml(item.message)}</p>${last?`<small>上次操作：${escapeHtml(resultLabels[last.status]||last.status)}</small>`:''}</details></article>`;
+        const link = item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">来源 ↗</a>` : '';
+        return `<article class="source-sync-row"><div><strong>${escapeHtml(item.name)}</strong><small>${formatNumber(indexed?.entry_count || 0)} 条资料 · ${escapeHtml(time)}</small></div><span class="source-sync-status"><span class="source-sync-state ${escapeHtml(item.status)}">${escapeHtml(label)}</span>${mapping}${action}${link}</span><details class="source-row-details"><summary>路径与详情</summary><code>${escapeHtml(item.path)}</code>${item.data_path?`<code>${escapeHtml(item.data_path)}</code>`:''}<p>${escapeHtml(item.message)}</p>${last?`<small>上次操作：${escapeHtml(resultLabels[last.status]||last.status)}</small>`:''}</details></article>`;
       }).join('');
       $('#sourceSyncButton').hidden = sourceSyncUi.sources.length > 0 && sourceSyncUi.sources.every(item=>item.local_only);
       const mappingSelect = $('#sourceMappingSource'), oldSelection = mappingSelect.value;
@@ -379,9 +404,11 @@
     function fillMappingForm() {
       const item=sourceSyncUi.sources.find(source=>source.source_id===$('#sourceMappingSource').value);
       $('#sourceMappingMode').value=item?.local_only?'local':'remote';
+      $('#sourceMappingMode').disabled = item?.source_id === 'soda-wildcards';
       $('#sourceMappingPath').value=item?.mapping_path || (item?.local_only?item.path:'');
       $('#sourceMappingDataPath').value=item?.mapping_data_path || item?.data_path || '';
-      $('#sourceMappingUrl').textContent=`GitHub URL：${item?.url || ''}`;
+      $('#sourceMappingUrl').textContent = item?.source_id === 'soda-wildcards'
+        ? '选择包含 dist/review_catalog.json 的 Soda-Wildcards 根目录。' : `GitHub URL：${item?.url || ''}`;
       updateSourceModeFields();
       $('#sourceMappingMessage').textContent='';
     }
@@ -396,7 +423,7 @@
       const epoch = sourceSyncUi.epoch;
       $('#sourceSyncRefresh').disabled = true;
       try {
-        const [sources,jobs] = await Promise.all([fetchJsonWithTimeout('/api/sources/sync-status',{},30000),fetchJsonWithTimeout('/api/sources/sync-jobs')]);
+        const [sources,jobs] = await Promise.all([fetchJsonWithTimeout('/api/sources/available/sync-status',{},30000),fetchJsonWithTimeout('/api/sources/sync-jobs')]);
         if(serial !== sourceSyncUi.loadSerial || epoch !== sourceSyncUi.epoch) return;
         sourceSyncUi.sources = sources; sourceSyncUi.jobs = jobs;
         renderHomeSourceSetup(sources);
@@ -459,9 +486,12 @@
       $('#results').classList.remove('character-results');
       if (resetPage) archivePage = 1;
       if(currentMode==='prompts') {
-        try { sessionStorage.setItem('soda-prompt-filters',JSON.stringify({query:$('#query').value,kind:$('#kind').value,safety:$('#safety').value,source:$('#source').value,favorite:$('#favoritesOnly').getAttribute('aria-pressed'),visual:$('#onlyWithVisuals').getAttribute('aria-pressed'),page:archivePage})); } catch {}
+        const filters = {favorite:$('#favoritesOnly').getAttribute('aria-pressed'), visual:$('#onlyWithVisuals').getAttribute('aria-pressed'), page:archivePage};
+        for (const id of ['query','kind','safety','source','sodaLine','animadexCopyright','animadexHair','animadexEyes']) filters[id] = $('#'+id).value;
+        try { sessionStorage.setItem('soda-prompt-filters', JSON.stringify(filters)); } catch {}
       }
       const params = new URLSearchParams({query: $('#query').value, kind: $('#kind').value, safety: $('#safety').value, source_id: $('#source').value, favorites_only: $('#favoritesOnly').getAttribute('aria-pressed'), has_visual: $('#onlyWithVisuals').getAttribute('aria-pressed'), category: $('#animadexCopyright').value, hair_color: $('#animadexHair').value, eye_color: $('#animadexEyes').value, limit: String(archivePageSize), offset: String((archivePage - 1) * archivePageSize)});
+      if ($('#source').value === 'soda-wildcards') params.set('category', $('#sodaLine').value);
       const data = await fetchJsonWithTimeout('/api/search?' + params);
       if (run !== archiveSearchRun || currentMode === 'characters') return;
       currentResults = data.results;
@@ -521,9 +551,15 @@
       $('#archiveNotice').innerHTML = characterMode ? '<strong>OC 角色库：</strong>导入 OC Manager JSON 后，可以按角色名、世界、故事和外观查找角色。' : '<strong>提示词与视觉资料库：</strong>输入服装、动作、构图、场景或画风关键词。找到合适内容后可以收藏并记录实测备注。';
       $('#query').value = '';
       if (!characterMode) {
+        const sourceRun = sourceChangeRun;
         await initialStats;
-        try {const saved=JSON.parse(sessionStorage.getItem('soda-prompt-filters')||'{}');for(const id of ['query','kind','safety','source'])if(saved[id]!==undefined)$('#'+id).value=saved[id];for(const [id,key] of [['favoritesOnly','favorite'],['onlyWithVisuals','visual']])if(saved[key]!==undefined)$('#'+id).setAttribute('aria-pressed',saved[key]);archivePage=saved.page||1;}catch{}
-        await handleSourceChange(false);
+        if (run !== navigationRun || sourceRun !== sourceChangeRun) return;
+        let saved = {};
+        try { saved = JSON.parse(sessionStorage.getItem('soda-prompt-filters') || '{}') || {}; } catch {}
+        for (const id of ['query','kind','safety','source']) if (saved[id] !== undefined) $('#'+id).value = saved[id];
+        for (const [id,key] of [['favoritesOnly','favorite'],['onlyWithVisuals','visual']]) if (saved[key] !== undefined) $('#'+id).setAttribute('aria-pressed',saved[key]);
+        archivePage = Number.isInteger(saved.page) && saved.page > 0 ? saved.page : 1;
+        await handleSourceChange(false, saved);
       }
       if (characterMode) await loadOcWorlds();
       if (run !== navigationRun) return;
@@ -931,7 +967,7 @@
     $('#kind').addEventListener('change', searchPrompts);
     $('#safety').addEventListener('change', searchPrompts);
     $('#source').addEventListener('change', () => handleSourceChange().catch(error => { $('#status').textContent = error.message; }));
-    ['#animadexCopyright', '#animadexHair', '#animadexEyes'].forEach(selector => $(selector).addEventListener('change', searchPrompts));
+    ['#animadexCopyright', '#animadexHair', '#animadexEyes', '#sodaLine'].forEach(selector => $(selector).addEventListener('change', searchPrompts));
     $('#ocWorld').addEventListener('change', searchCharacters);
     $('#archivePreviousPage').addEventListener('click', async () => { if (archivePage <= 1) return; archivePage -= 1; await searchPrompts(false); $('#archivePagination').scrollIntoView({block:'nearest'}); });
     $('#archiveNextPage').addEventListener('click', async () => { if (archivePage * archivePageSize >= archiveTotal) return; archivePage += 1; await searchPrompts(false); $('#archivePagination').scrollIntoView({block:'nearest'}); });

@@ -104,6 +104,10 @@ html[data-theme="light"] .creation-highlight-text .canvas-token-quality { color:
   grid-template-columns: repeat(3, minmax(0, 1fr));
   flex: 1 0 100%;
 }
+.studio-wildcard-v2-presets [data-v2-layout="soda"] { grid-column: 1 / -1; }
+#studioSodaPools { margin-top: 0; }
+#studioSodaResolution, #studioSodaPoolStatus { color: var(--muted); }
+#studioSodaPoolStatus { margin: 0; }
 .studio-wildcard-v2-slot {
   display: grid;
   grid-template-columns: var(--v2-label-width, 5.2em) minmax(0, 1fr) clamp(116px, 34%, 150px);

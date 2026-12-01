@@ -49,7 +49,17 @@
                 <button type="button" data-v2-preset="design" aria-pressed="false">雜誌封面 / 壁紙設計模式</button>
                 <button type="button" data-v2-preset="world" aria-pressed="false">實景氛圍大片模式</button>
                 <button type="button" data-v2-preset="bundled" aria-pressed="true">套裝整包模式</button>
+                <button type="button" data-v2-layout="soda" aria-pressed="false" aria-controls="studioSodaPools">Soda-Wildcards 新主力池</button>
               </div>
+            </div>
+            <div id="studioSodaPools" class="studio-wildcard-v2-fields" hidden>
+              <div class="studio-wildcard-v2-options">
+                <label>整句詞池<select data-v2-setting="soda_pool"></select></label>
+                <button type="button" id="studioRefreshSodaPools">重新掃描詞池</button>
+              </div>
+              <label class="studio-wildcard-v2-toggle"><input type="checkbox" data-v2-setting="soda_wide"><span>21:9 寬畫幅變體</span><small id="studioSodaResolution"></small></label>
+              <label>展開方式<select data-v2-setting="soda_expansion"><option value="impact">ComfyUI Impact Pack</option><option value="local">本地展開</option></select></label>
+              <p id="studioSodaPoolStatus" role="status" hidden></p>
             </div>
             <div id="studioWildcardV2Slots" class="studio-wildcard-v2-slots"></div>
             <details id="studioWildcardV2TestLight" hidden><summary>測試光線（暫時取代場景與光影）</summary><div id="studioWildcardV2TestLightSlot"></div></details>

@@ -196,20 +196,31 @@
       } else {
         window.PromptHubNavigation.commit(route,options.historyMode || "push");
         root.hidden=true; $("#galleryPage").hidden=false;
-        if(route.tab!=="online") await window.loadGallery();
+        const tab=["online","soda-wildcards"].includes(route.tab)?route.tab:"local";
+        await window.SodaOnlineGallery?.open(tab);
         if(run!==state.serial)return;
-        await window.SodaOnlineGallery?.open(route.tab || "local");
+        if(tab==="local") await window.loadGallery();
+        if(tab==="soda-wildcards") await window.SodaWildcardGallery.open();
         if(run!==state.serial)return;
-        if (route.asset) await window.SodaGallery?.open(route.asset);
+        if (tab==="local" && route.asset) await window.SodaGallery?.open(route.asset);
       }
-      if (run===state.serial) window.PromptHubNavigation.restore(route);
+      if (run===state.serial) {
+        window.PromptHubNavigation.restore(route);
+        return true;
+      }
     } catch(error) { message(error.message,true); window.PromptHubNavigation.restore(route); }
   }
   async function applySlots(fields, options = {}) {
     const engine = options.engine || (state.engine === "agent" ? "comfyui" : state.engine);
-    await open("creative",{route:{view:"creative",engine}});
+    if (!await open("creative",{route:{view:"creative",engine}})) return;
     const recipe=window.SodaStudio.current().project.studio;
-    window.SodaStudio.setFields(Object.fromEntries(Object.entries(fields).map(([name,value])=>[name,options.replace ? value : [recipe[name],value].filter(Boolean).join("\n")])));
+    const updates = Object.fromEntries(Object.entries(fields).map(([name,value])=>[name,options.replace ? value : [recipe[name],value].filter(Boolean).join("\n")]));
+    if (options.manualBody) {
+      updates.text_mode = "manual";
+      updates.locked_values = {...recipe.locked_values};
+      delete updates.locked_values.body;
+    }
+    window.SodaStudio.setFields(updates);
     await window.SodaStudio.save();
   }
   async function repair(assetId) {

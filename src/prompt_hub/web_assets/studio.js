@@ -26,6 +26,7 @@
   const v2TagGroups = [["style", "畫風"], ["line", "線條"], ["clothing", "服裝"]];
   const state = {bootstrap:null, project:null, images:[], jobs:[], generationJobIds:[], preview:null, lastDraw:null, selectedImage:"", captionSelection:new Set(),
     v2Editor:"", v2CharacterEditing:false, v2PoolsRequest:null, v2PoolData:null,
+    sodaFamilies:null, sodaPoolsRequest:null, sodaPoolsFailed:false, sodaPendingFamily:null,
     step:"generate", saving:null, dirty:false, saveTimer:null, uploadBusy:false,
     providerFormRun:0, providerDiscoveryRun:0, providerDiscoveryController:null, deletingProviderId:"", graphSelection:"", graphZoom:100,
     graphFilter:"all", graphMinConfidence:0, graphKinds:{entity:true,group:true,relation:true,image:true}, graphDrawMode:false, graphCaptionMode:"detail",
@@ -84,6 +85,7 @@
   }
 
   async function saveCurrent() {
+    if (state.sodaPendingFamily && state.sodaPendingFamily === state.project?.studio) await state.sodaPoolsRequest;
     clearTimeout(state.saveTimer);
     if (state.saving) {
       await state.saving;
@@ -167,8 +169,10 @@
 
   function renderWildcardV2Slot(slot, settings, defaults) {
     const key = slot.dataset.v2Category;
-    const mode = settings[`${key}_mode`] ?? (key === "style" ? "none" : slot.querySelector("[data-v2-mode]").dataset.v2Mode);
-    const editingCharacter = key === "character" && state.v2CharacterEditing;
+    const soda = settings.layout === "soda";
+    const storedMode = settings[`${key}_mode`] ?? (key === "style" ? "none" : slot.querySelector("[data-v2-mode]").dataset.v2Mode);
+    const mode = soda && ["random", "wildcard"].includes(storedMode) ? "none" : storedMode;
+    const editingCharacter = key === "character" && state.v2CharacterEditing && !soda;
     const fixed = mode === "fixed" || editingCharacter;
     const text = settings[key === "layout" ? "layout_text" : key] || "";
     const expanded = fixed && state.v2Editor === key;
@@ -181,6 +185,7 @@
     const showSummary = expanded || (long && document.activeElement !== short);
 
     slot.querySelectorAll("[data-v2-mode]").forEach(button => {
+      button.hidden = soda && ["random", "wildcard"].includes(button.dataset.v2Mode);
       button.setAttribute("aria-pressed", String(button.dataset.v2Mode === mode));
     });
     short.hidden = !fixed || showSummary;
@@ -214,6 +219,96 @@
     }
   }
 
+  function renderSodaPoolOptions(select, pools, selected) {
+    const keys = Object.keys(pools).sort();
+    const missing = !Object.hasOwn(pools, selected);
+    const signature = JSON.stringify([keys, missing ? selected : ""]);
+    if (select.dataset.catalogue !== signature) {
+      const locale = window.promptHubI18n?.getLocale() || "zh-CN";
+      const label = key => window.promptHubStudioI18n.sodaPoolName(key, locale);
+      const groups = new Map();
+      select.replaceChildren();
+      if (missing && keys.length) {
+        const option = new Option(selected, selected);
+        option.disabled = true;
+        select.add(option);
+      }
+      for (const key of keys) {
+        const parts = key.split("/");
+        const leaf = parts.pop();
+        const path = parts.join("/");
+        if (path && !groups.has(path)) {
+          const group = document.createElement("optgroup");
+          group.label = parts.map(label).join(" / ");
+          select.appendChild(group);
+          groups.set(path, group);
+        }
+        const group = groups.get(path);
+        const name = leaf === "all" && group ? group.label + " · " + label(leaf) : label(leaf);
+        const option = new Option(name, key);
+        option.title = key;
+        (group || select).appendChild(option);
+      }
+      select.dataset.catalogue = signature;
+    }
+    select.value = selected;
+    select.disabled = !keys.length;
+  }
+
+  function renderSodaPools(settings) {
+    const panel = $("#studioSodaPools");
+    const family = settings.family || "anima";
+    const pools = state.sodaFamilies?.[family] || {};
+    const selected = settings.soda_pool || "all_pure_2d";
+    const variants = pools[selected];
+    const wide = panel.querySelector('[data-v2-setting="soda_wide"]');
+    wide.checked = Boolean(settings.soda_wide);
+    wide.disabled = !(wide.checked ? variants?.flex : variants?.wide);
+    const resolution = variants?.wide && state.bootstrap.wildcard_v2_wide_resolutions?.[family];
+    $("#studioSodaResolution").textContent = resolution ? `(${resolution.width} × ${resolution.height})` : "";
+    renderSodaPoolOptions(panel.querySelector("select"), pools, selected);
+    panel.querySelector('[data-v2-setting="soda_expansion"]').value = settings.soda_expansion || "impact";
+    $("#studioRefreshSodaPools").disabled = Boolean(state.sodaPoolsRequest);
+    const status = $("#studioSodaPoolStatus");
+    let message = "";
+    if (state.sodaPoolsFailed) message = "無法讀取 Soda-Wildcards 詞池，請檢查 ComfyUI 根目錄後重新掃描。";
+    else if (!state.sodaFamilies) message = "正在讀取詞池…";
+    else if (!Object.keys(pools).length) message = "目前模型沒有 Soda-Wildcards 詞池。";
+    else if (!variants) message = "已保存的詞池不存在，請選擇其他詞池。";
+    else if (!(wide.checked ? variants.wide : variants.flex)) message = "已保存的畫幅變體不存在，請切換畫幅或詞池。";
+    status.textContent = translated(message);
+    status.hidden = !message;
+  }
+
+  async function loadSodaPools() {
+    if (state.sodaPoolsRequest) return state.sodaPoolsRequest;
+    state.sodaPoolsFailed = false;
+    $("#studioRefreshSodaPools").disabled = true;
+    state.sodaPoolsRequest = api("/wildcard-v2/soda-pools").then(data => {
+      state.sodaFamilies = data.families;
+      const recipe = state.sodaPendingFamily;
+      if (recipe && recipe === state.project?.studio && wildcardV2Active(recipe) && recipe.wildcard_v2.layout === "soda") {
+        const options = recipe.wildcard_v2;
+        const next = {...options};
+        matchSodaPool(next, true);
+        if (next.soda_pool !== options.soda_pool || next.soda_wide !== options.soda_wide) {
+          recipe.wildcard_v2 = next;
+          if (next.soda_wide !== options.soda_wide) applySodaResolution(recipe, sodaResolution(options));
+          populateRecipe();
+          markChanged();
+        }
+      }
+    }).catch(() => {
+      state.sodaPoolsFailed = true;
+    }).finally(() => {
+      state.sodaPendingFamily = null;
+      state.sodaPoolsRequest = null;
+      const settings = state.project?.studio.wildcard_v2;
+      if (settings?.layout === "soda") renderSodaPools(settings);
+    });
+    return state.sodaPoolsRequest;
+  }
+
   function renderWildcardV2(recipe) {
     const panel = $("#studioWildcardV2");
     if (!panel) return;
@@ -229,18 +324,24 @@
     panel.querySelector('[data-v2-setting="family"]').value = settings.family || "anima";
     const slots = $("#studioWildcardV2Slots");
     if (!slots.childElementCount) mountWildcardV2Slots(slots);
-    const bundled = settings.layout !== "independent";
-    const preset = bundled ? "bundled" : settings.scene_preset || "design";
+    const soda = settings.layout === "soda";
+    const bundled = !soda && settings.layout !== "independent";
+    const preset = soda ? "soda" : bundled ? "bundled" : settings.scene_preset || "design";
+    $("#studioSodaPools").hidden = !soda;
+    if (soda && active) {
+      renderSodaPools(settings);
+      if (!state.sodaFamilies && !state.sodaPoolsFailed) void loadSodaPools();
+    }
     const familyDefaults = state.bootstrap.wildcard_v2_default_pools?.[settings.family || "anima"] || {};
     const defaults = familyDefaults[preset] || {};
-    if (!bundled) renderWildcardV2PairOptions(familyDefaults);
-    panel.querySelectorAll("[data-v2-preset]").forEach(button => {
-      button.setAttribute("aria-pressed", String(button.dataset.v2Preset === preset));
+    if (!soda && !bundled) renderWildcardV2PairOptions(familyDefaults);
+    panel.querySelectorAll("[data-v2-preset], [data-v2-layout]").forEach(button => {
+      button.setAttribute("aria-pressed", String((button.dataset.v2Preset || button.dataset.v2Layout) === preset));
     });
     panel.querySelector("[data-v2-theme]").hidden = !bundled;
     slots.querySelectorAll("[data-v2-category]").forEach(slot => {
       const key = slot.dataset.v2Category;
-      slot.hidden = bundled ? !v2BundledSlots.has(key) : key === "lighting";
+      slot.hidden = soda ? !["style", "character"].includes(key) : bundled ? !v2BundledSlots.has(key) : key === "lighting";
       renderWildcardV2Slot(slot, settings, defaults);
       if (key === "scene_light") {
         const paused = v2TestLightActive(settings);
@@ -248,7 +349,12 @@
         slot.querySelectorAll("input, textarea, button").forEach(control => { control.disabled = paused; });
       }
     });
-    $("#studioWildcardV2TestLight").hidden = bundled;
+    $("#studioWildcardV2TestLight").hidden = bundled || soda;
+    if (soda) {
+      $("#studioWildcardV2TagFilters").hidden = true;
+      $("#studioWildcardV2PoolStatus").hidden = true;
+      return;
+    }
     const testLight = $("#studioWildcardV2TestLightSlot");
     if (!testLight.childElementCount) mountWildcardV2Slots(testLight, v2TestLightingSlot);
     renderWildcardV2Slot(testLight.firstElementChild, settings, defaults);
@@ -260,6 +366,7 @@
     const preset = state.bootstrap.wildcard_v2_sampling_presets?.[family];
     if (!preset) return false;
     Object.assign(recipe, preset, {wildcard_v2_sampling_family:family});
+    if (recipe.wildcard_v2.layout === "soda" && recipe.wildcard_v2.soda_wide) applySodaResolution(recipe);
     delete recipe.locked_values?.negative;
     return true;
   }
@@ -270,6 +377,32 @@
       const tag = part.replace(/_/g, " ").replace(/\s+/g, " ").trim();
       return tag && !genericTags.includes(tag);
     });
+  }
+
+  function sodaResolution(settings) {
+    const wide = settings.layout === "soda" && settings.soda_wide;
+    const presets = wide ? state.bootstrap.wildcard_v2_wide_resolutions : state.bootstrap.wildcard_v2_sampling_presets;
+    return presets?.[settings.family || "anima"];
+  }
+
+  function applySodaResolution(recipe, previousPreset) {
+    const size = sodaResolution(recipe.wildcard_v2);
+    if (!size) return;
+    for (const edge of ["width", "height"]) {
+      if (!previousPreset || previousPreset[edge] === recipe[edge]) recipe[edge] = size[edge];
+    }
+  }
+
+  function matchSodaPool(options, allowFallback) {
+    const pools = state.sodaFamilies?.[options.family || "anima"] || {};
+    options.soda_pool ||= "all_pure_2d";
+    if (!Object.hasOwn(pools, options.soda_pool)) {
+      const fallback = Object.hasOwn(pools, "all_pure_2d") ? "all_pure_2d" : Object.keys(pools).sort()[0];
+      if (!allowFallback || !fallback) return;
+      options.soda_pool = fallback;
+    }
+    const variants = pools[options.soda_pool];
+    if (!variants.flex || !variants.wide) options.soda_wide = variants.wide;
   }
 
   function setWildcardV2Preset(preset) {
@@ -283,7 +416,10 @@
       layout_mode:"random", layout_pool:"", scene_light_mode:"random", scene_light_pool:""};
     state.lastDraw = null;
     state.v2Editor = "";
-    renderWildcardV2(recipe);
+    if (settings.layout === "soda") {
+      if (settings.soda_wide) applySodaResolution(recipe);
+      populateRecipe();
+    } else renderWildcardV2(recipe);
     markChanged();
   }
 
@@ -332,8 +468,15 @@
     const recipe = state.project.studio;
     const settings = recipe.wildcard_v2 || {};
     const next = {...settings, [key]:value};
+    const soda = next.layout === "soda";
+    if (soda && ["family", "layout", "soda_pool"].includes(key)) {
+      if (key === "family" && settings.family !== value && (!state.sodaFamilies || state.sodaPoolsRequest)) {
+        state.sodaPendingFamily = recipe;
+        state.sodaPoolsFailed = false;
+      } else matchSodaPool(next, key === "family");
+    }
     if (key === "character_mode") state.v2CharacterEditing = value === "fixed";
-    if (key === "character" || (key === "character_mode" && state.v2CharacterEditing)) {
+    if (!soda && (key === "character" || (key === "character_mode" && state.v2CharacterEditing))) {
       state.v2CharacterEditing = true;
       next.character_mode = hasSpecificWildcardV2Character(next.character) ? "fixed" : "random";
     }
@@ -342,14 +485,18 @@
       return;
     }
     recipe.wildcard_v2 = next;
-    if (["enabled", "family", "layout"].includes(key)) {
+    if (["enabled", "family", "layout", "soda_pool", "soda_wide", "soda_expansion"].includes(key)) {
       state.lastDraw = null;
       state.v2Editor = "";
     }
-    if (key === "enabled" && !value) state.v2CharacterEditing = false;
+    if (key === "layout" || (key === "enabled" && !value)) state.v2CharacterEditing = false;
     if (["enabled", "family"].includes(key) && wildcardV2Active(recipe) && applyWildcardV2SamplingPreset(recipe)) {
       populateRecipe();
-    } else renderWildcardV2(recipe);
+    } else if (Boolean(soda && next.soda_wide) !== Boolean(settings.layout === "soda" && settings.soda_wide)) {
+      applySodaResolution(recipe);
+      populateRecipe();
+    } else if ((key === "layout" || key === "enabled") && settings.layout === "soda") populateRecipe();
+    else renderWildcardV2(recipe);
     markChanged();
   }
 
@@ -374,7 +521,7 @@
     }).catch(() => {
       state.v2PoolsRequest = null;
       status.textContent = translated("詞池清單暫時無法載入，可直接輸入已知的 Wildcard 引用。");
-      status.hidden = false;
+      status.hidden = state.project?.studio.wildcard_v2?.layout === "soda";
     });
     return state.v2PoolsRequest;
   }
@@ -402,7 +549,7 @@
     renderPrefixRows();
     $("#studioRaffleSettings").hidden = recipe.text_mode !== "raffle";
     renderWildcardV2(recipe);
-    if (wildcardV2Active(recipe)) void loadWildcardV2Pools();
+    if (wildcardV2Active(recipe) && recipe.wildcard_v2.layout !== "soda") void loadWildcardV2Pools();
     window.dispatchEvent(new Event("soda-studio-populated"));
   }
 
@@ -840,6 +987,10 @@
 
   async function previewBatch(count) {
     const project = state.project;
+    if (state.sodaPendingFamily === project.studio) {
+      await state.sodaPoolsRequest;
+      if (project !== state.project) throw new Error(translated("抽詞設定已變更，請重新抽詞。"));
+    }
     const v2 = wildcardV2Active(project.studio);
     if (state.lastDraw && (v2 || (count === 1 && project.studio.text_seed_mode === "increment"))) {
       project.studio.text_seed = (state.lastDraw.text_seed + 1) % (2 ** 53);
@@ -1547,6 +1698,14 @@
     $("#studioPage").addEventListener("click", event => {
       const button = event.target.closest("button");
       if (!button) return;
+      if (button.id === "studioRefreshSodaPools") {
+        void loadSodaPools();
+        return;
+      }
+      if (button.dataset.v2Layout) {
+        setWildcardV2Value("layout", button.dataset.v2Layout);
+        return;
+      }
       if (button.dataset.v2Preset) {
         setWildcardV2Preset(button.dataset.v2Preset);
         return;
@@ -1919,6 +2078,9 @@
       const form = event.target;
       action(event.submitter || form.querySelector('[type="submit"]'), async () => {
         await api("/settings", {method:"PUT",body:{comfy_root:form.elements.comfy_root.value}});
+        await state.sodaPoolsRequest;
+        state.sodaFamilies = null;
+        state.sodaPoolsFailed = false;
         notice("本機工具目錄已保存。", false, "#studioSettingsStatus");
       });
     });

@@ -14,10 +14,12 @@ from prompt_hub.database_support import (
     EntryInput,
     _mark_dict,
     _now,
+    _query_terms,
     _row_to_dict,
     _search_filters,
     _to_fts_query,
 )
+from prompt_hub.local_sources import SODA_WILDCARDS_ID
 from prompt_hub.schema_migrations import record_schema_migration
 
 
@@ -117,7 +119,28 @@ class PromptDatabase(DatabaseOCMixin):
             self._upsert_entry(entry, own_connection)
             own_connection.commit()
 
-    def _upsert_entry(self, entry: EntryInput, connection: sqlite3.Connection) -> None:
+    def sync_source_entries(
+        self, source_id: str, entries: list[EntryInput], *, connection: sqlite3.Connection
+    ) -> int:
+        """Retain stable row IDs, timestamps and marks across incremental catalog imports."""
+        stale = {
+            row[0]
+            for row in connection.execute(
+                "SELECT external_id FROM entries WHERE source_id = ?", (source_id,)
+            )
+        }
+        for entry in entries:
+            self._upsert_entry(entry, connection, skip_identical=True)
+            stale.discard(entry.external_id)
+        connection.executemany(
+            "DELETE FROM entries WHERE source_id = ? AND external_id = ?",
+            ((source_id, external_id) for external_id in stale),
+        )
+        return len(entries)
+
+    def _upsert_entry(
+        self, entry: EntryInput, connection: sqlite3.Connection, *, skip_identical: bool = False
+    ) -> None:
         now = _now()
         metadata_json = json.dumps(entry.metadata or {}, ensure_ascii=False, sort_keys=True)
         content_hash = hashlib.sha256(
@@ -153,6 +176,9 @@ class PromptDatabase(DatabaseOCMixin):
                 metadata_json=excluded.metadata_json,
                 content_hash=excluded.content_hash,
                 updated_at=excluded.updated_at
+            WHERE NOT ? OR (kind, content_hash, metadata_json, source_path, source_url, language)
+                IS NOT (excluded.kind, excluded.content_hash, excluded.metadata_json,
+                        excluded.source_path, excluded.source_url, excluded.language)
             """,
             (
                 entry.source_id,
@@ -171,6 +197,7 @@ class PromptDatabase(DatabaseOCMixin):
                 content_hash,
                 now,
                 now,
+                skip_identical,
             ),
         )
 
@@ -237,118 +264,115 @@ class PromptDatabase(DatabaseOCMixin):
         if where:
             where = " AND " + where
 
+        joins = """
+            JOIN sources s ON s.source_id = e.source_id
+            LEFT JOIN user_marks um ON um.source_id = e.source_id AND um.external_id = e.external_id
+        """
         with self.connect() as connection:
-            rows: list[sqlite3.Row] = []
+            # Keep existing FTS ranking and its substring fallback. Additional model versions
+            # and catalog tags may match independently of the displayed prompt.
+            extra_ids = []
+            if query and source_id in {"", SODA_WILDCARDS_ID}:
+                extra_ids = [
+                    row[0]
+                    for row in connection.execute(
+                        """
+                        SELECT id FROM entries WHERE source_id = ? AND NOT EXISTS (
+                            SELECT 1 FROM json_each(?) term WHERE NOT EXISTS (
+                                SELECT 1 FROM json_tree(entries.metadata_json) field
+                                WHERE field.type = 'text'
+                                  AND instr(lower(field.value), lower(term.value)) > 0
+                            )
+                        )
+                        """,
+                        (SODA_WILDCARDS_ID, json.dumps(_query_terms(query) or [query.strip()])),
+                    )
+                ]
+            source = "FROM entries e"
+            condition = "1=1"
+            relevance = "999.0"
+            prefix = ""
+            params: list[Any] = []
             total = 0
             fts_query = _to_fts_query(query)
+            fts_source = "FROM entries_fts JOIN entries e ON e.id = entries_fts.rowid"
             if fts_query:
                 try:
-                    total = int(
-                        connection.execute(
-                            f"""
-                            SELECT COUNT(*)
-                            FROM entries_fts
-                            JOIN entries e ON e.id = entries_fts.rowid
-                            JOIN sources s ON s.source_id = e.source_id
-                            LEFT JOIN user_marks um
-                              ON um.source_id = e.source_id AND um.external_id = e.external_id
-                            WHERE entries_fts MATCH ? {where}
-                            """,
-                            [fts_query, *values],
-                        ).fetchone()[0]
-                    )
-                    if total:
-                        rows = connection.execute(
-                            f"""
-                            SELECT e.*, s.name AS source_name,
-                                   COALESCE(um.favorite, 0) AS favorite,
-                                   um.rating AS user_rating,
-                                   COALESCE(um.note, '') AS user_note,
-                                   bm25(entries_fts, 4.0, 1.0, 1.5) AS relevance
-                            FROM entries_fts
-                            JOIN entries e ON e.id = entries_fts.rowid
-                            JOIN sources s ON s.source_id = e.source_id
-                            LEFT JOIN user_marks um
-                              ON um.source_id = e.source_id AND um.external_id = e.external_id
-                            WHERE entries_fts MATCH ? {where}
-                            ORDER BY COALESCE(um.favorite, 0) DESC, um.rating DESC,
-                                     relevance, e.rating DESC, e.id DESC
-                            LIMIT ? OFFSET ?
-                            """,
-                            [fts_query, *values, safe_limit, safe_offset],
-                        ).fetchall()
+                    total = connection.execute(
+                        f"SELECT COUNT(*) {fts_source} {joins} WHERE entries_fts MATCH ? {where}",
+                        [fts_query, *values],
+                    ).fetchone()[0]
                 except sqlite3.OperationalError:
-                    rows = []
                     total = 0
-            if query and not total:
-                like_value = f"%{query.strip()}%"
-                total = int(
-                    connection.execute(
-                        f"""
-                        SELECT COUNT(*)
-                        FROM entries e
-                        JOIN sources s ON s.source_id = e.source_id
-                        LEFT JOIN user_marks um
-                          ON um.source_id = e.source_id AND um.external_id = e.external_id
-                        WHERE (e.title LIKE ? OR e.content LIKE ? OR e.category LIKE ?) {where}
-                        """,
-                        [like_value, like_value, like_value, *values],
-                    ).fetchone()[0]
-                )
-                rows = connection.execute(
-                    f"""
-                    SELECT e.*, s.name AS source_name,
-                           COALESCE(um.favorite, 0) AS favorite,
-                           um.rating AS user_rating,
-                           COALESCE(um.note, '') AS user_note,
-                           999.0 AS relevance
-                    FROM entries e
-                    JOIN sources s ON s.source_id = e.source_id
-                    LEFT JOIN user_marks um
-                      ON um.source_id = e.source_id AND um.external_id = e.external_id
-                    WHERE (e.title LIKE ? OR e.content LIKE ? OR e.category LIKE ?) {where}
-                    ORDER BY COALESCE(um.favorite, 0) DESC, um.rating DESC,
-                             e.rating DESC, e.id DESC
-                    LIMIT ? OFFSET ?
-                    """,
-                    [like_value, like_value, like_value, *values, safe_limit, safe_offset],
-                ).fetchall()
-            elif not query:
-                total = int(
-                    connection.execute(
-                        f"""
-                        SELECT COUNT(*)
-                        FROM entries e
-                        JOIN sources s ON s.source_id = e.source_id
-                        LEFT JOIN user_marks um
-                          ON um.source_id = e.source_id AND um.external_id = e.external_id
-                        WHERE 1=1 {where}
-                        """,
-                        values,
-                    ).fetchone()[0]
-                )
-                rows = connection.execute(
-                    f"""
-                    SELECT e.*, s.name AS source_name,
-                           COALESCE(um.favorite, 0) AS favorite,
-                           um.rating AS user_rating,
-                           COALESCE(um.note, '') AS user_note,
-                           999.0 AS relevance
-                    FROM entries e
-                    JOIN sources s ON s.source_id = e.source_id
-                    LEFT JOIN user_marks um
-                      ON um.source_id = e.source_id AND um.external_id = e.external_id
-                    WHERE 1=1 {where}
-                    ORDER BY COALESCE(um.favorite, 0) DESC, um.rating DESC,
-                             e.rating DESC, e.id DESC
-                    LIMIT ? OFFSET ?
-                    """,
-                    [*values, safe_limit, safe_offset],
-                ).fetchall()
+            if total:
+                source = fts_source
+                condition = "entries_fts MATCH ?"
+                relevance = "bm25(entries_fts, 4.0, 1.0, 1.5)"
+                params = [fts_query]
+                if extra_ids:
+                    prefix = """
+                        WITH ranked AS MATERIALIZED (
+                            SELECT rowid AS id, bm25(entries_fts, 4.0, 1.0, 1.5) AS relevance
+                            FROM entries_fts WHERE entries_fts MATCH ?
+                        ), matches AS (
+                            SELECT id, relevance FROM ranked
+                            UNION ALL SELECT value, 999.0 FROM json_each(?)
+                            WHERE value NOT IN (SELECT id FROM ranked)
+                        )
+                    """
+                    source = "FROM matches JOIN entries e ON e.id = matches.id"
+                    condition = "1=1"
+                    relevance = "matches.relevance"
+                    params.append(json.dumps(extra_ids))
+            elif query:
+                condition = "(e.title LIKE ? OR e.content LIKE ? OR e.category LIKE ?)"
+                params = [f"%{query.strip()}%"] * 3
+                if extra_ids:
+                    condition = f"({condition} OR e.id IN (SELECT value FROM json_each(?)))"
+                    params.append(json.dumps(extra_ids))
+            clause = f"{source} {joins} WHERE {condition} {where}"
+            params.extend(values)
+            if not total or extra_ids:
+                total = connection.execute(f"{prefix} SELECT COUNT(*) {clause}", params).fetchone()[
+                    0
+                ]
+            rows = connection.execute(
+                f"""
+                {prefix}
+                SELECT e.*, s.name AS source_name,
+                       COALESCE(um.favorite, 0) AS favorite, um.rating AS user_rating,
+                       COALESCE(um.note, '') AS user_note, {relevance} AS relevance
+                {clause}
+                ORDER BY COALESCE(um.favorite, 0) DESC, um.rating DESC,
+                         relevance, e.rating DESC, e.id DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*params, safe_limit, safe_offset],
+            ).fetchall()
         return [_row_to_dict(row) for row in rows], total
 
-    def source_facets(self, source_id: str) -> dict[str, list[str]]:
+    def source_facets(self, source_id: str) -> dict[str, list[str] | dict[str, str]]:
         with self.connect() as connection:
+            if source_id == SODA_WILDCARDS_ID:
+                rows = connection.execute(
+                    """
+                    SELECT DISTINCT category, json_extract(metadata_json, '$.line') AS line,
+                           json_extract(metadata_json, '$.line_label') AS line_label,
+                           json_extract(metadata_json, '$.subline_label') AS subline_label
+                    FROM entries WHERE source_id = ? ORDER BY category
+                    """,
+                    (source_id,),
+                ).fetchall()
+                lines = {row["line"]: row["line_label"] for row in rows}
+                categories = {row["category"]: row["subline_label"] for row in rows}
+                return {
+                    "categories": list(categories),
+                    "lines": list(lines),
+                    "labels": lines | categories,
+                    "kinds": ["wildcard"] if rows else [],
+                    "hair_colors": [],
+                    "eye_colors": [],
+                }
             categories = [
                 str(row[0])
                 for row in connection.execute(
@@ -480,6 +504,16 @@ class PromptDatabase(DatabaseOCMixin):
             },
             "oc_manager": self.oc_stats(),
         }
+
+    def indexed_source_root(self, source_id: str) -> Path | None:
+        """Use the root committed together with the indexed entries and their media refs."""
+        if not self.path.is_file():
+            return None
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT local_path FROM sources WHERE source_id = ?", (source_id,)
+            ).fetchone()
+        return Path(row["local_path"]) if row is not None else None
 
     def get_source(self, source_id: str) -> dict[str, Any] | None:
         with self.connect() as connection:

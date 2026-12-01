@@ -7,7 +7,10 @@
   let selection = [];
   let results = [];
   let inspected = null;
+  const noteDrafts = new Map();
+  const pendingMarks = new Set();
   let visualIndex = 0;
+  const editionChoices = new Map();
   let dragged = "";
   try { selection = JSON.parse(localStorage.getItem("soda-library-selection-v1") || "[]"); }
   catch { selection = []; }
@@ -25,6 +28,7 @@
   host.appendChild(side);
   const dialog = document.createElement("dialog");
   dialog.className = "library-image-dialog";
+  dialog.setAttribute("aria-labelledby", "libraryImageTitle");
   dialog.innerHTML = '<header><strong id="libraryImageTitle"></strong><button type="button" id="libraryImageClose">关闭</button></header><img id="libraryLargeImage" alt="">';
   document.body.appendChild(dialog);
   const find = selector => side.querySelector(selector);
@@ -37,8 +41,9 @@
     const syntax = find("#librarySyntax").value;
     return selection.map(item => {
       const weight = Number(item.weight ?? 1);
-      if (weight === 1 || syntax === "plain") return item.content;
-      return syntax === "novelai" ? weight + "::" + item.content + "::" : "(" + item.content + ":" + weight + ")";
+      const content = editions(item).find(edition => edition.key === item.editionKey)?.text || item.content;
+      if (weight === 1 || syntax === "plain") return content;
+      return syntax === "novelai" ? weight + "::" + content + "::" : "(" + content + ":" + weight + ")";
     }).join("\n\n");
   }
   function renderSelection() {
@@ -49,15 +54,97 @@
     grid.querySelectorAll("[data-library-key]").forEach(card => card.setAttribute("aria-pressed", String(selection.some(item => key(item) === card.dataset.libraryKey))));
     save();
   }
+  const familyNames = {anima:"Anima", krea2:"Krea2", moss:"MOSS"};
+  function editions(item) {
+    if (item.source_id !== "soda-wildcards") return [];
+    const compiled = item.metadata?.compiled || {};
+    return Object.entries(compiled).flatMap(([family, variants]) =>
+      ["flex", "wide_21x9"].filter(variant => variants?.[variant]).map(variant => ({
+        key: family + "/" + variant, family, text: variants[variant],
+        name: (familyNames[family] || family) + " · " + (variant === "flex" ? (window.t?.("通用画幅") || "通用画幅") : "21:9"),
+      }))
+    );
+  }
+  function defaultEdition(available) {
+    const recipe = window.SodaStudio?.current().project?.studio;
+    const family = recipe?.backend === "comfyui" && recipe.wildcard_v2?.family;
+    return available.find(edition => edition.family === family)
+      || available.find(edition => edition.family === "krea2") || available[0];
+  }
+  function editionFor(item, available = editions(item)) {
+    if (!available.length) return undefined;
+    const itemKey = key(item);
+    const selected = selection.find(entry => key(entry) === itemKey);
+    const choice = editionChoices.get(itemKey) || selected?.editionKey;
+    return available.find(edition => edition.key === choice)
+      || (selected && available.find(edition => edition.text === item.content))
+      || defaultEdition(available);
+  }
+  async function sendEdition(edition, button, onError = notice) {
+    if (!edition || button.disabled) return;
+    button.disabled = true;
+    try {
+      await window.SodaWorkbench.applySlots({body:edition.text}, {engine:"comfyui", replace:true, manualBody:true});
+    } catch (error) { onError(error.message); }
+    finally { button.disabled = false; }
+  }
+  function fillSodaLines(select, facets, selected) {
+    select.replaceChildren(new Option(window.t?.("全部主线") || "全部主线", ""));
+    for (const line of facets.lines) {
+      const group = document.createElement("optgroup");
+      group.label = facets.labels[line] || line;
+      group.append(new Option(group.label, line));
+      for (const key of facets.categories.filter(key => key.startsWith(line + "/"))) {
+        group.append(new Option(facets.labels[key] || key, key));
+      }
+      select.append(group);
+    }
+    select.value = Array.from(select.options).some(option => option.value === selected) ? selected : "";
+  }
   function inspect(item) {
-    if (inspected !== item) visualIndex=0;
+    const available = editions(item);
+    if (inspected !== item) {
+      visualIndex = 0;
+    }
     inspected = item;
     const detail = find("#libraryDetail");
     detail.hidden = false;
     const visual = item.visuals?.[visualIndex];
     detail.innerHTML = '<h3>' + escape(item.title) + '</h3>' + (visual ? '<img src="' + escape(visual.thumbnail_url) + '" alt="' + escape(item.title) + '"><button type="button" data-library-enlarge>查看大图</button>' : '<p>此条目暂未提供预览。</p>') + '<p>' + escape(item.source_name || item.source_id) + ' · ' + escape(item.model_family || "未标注模型") + '</p><pre>' + escape(item.content) + '</pre><details><summary>负面与来源记录</summary><pre>' + escape(item.negative_content || "") + '</pre><p>' + escape(item.category || "") + '</p>' + (item.source_url ? '<a href="' + escape(item.source_url) + '" target="_blank" rel="noreferrer">查看来源</a>' : '') + '</details><div class="library-toolbar"><button type="button" data-library-favorite>' + (item.favorite ? "已收藏" : "收藏") + '</button><button type="button" data-library-copy>复制原文</button></div><label>备注<textarea id="libraryNote" maxlength="1200" rows="3"></textarea></label><button type="button" data-library-note>保存备注</button>';
-    find("#libraryNote").value = item.user_note || "";
-    if(item.visuals?.length>1){const controls=document.createElement("div");controls.className="library-toolbar";controls.innerHTML='<button type="button" data-library-shot="-1">上一張</button><span>'+String(visualIndex+1)+' / '+item.visuals.length+'</span><button type="button" data-library-shot="1">下一張</button>';detail.querySelector("img").after(controls);}
+    find("#libraryNote").value = noteDrafts.get(key(item)) ?? item.user_note ?? "";
+    updateMarkButtons();
+    if (available.length) {
+      const metadata = item.metadata;
+      const prompt = detail.querySelector("pre");
+      const families = Object.keys(metadata.compiled).map(family => familyNames[family] || family);
+      prompt.previousElementSibling.textContent = [item.source_name || item.source_id, families.join(" / ")].join(" · ");
+      const previewFamily = metadata.image_refs?.[visualIndex]?.model_family;
+      if (visual && metadata.image_refs?.length) {
+        const caption = document.createElement("small");
+        caption.dataset.libraryShotFamily = "";
+        caption.textContent = familyNames[previewFamily] || previewFamily || "";
+        detail.querySelector("img").after(caption);
+      }
+      const info = document.createElement("p");
+      info.textContent = [metadata.line_label || metadata.line, metadata.subline_label || metadata.subline,
+        metadata.aspect_hint, metadata.verify_criteria].filter(Boolean).join(" · ");
+      const label = document.createElement("label");
+      label.textContent = "模型与画幅";
+      const select = document.createElement("select");
+      select.id = "libraryEdition";
+      select.append(...available.map(edition => new Option(edition.name, edition.key)));
+      const edition = editionFor(item, available);
+      select.value = edition.key;
+      label.append(select);
+      const send = document.createElement("button");
+      send.type = "button";
+      send.dataset.librarySendEdition = "";
+      send.textContent = "用作创作台正文";
+      prompt.before(info, label);
+      prompt.textContent = edition.text;
+      prompt.after(send);
+    }
+    if(item.visuals?.length>1){const controls=document.createElement("div");controls.className="library-toolbar";controls.innerHTML='<button type="button" data-library-shot="-1">上一張</button><span data-library-shot-count>'+String(visualIndex+1)+' / '+item.visuals.length+'</span><button type="button" data-library-shot="1">下一張</button>';detail.querySelector("img").after(controls);}
   }
   async function request(path, values) {
     const response = await fetch(path, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(values || {})});
@@ -75,22 +162,36 @@
   }
   function render(items) {
     results = items;
+    selection = selection.map(selected => ({...selected,...(items.find(item => key(item) === key(selected)) || {})}));
     grid.innerHTML = items.map((item,index) => {
       const visual = item.visuals?.[0];
-      return '<article class="library-card" data-library-key="' + escape(key(item)) + '" aria-pressed="' + selection.some(selected => key(selected) === key(item)) + '"><button type="button" class="library-card-select" data-library-index="' + index + '">' + (visual ? '<img src="' + escape(visual.thumbnail_url) + '" alt="' + escape(item.title) + '" loading="lazy" decoding="async">' : '<span class="library-no-image">暂无预览</span>') + '<strong>' + escape(item.title) + '</strong><small>' + escape(item.model_family || item.kind) + ' · ' + escape(item.source_name || item.source_id) + '</small></button><button type="button" class="library-inspect" data-library-inspect="' + index + '">查看详情</button></article>';
+      const edition = editionFor(item);
+      const send = edition ? `<button type="button" class="library-inspect" data-library-send="${index}"><span>用作创作台正文</span> · <span data-library-edition-name>${escape(edition.name)}</span></button>` : "";
+      return '<article class="library-card" data-library-key="' + escape(key(item)) + '" aria-pressed="' + selection.some(selected => key(selected) === key(item)) + '"><button type="button" class="library-card-select" data-library-index="' + index + '">' + (visual ? '<img src="' + escape(visual.thumbnail_url) + '" alt="' + escape(item.title) + '" loading="lazy" decoding="async">' : '<span class="library-no-image">暂无预览</span>') + '<strong>' + escape(item.title) + '</strong><small>' + escape(item.model_family || item.kind) + ' · ' + escape(item.source_name || item.source_id) + '</small></button><button type="button" class="library-inspect" data-library-inspect="' + index + '">查看详情</button>' + send + '</article>';
     }).join("");
     tabs.querySelectorAll("[data-library-kind]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.libraryKind === document.querySelector("#kind").value)));
-    selection = selection.map(selected => ({...selected,...(items.find(item => key(item) === key(selected)) || {})}));
     renderSelection();
   }
-  grid.addEventListener("click", event => {
+  grid.addEventListener("click", async event => {
+    const send = event.target.closest("[data-library-send]");
+    if (send) {
+      await sendEdition(editionFor(results[Number(send.dataset.librarySend)]), send);
+      return;
+    }
     const button = event.target.closest("[data-library-index],[data-library-inspect]");
     if (!button) return;
     const item = results[Number(button.dataset.libraryIndex ?? button.dataset.libraryInspect)];
     inspect(item);
+    if (button.hasAttribute("data-library-inspect")) {
+      const heading = find("#libraryDetail h3");
+      heading.tabIndex = -1;
+      heading.focus({preventScroll:true});
+      heading.scrollIntoView({block:"center", behavior:"instant"});
+      return;
+    }
     if (button.hasAttribute("data-library-index")) {
       const index = selection.findIndex(selected => key(selected) === key(item));
-      if (index < 0) selection.push({...item,weight:1});
+      if (index < 0) selection.push({...item,weight:1,editionKey:editionFor(item)?.key});
       else selection.splice(index,1);
       renderSelection();
     }
@@ -99,7 +200,64 @@
     const button = event.target.closest("[data-library-kind]");
     if (button) { document.querySelector("#kind").value = button.dataset.libraryKind; document.querySelector("#searchButton").click(); }
   });
+  function updateMarkButtons() {
+    const busy = pendingMarks.has(key(inspected));
+    const favorite = find("[data-library-favorite]");
+    favorite.textContent = inspected.favorite ? "已收藏" : "收藏";
+    favorite.disabled = busy;
+    find("[data-library-note]").disabled = busy;
+  }
+  side.addEventListener("input", event => {
+    if (event.target.id === "libraryNote" && inspected) {
+      const id = key(inspected);
+      if (!pendingMarks.has(id) && event.target.value === (inspected.user_note || "")) noteDrafts.delete(id);
+      else noteDrafts.set(id, event.target.value);
+      notice("");
+    }
+  });
+  async function saveInspectedMark(saveNote) {
+    const item = inspected, id = key(item);
+    if (pendingMarks.has(id)) return;
+    const note = saveNote ? find("#libraryNote").value : item.user_note || "";
+    const values = {source_id:item.source_id, external_id:item.external_id, note,
+      favorite:saveNote ? Boolean(item.favorite) : !item.favorite, rating:item.user_rating ?? null};
+    pendingMarks.add(id);
+    updateMarkButtons();
+    try {
+      const response = await fetch("/api/marks", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(values)});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "保存失败");
+      const mark = {favorite:result.favorite, user_note:result.user_note, user_rating:result.user_rating};
+      for (const entry of [item, inspected, ...results, ...selection]) {
+        if (entry && key(entry) === id) Object.assign(entry, mark);
+      }
+      if (saveNote && noteDrafts.get(id) === note) noteDrafts.delete(id);
+      if (inspected && key(inspected) === id) {
+        if (saveNote && find("#libraryNote").value === note) find("#libraryNote").value = mark.user_note;
+        if (!saveNote || !noteDrafts.has(id)) notice("已保存");
+      }
+    } catch (error) {
+      if (inspected && key(inspected) === id) notice(error.message);
+    } finally {
+      pendingMarks.delete(id);
+      if (inspected && key(inspected) === id) updateMarkButtons();
+    }
+  }
   side.addEventListener("change", event => {
+    if (event.target.id === "libraryEdition") {
+      const itemKey = key(inspected);
+      editionChoices.set(itemKey, event.target.value);
+      const edition = editionFor(inspected);
+      find("#libraryDetail pre").textContent = edition.text;
+      const row = results.findIndex(item => key(item) === itemKey);
+      const cardLabel = grid.querySelector(`[data-library-send="${row}"] [data-library-edition-name]`);
+      if (cardLabel) cardLabel.textContent = edition.name;
+      const selected = selection.find(item => key(item) === itemKey);
+      if (selected) {
+        selected.editionKey = edition.key;
+        renderSelection();
+      }
+    }
     if (event.target.id === "librarySyntax") renderSelection();
     if (event.target.matches("[data-library-weight]") && event.target.validity.valid) {
       const item = selection.find(item => key(item) === event.target.closest("[data-selection-key]").dataset.selectionKey);
@@ -119,23 +277,26 @@
       renderSelection();
     }
     if (button.hasAttribute("data-library-enlarge")) enlarge();
-    if (button.hasAttribute("data-library-shot")) {visualIndex=(visualIndex+Number(button.dataset.libraryShot)+inspected.visuals.length)%inspected.visuals.length;inspect(inspected);}
-    if (button.hasAttribute("data-library-copy")) navigator.clipboard.writeText(inspected.content).catch(error => notice(error.message));
+    if (button.hasAttribute("data-library-shot")) {
+      const count = inspected.visuals.length;
+      visualIndex = (visualIndex + Number(button.dataset.libraryShot) + count) % count;
+      find("#libraryDetail img").src = inspected.visuals[visualIndex].thumbnail_url;
+      find("[data-library-shot-count]").textContent = (visualIndex + 1) + " / " + count;
+      const caption = find("[data-library-shot-family]");
+      if (caption) {
+        const family = inspected.metadata?.image_refs?.[visualIndex]?.model_family;
+        caption.textContent = familyNames[family] || family || "";
+      }
+    }
+    if (button.hasAttribute("data-library-copy")) navigator.clipboard.writeText(editionFor(inspected)?.text || inspected.content).catch(error => notice(error.message));
+    if (button.hasAttribute("data-library-send-edition")) await sendEdition(editionFor(inspected), button);
     if (button.hasAttribute("data-library-favorite") || button.hasAttribute("data-library-note")) {
-      const values = {source_id:inspected.source_id,external_id:inspected.external_id,favorite:Boolean(inspected.favorite),note:inspected.user_note || "",rating:inspected.user_rating || null};
-      if (button.hasAttribute("data-library-favorite")) values.favorite = !inspected.favorite;
-      else values.note = find("#libraryNote").value;
-      try {
-        const response = await fetch("/api/marks",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(values)});
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.detail || "保存失败");
-        inspected.favorite = values.favorite;
-        inspected.user_note = values.note;
-        inspect(inspected); notice("已保存");
-      } catch(error) { notice(error.message); }
+      await saveInspectedMark(button.hasAttribute("data-library-note"));
     }
     if (button.id === "libraryApply") {
-      if (window.SodaWorkbench) await window.SodaWorkbench.applySlots({[find("#librarySlot").value]:combined()});
+      const slot = find("#librarySlot").value;
+      const manualBody = slot === "body" && selection.some(item => item.source_id === "soda-wildcards");
+      if (window.SodaWorkbench) await window.SodaWorkbench.applySlots({[slot]:combined()}, {manualBody});
       else notice("创作台正在载入，请稍后重试。");
     }
   });
@@ -167,5 +328,5 @@
     finally { button.disabled = false; }
   });
   renderSelection();
-  window.SodaPromptLibrary = {render};
+  window.SodaPromptLibrary = {render, editions, defaultEdition, sendEdition, fillSodaLines};
 })();

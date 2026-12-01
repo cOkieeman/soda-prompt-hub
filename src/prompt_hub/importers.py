@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import shutil
+import sqlite3
 import subprocess
 import tomllib
 from collections import Counter
@@ -15,8 +16,16 @@ from urllib.parse import quote
 
 from prompt_hub.config import Settings
 from prompt_hub.database import EntryInput, PromptDatabase
-from prompt_hub.local_sources import local_source_mapping, mapped_catalogue_path, mapped_source_path
+from prompt_hub.local_sources import (
+    SODA_WILDCARDS_CATALOG,
+    SODA_WILDCARDS_ID,
+    local_source_mapping,
+    mapped_catalogue_path,
+    mapped_source_path,
+    soda_wildcards_root,
+)
 from prompt_hub.media import build_kisega_thumbnails
+from prompt_hub.soda_wildcards import load_soda_catalog
 from prompt_hub.style_explorers import discover_style_explorers, load_style_entries
 
 
@@ -109,7 +118,9 @@ _ANIMADEX_EYE_COLORS = {
 }
 
 
-def discover_sources(settings: Settings) -> list[SourceSpec]:
+def discover_sources(
+    settings: Settings, *, include_unconfigured_local: bool = False
+) -> list[SourceSpec]:
     root = settings.git_sources_root
     sources = [
         SourceSpec(
@@ -190,6 +201,24 @@ def discover_sources(settings: Settings) -> list[SourceSpec]:
         for source in discover_style_explorers(settings)
     )
     mappings, error = local_source_mapping(settings)
+    soda_root = soda_wildcards_root(settings)
+    if (
+        include_unconfigured_local
+        or SODA_WILDCARDS_ID in mappings
+        or (soda_root / SODA_WILDCARDS_CATALOG).is_file()
+    ):
+        sources.append(
+            SourceSpec(
+                source_id=SODA_WILDCARDS_ID,
+                name="Soda-Wildcards",
+                url="",
+                path=soda_root,
+                license_name="unknown",
+                notes="本地三模型词库。就地读取目录与 WebP 预览图。",
+                importer=SODA_WILDCARDS_ID,
+                local_only=True,
+            )
+        )
     return [
         replace(
             spec,
@@ -239,7 +268,7 @@ def _local_revision(spec: SourceSpec) -> str:
             if path.is_file() and path.resolve().is_relative_to(spec.path.resolve()):
                 digest.update(path.relative_to(spec.path).as_posix().encode())
                 digest.update(path.read_bytes())
-    if spec.data_path is not None:
+    if spec.data_path is not None and spec.importer == "animadex":
         for name in ("characters.csv", "artists.csv"):
             digest.update((spec.data_path / "import" / name).read_bytes())
     return "local:" + digest.hexdigest()
@@ -250,20 +279,34 @@ def import_all(settings: Settings, database: PromptDatabase) -> dict[str, int]:
     return import_report(settings, database)["sources"]
 
 
-def import_report(settings: Settings, database: PromptDatabase) -> dict[str, Any]:
+def import_report(
+    settings: Settings, database: PromptDatabase, source_ids: set[str] | None = None
+) -> dict[str, Any]:
     """Rebuild indexes source by source and report what was skipped or failed.
 
     One unusable source never aborts the rest of the rebuild, and a source that
     scans to zero entries never silently replaces entries that are already indexed.
     """
     database.initialize()
-    build_kisega_thumbnails(settings)
+    specs = discover_sources(settings)
+    if source_ids is not None:
+        specs = [spec for spec in specs if spec.source_id in source_ids]
+    if any(spec.importer == "kisega" for spec in specs):
+        build_kisega_thumbnails(settings)
     previous_counts = _existing_entry_counts(database)
     sources: dict[str, int] = {}
     skipped: list[dict[str, Any]] = []
     failed: list[dict[str, Any]] = []
-    for spec in discover_sources(settings):
+    for spec in specs:
         outcome = _import_one(spec, database, previous_counts.get(spec.source_id, 0))
+        if outcome["status"] == "concurrent":
+            # A different import committed during the scan. Re-read the current mapping and
+            # catalog outside the SQLite write transaction before retrying.
+            current = next(
+                (s for s in discover_sources(settings) if s.source_id == spec.source_id), None
+            )
+            if current is not None:
+                outcome = _import_one(current, database, int(outcome["previous_count"]))
         if outcome["status"] == "imported":
             sources[spec.source_id] = int(outcome["count"])
         elif outcome["status"] == "missing":
@@ -274,7 +317,24 @@ def import_report(settings: Settings, database: PromptDatabase) -> dict[str, Any
     return {"sources": sources, "skipped": skipped, "failed": failed}
 
 
+def _soda_index_state(connection: sqlite3.Connection) -> tuple[int, str, str, str]:
+    row = connection.execute(
+        """
+        SELECT (SELECT COUNT(*) FROM entries WHERE source_id = s.source_id),
+               commit_hash, local_path, updated_at
+        FROM sources s WHERE source_id = ?
+        """,
+        (SODA_WILDCARDS_ID,),
+    ).fetchone()
+    return (row[0], row[1], row[2], row[3]) if row is not None else (0, "", "", "")
+
+
 def _import_one(spec: SourceSpec, database: PromptDatabase, previous_count: int) -> dict[str, Any]:
+    state = None
+    if spec.importer == SODA_WILDCARDS_ID:
+        with database.connect() as connection:
+            state = _soda_index_state(connection)
+        previous_count = state[0]
     outcome = {
         "source_id": spec.source_id,
         "name": spec.name,
@@ -287,17 +347,17 @@ def _import_one(spec: SourceSpec, database: PromptDatabase, previous_count: int)
     if not spec.path.is_dir():
         return {**outcome, "status": "missing", "message": "本地资料目录不存在，本次未重建这个来源"}
     try:
-        commit_hash = _local_revision(spec) if spec.local_only else _git_commit(spec.path)
-    except (SourceVersionError, OSError) as error:
+        if spec.importer == SODA_WILDCARDS_ID:
+            commit_hash, entries = load_soda_catalog(spec.path)
+        else:
+            commit_hash = _local_revision(spec) if spec.local_only else _git_commit(spec.path)
+            entries = _load_entries(spec, commit_hash)
+    except (SourceVersionError, OSError, ValueError, KeyError, TypeError) as error:
         return {
             **outcome,
             "status": "not_git" if isinstance(error, SourceVersionError) else "load_error",
             "message": _error_message(error),
         }
-    try:
-        entries = _load_entries(spec, commit_hash)
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        return {**outcome, "status": "load_error", "message": _error_message(error)}
     if not entries and previous_count > 0:
         return {
             **outcome,
@@ -308,6 +368,14 @@ def _import_one(spec: SourceSpec, database: PromptDatabase, previous_count: int)
             ),
         }
     with database.connect() as connection:
+        if state is not None:
+            connection.execute("BEGIN IMMEDIATE")
+            if _soda_index_state(connection) != state:
+                return {
+                    **outcome,
+                    "status": "concurrent",
+                    "message": "扫描期间已有另一项导入更新此词库，本次未覆盖。",
+                }
         database.upsert_source(
             source_id=spec.source_id,
             name=spec.name,
@@ -319,7 +387,12 @@ def _import_one(spec: SourceSpec, database: PromptDatabase, previous_count: int)
             notes=spec.notes,
             connection=connection,
         )
-        count = database.replace_source_entries(spec.source_id, entries, connection=connection)
+        write_entries = (
+            database.sync_source_entries
+            if spec.importer == SODA_WILDCARDS_ID
+            else database.replace_source_entries
+        )
+        count = write_entries(spec.source_id, entries, connection=connection)
         connection.commit()
     return {**outcome, "status": "imported", "count": count, "message": ""}
 
