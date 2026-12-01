@@ -32,8 +32,16 @@
     graphFilter:"all", graphMinConfidence:0, graphKinds:{entity:true,group:true,relation:true,image:true}, graphDrawMode:false, graphCaptionMode:"detail",
     graphIncludeUnscored:true, graphObjectSearch:""};
   const draftKey = id => "soda-studio-draft-" + id;
+  // A duplicated tab can inherit sessionStorage. Give a new document its own backup
+  // slot, while a refresh keeps the slot for that tab's outstanding edits.
+  const editorKey = "soda-studio-draft-editor";
+  const navigationType = globalThis.performance?.getEntriesByType("navigation")[0]?.type;
+  const newEditorId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(16).padStart(8, "0")).join("");
+  const editorId = (navigationType === "reload" && tabDraft(editorKey)) || newEditorId();
+  try { sessionStorage.setItem(editorKey, editorId); } catch { /* Use the in-memory editor ID. */ }
   const previewKey = id => "soda-studio-preview-" + id;
   const captionKey = id => "soda-studio-caption-" + state.project.project_id + "-" + id;
+  const captionSaves = new Map();
 
   async function api(path, options = {}) {
     const headers = {...options.headers};
@@ -43,7 +51,11 @@
     }
     const response = await fetch("/api/studio" + path, {...options, headers});
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : `請求失敗 ${response.status}`);
+    if (!response.ok) {
+      const error = new Error(typeof data.detail === "string" ? data.detail : `請求失敗 ${response.status}`);
+      error.status = response.status;
+      throw error;
+    }
     return data;
   }
 
@@ -61,25 +73,106 @@
     finally { button.disabled = false; }
   }
 
-  function persistDraft() {
-    if (!state.project) return;
+  function tabDraft(key) {
+    try { return sessionStorage.getItem(key); } catch { return null; }
+  }
+
+  function writeDraft(key, draft) {
+    const raw = JSON.stringify({...draft, editor:editorId, updated:Date.now(), version:newEditorId()});
+    let stored = false;
+    try { sessionStorage.setItem(key, raw); stored = true; } catch { /* Try the persistent backup. */ }
+    try { localStorage.setItem(key + ":" + editorId, raw); stored = true; } catch { /* The tab copy is independent. */ }
+    if (!stored) notice("瀏覽器草稿空間已滿，請使用保存狀態確認資料已寫入本機。", true);
+    return stored ? raw : null;
+  }
+
+  function persistDraft(unresolved = Boolean(state.pendingDraft)) {
+    if (state.project) return writeDraft(draftKey(state.project.project_id), {
+      revision:state.project.revision, studio:state.project.studio, step:state.step, unresolved,
+      recovered:state.recoveredBackup || undefined,
+    });
+  }
+
+  function clearDraft(key, raw) {
+    if (!raw) return;
+    const draft = JSON.parse(raw);
+    if (draft.editor && draft.editor !== editorId) return;
+    if (tabDraft(key) === raw) sessionStorage.removeItem(key);
+    const backup = draft.editor ? key + ":" + draft.editor : key;
+    try { if (localStorage.getItem(backup) === raw) localStorage.removeItem(backup); } catch { /* Storage may be unavailable. */ }
+  }
+
+  function otherDrafts(project) {
+    const key = draftKey(project.project_id) + ":";
+    const records = [];
     try {
-      localStorage.setItem(draftKey(state.project.project_id), JSON.stringify({
-        revision: state.project.revision, studio: state.project.studio, step: state.step,
-      }));
-    } catch { notice("瀏覽器草稿空間已滿，請使用保存狀態確認資料已寫入本機。", true); }
+      for (let i = 0; i < localStorage.length; i++) {
+        const name = localStorage.key(i);
+        if (!name?.startsWith(key) || name === key + editorId) continue;
+        const raw = localStorage.getItem(name);
+        let draft;
+        try { draft = JSON.parse(raw); } catch { continue; }
+        if (draft?.studio && name === key + draft.editor && localStorage.getItem("used-" + name) !== draft.version
+            && JSON.stringify(draft.studio) !== JSON.stringify(project.studio)) records.push({raw, draft});
+      }
+    } catch { /* No persistent storage to browse. */ }
+    return records.sort((a,b) => b.draft.updated - a.draft.updated);
+  }
+
+  function showDraftChoice(raw, owned) {
+    state.pendingDraft = {raw, owned};
+    $("#studioDraftRecovery p").textContent = owned
+      ? "服務端配方已更新。保留本頁草稿會取代已保存的配方，也可以改用已保存版本。"
+      : "恢復所選草稿會取代已保存的配方，也可以繼續使用已保存版本。";
+    $("#studioDraftRecovery").hidden = false;
+    $("#studioSaveState").textContent = "請選擇草稿版本";
+  }
+
+  function loadDraft(project) {
+    const key = draftKey(project.project_id);
+    const local = tabDraft(key);
+    let raw = local;
+    if (!raw) raw = localStorage.getItem(key + ":" + editorId) || localStorage.getItem(key);
+    if (!raw) return;
+    const draft = JSON.parse(raw);
+    if (!draft?.studio) return;
+    // window.open and browser duplication can copy a live tab's sessionStorage.
+    // Its snapshot is available in the explicit recovery list, never auto-submitted.
+    if (draft.editor && draft.editor !== editorId) return;
+    if (JSON.stringify(draft.studio) === JSON.stringify(project.studio)) {
+      clearDraft(key, raw);
+      return;
+    }
+    project.studio = draft.studio;
+    state.recoveredBackup = draft.recovered || null;
+    if (draft.editor !== editorId) {
+      const migrated = writeDraft(key, draft);
+      if (!draft.editor && migrated) clearDraft(key, raw);
+      raw = migrated;
+    }
+    if (!draft.unresolved && draft.revision === project.revision) state.dirty = true;
+    else showDraftChoice(raw, true);
   }
 
   function markChanged() {
+    if (state.pendingDraft && !state.pendingDraft.owned) {
+      // Editing the visible recipe cancels an unconfirmed choice from another tab.
+      state.pendingDraft = null;
+      $("#studioDraftRecovery").hidden = true;
+    }
     state.preview = null;
-    if (state.project) localStorage.removeItem(previewKey(state.project.project_id));
+    try { if (state.project) localStorage.removeItem(previewKey(state.project.project_id)); } catch { /* In-memory preview was cleared. */ }
     renderPreview();
     state.dirty = true;
-    persistDraft();
+    const raw = persistDraft();
+    if (state.pendingDraft) {
+      state.pendingDraft = {raw, owned:true};
+      return;
+    }
     $("#studioSaveState").textContent = "正在保存";
     clearTimeout(state.saveTimer);
     state.saveTimer = setTimeout(() => saveCurrent().catch(error => {
-      $("#studioSaveState").textContent = "保存失敗，本機草稿已保留";
+      $("#studioSaveState").textContent = state.pendingDraft ? "請選擇草稿版本" : "保存失敗，本機草稿已保留";
       notice(error.message, true);
     }), 450);
   }
@@ -92,8 +185,12 @@
       if (state.dirty) return saveCurrent();
       return;
     }
+    if (state.pendingDraft?.owned) throw new Error(translated("請先選擇要保存的草稿版本。"));
     if (!state.project || !state.dirty) return;
     const project = state.project;
+    const key = draftKey(project.project_id);
+    const submittedDraft = tabDraft(key) || persistDraft();
+    const recovered = state.recoveredBackup;
     const snapshot = structuredClone(project.studio);
     const serialized = JSON.stringify(snapshot);
     state.dirty = false;
@@ -101,15 +198,84 @@
       method:"PUT", body:{expected_revision:project.revision, studio:snapshot, step:state.step},
     }).then(saved => {
       project.revision = saved.revision;
-      if (JSON.stringify(project.studio) === serialized) localStorage.removeItem(draftKey(project.project_id));
+      if (recovered) {
+        try { localStorage.setItem("used-" + key + ":" + recovered.editor, recovered.version); } catch { /* API save succeeded. */ }
+        if (state.project === project && state.recoveredBackup === recovered) state.recoveredBackup = null;
+      }
+      if (JSON.stringify(project.studio) === serialized) clearDraft(key, submittedDraft);
       else persistDraft();
       if (state.project === project) $("#studioSaveState").textContent = "已保存";
     }).catch(error => {
       state.dirty = true;
+      if (error.status === 409 && state.project === project) {
+        showDraftChoice(persistDraft(true), true);
+      }
       throw error;
     }).finally(() => { state.saving = null; });
     await state.saving;
     if (state.dirty) return saveCurrent();
+  }
+
+  async function resolveDraft(keepDraft) {
+    const project = state.project;
+    const pending = state.pendingDraft;
+    if (!project || !pending) return;
+    const key = draftKey(project.project_id);
+    const {project:latest} = await api(`/projects/${encodeURIComponent(project.project_id)}`);
+    if (state.project !== project || state.pendingDraft !== pending) return;
+    state.pendingDraft = null;
+    $("#studioDraftRecovery").hidden = true;
+    project.revision = latest.revision;
+    if (keepDraft) {
+      if (!pending.owned) {
+        const draft = JSON.parse(pending.raw);
+        state.recoveredBackup = {editor:draft.editor, version:draft.version};
+        project.studio = draft.studio;
+        populateRecipe();
+      }
+      markChanged();
+      await saveCurrent();
+    } else {
+      clearTimeout(state.saveTimer);
+      if (pending.owned) clearDraft(key, pending.raw);
+      project.studio = latest.studio;
+      state.recoveredBackup = null;
+      state.preview = null;
+      state.lastDraw = null;
+      state.dirty = false;
+      $("#studioSaveState").textContent = "已保存";
+      renderPreview();
+    }
+    notice("");
+    populateRecipe();
+  }
+
+  function bindOtherDrafts() {
+    const panel = document.createElement("details");
+    panel.id = "studioOtherDrafts";
+    panel.innerHTML = '<summary>找回其他標籤頁的草稿</summary><label>本機草稿<select></select></label><button type="button">選擇這份草稿</button>';
+    $("#studioDraftRecovery").after(panel);
+    const select = panel.querySelector("select"), button = panel.querySelector("button");
+    let records = [], projectId = "";
+    panel.addEventListener("toggle", () => {
+      if (!panel.open || !state.project) return;
+      projectId = state.project.project_id;
+      records = otherDrafts(state.project);
+      select.replaceChildren(...records.map(({draft}, i) => new Option(
+        new Date(draft.updated).toLocaleString() + " · " + (draft.studio.body || draft.studio.prefix || draft.studio.backend || "").slice(0,80), String(i)
+      )));
+      if (!records.length) select.add(new Option(translated("沒有其他本機草稿"), ""));
+      select.disabled = button.disabled = !records.length;
+    });
+    button.addEventListener("click", () => action(button, async () => {
+      const record = records[Number(select.value)], project = state.project;
+      if (!panel.open || !record || project?.project_id !== projectId) return;
+      await saveCurrent();
+      if (!panel.open || state.project !== project || project.project_id !== projectId) return;
+      panel.open = false;
+      showDraftChoice(record.raw, false);
+      $("#studioRestoreDraft").focus();
+    }));
   }
 
   async function bootstrap() {
@@ -767,11 +933,14 @@
   }
 
   function imageCard(image, reference = false) {
+    const missing = image.availability === "missing";
+    const preview = missing ? '<div class="studio-empty">圖庫索引已移除</div>' :
+      `<button type="button" data-image-preview="${escape(image.item_id)}" aria-label="放大 ${escape(image.title)}"><img src="${escape(image.thumbnail_url)}" alt="${escape(image.title)}" loading="lazy" width="300" height="400"></button>`;
     return `<article class="studio-image">
-      <button type="button" data-image-preview="${escape(image.item_id)}" aria-label="放大 ${escape(image.title)}"><img src="${escape(image.thumbnail_url)}" alt="${escape(image.title)}" loading="lazy" width="300" height="400"></button>
-      <p>${escape(image.title)}</p>
-      ${reference ? `<label class="studio-lock"><input type="checkbox" data-reference-enabled="${image.item_id}"${image.review !== "excluded" ? " checked" : ""}>參與生成</label><label>用途<select data-image-role="${escape(image.item_id)}">${Object.entries(roles).map(([value,label]) => `<option value="${value}"${image.role === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>` :
-        `<div class="studio-image-actions"><button type="button" data-review="approved" data-item="${image.item_id}" aria-pressed="${image.review === "approved"}">採用</button><button type="button" data-review="excluded" data-item="${image.item_id}" aria-pressed="${image.review === "excluded"}">淘汰</button></div><button type="button" data-repair="${image.item_id}">用此圖修正／補圖</button>`}
+      ${preview}
+      ${missing ? "" : `<p>${escape(image.title)}</p>`}
+      ${reference ? `<label class="studio-lock"><input type="checkbox" data-reference-enabled="${image.item_id}"${image.review !== "excluded" ? " checked" : missing ? " disabled" : ""}>參與生成</label><label>用途<select data-image-role="${escape(image.item_id)}">${Object.entries(roles).map(([value,label]) => `<option value="${value}"${image.role === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>` :
+        `<div class="studio-image-actions"><button type="button" data-review="approved" data-item="${image.item_id}" aria-pressed="${image.review === "approved"}"${missing ? " disabled" : ""}>採用</button><button type="button" data-review="excluded" data-item="${image.item_id}" aria-pressed="${image.review === "excluded"}">淘汰</button></div><button type="button" data-repair="${image.item_id}"${missing ? " disabled" : ""}>用此圖修正／補圖</button>`}
       </article>`;
   }
 
@@ -791,8 +960,11 @@
     });
     $("#taggerImageCount").textContent = `${visible.length} / ${images.length}`;
     $("#studioCaptionImages").innerHTML = visible.map(image => {
-      const button = `<button type="button" data-caption-image="${escape(image.item_id)}" aria-pressed="${state.selectedImage === image.item_id}"><img src="${escape(image.thumbnail_url)}" width="56" height="72" alt=""><span><span data-i18n-ignore>${escape(image.title)}</span><br><span>${image.caption_confirmed ? "已確認" : "待審核"}</span></span></button>`;
-      return taggerMode ? `<label class="studio-caption-select"><input type="checkbox" data-caption-select="${escape(image.item_id)}" aria-label="選擇此圖片"${state.captionSelection.has(image.item_id) ? " checked" : ""}${image.caption_confirmed ? " disabled" : ""}>${button}</label>` : button;
+      const missing = image.availability === "missing";
+      const thumbnail = missing ? "" : `<img src="${escape(image.thumbnail_url)}" width="56" height="72" alt="">`;
+      const label = missing ? "<span>圖庫索引已移除</span>" : `<span data-i18n-ignore>${escape(image.title)}</span>`;
+      const button = `<button type="button" data-caption-image="${escape(image.item_id)}" aria-pressed="${state.selectedImage === image.item_id}">${thumbnail}<span>${label}<br><span>${image.caption_confirmed ? "已確認" : "待審核"}</span></span></button>`;
+      return taggerMode ? `<label class="studio-caption-select"><input type="checkbox" data-caption-select="${escape(image.item_id)}" aria-label="選擇此圖片"${state.captionSelection.has(image.item_id) ? " checked" : ""}${image.caption_confirmed || missing ? " disabled" : ""}>${button}</label>` : button;
     }).join("") || `<p class="studio-empty">${taggerMode ? "先導入圖片或從畫廊加入。" : "在挑圖頁採用圖片後開始標注。"}</p>`;
   }
 
@@ -807,7 +979,7 @@
     $("#studioCandidates").innerHTML = candidates.filter(image => filter === "all" || image.review === filter).map(image => imageCard(image)).join("") || '<p class="studio-empty">目前沒有符合條件的圖片。</p>';
     $("#studioImageCounts").textContent = `${candidates.length} 張圖片，${approved.length} 張已採用。`;
     renderTaggerImageList(captionImages, taggerMode);
-    const annotatable = captionImages.filter(image => !image.caption_confirmed);
+    const annotatable = captionImages.filter(canAutoCaption);
     $("#studioCaptionBatch").textContent = taggerMode ? "為可打標圖片生成草稿" : "為已採用圖片生成草稿";
     $("#studioCaptionBatch").disabled = annotatable.length === 0;
     const confirmed = approved.filter(image => image.caption_confirmed && image.caption.long?.trim()).length;
@@ -915,17 +1087,10 @@
       state.v2CharacterEditing = false;
       state.dirty = false;
       state.pendingDraft = null;
+      state.recoveredBackup = null;
       $("#studioDraftRecovery").hidden = true;
-      try {
-        const draft = JSON.parse(localStorage.getItem(draftKey(route.project)) || "null");
-        if (draft && draft.revision === state.project.revision) {
-          state.project.studio = draft.studio;
-          state.dirty = true;
-        } else if (draft && JSON.stringify(draft.studio) !== JSON.stringify(state.project.studio)) {
-          state.pendingDraft = draft;
-          $("#studioDraftRecovery").hidden = false;
-        }
-      } catch { }
+      $("#studioOtherDrafts").open = false;
+      try { loadDraft(state.project); } catch { }
       try {
         const preview = JSON.parse(localStorage.getItem(previewKey(route.project)) || "null");
         if (preview && preview.recipe === JSON.stringify(state.project.studio)) {
@@ -935,7 +1100,7 @@
       state.selectedImage = sessionStorage.getItem("studio-selected-" + route.project) || "";
       $("#studioProjectTitle").textContent = state.project.title;
       $("#studioTargetLabel").textContent = targets[state.project.target_profile];
-      $("#studioSaveState").textContent = state.dirty ? "已恢復本機草稿" : "已保存";
+      $("#studioSaveState").textContent = state.pendingDraft ? "請選擇草稿版本" : state.dirty ? "已恢復本機草稿" : "已保存";
       populateRecipe();
       renderImages();
       renderJobs();
@@ -954,7 +1119,7 @@
       } catch { }
       $("#studioCaptionModelField").hidden = ["wd14","pixai"].includes($("#studioCaptionMethod").value);
     }
-    await saveCurrent();
+    if (!state.pendingDraft) await saveCurrent();
     if (window.PromptHubNavigation.current()?.project !== route.project) return;
     state.step = route.step;
     renderImages();
@@ -967,7 +1132,7 @@
     }
     document.querySelectorAll("[data-studio-panel]").forEach(element => { element.hidden = element.dataset.studioPanel !== route.step; });
     document.querySelectorAll("[data-studio-step]").forEach(element => { element.setAttribute("aria-current", element.dataset.studioStep === route.step ? "step" : "false"); });
-    if (state.project.generation.studio_step !== route.step) {
+    if (!state.pendingDraft && state.project.generation.studio_step !== route.step) {
       state.project.generation.studio_step = route.step;
       state.dirty = true;
       persistDraft();
@@ -985,13 +1150,26 @@
     state.lastDraw = wildcardV2Active(state.project.studio) ? preview.rows.at(-1) : preview.rows[0];
   }
 
-  async function previewBatch(count) {
+  function previewBatch(count) {
+    const request = {project:state.project};
+    state.previewRequest = request;
+    request.promise = drawPreview(count, request).catch(error => {
+      if (state.previewRequest === request && state.project === request.project) throw error;
+      return null;
+    }).finally(() => {
+      if (state.previewRequest === request) state.previewRequest = null;
+    });
+    return request.promise;
+  }
+
+  async function drawPreview(count, request) {
     const project = state.project;
     if (state.sodaPendingFamily === project.studio) {
       await state.sodaPoolsRequest;
       if (project !== state.project) throw new Error(translated("抽詞設定已變更，請重新抽詞。"));
     }
     const v2 = wildcardV2Active(project.studio);
+    if (state.previewRequest !== request || state.project !== project) return null;
     if (state.lastDraw && (v2 || (count === 1 && project.studio.text_seed_mode === "increment"))) {
       project.studio.text_seed = (state.lastDraw.text_seed + 1) % (2 ** 53);
       const input = document.querySelector('[data-recipe="text_seed"]');
@@ -1000,29 +1178,38 @@
     }
     const snapshot = JSON.stringify(project.studio);
     await saveCurrent();
+    if (state.previewRequest !== request || project !== state.project) return null;
+    if (snapshot !== JSON.stringify(project.studio)) throw new Error(translated("抽詞設定已變更，請重新抽詞。"));
     const result = await api(`/projects/${project.project_id}/preview`, {
-      method:"POST", body:count === 1 ? {count:1} : {},
+      method:"POST", body:{expected_revision:project.revision, count:count === 1 ? 1 : undefined},
     });
-    if (project !== state.project || snapshot !== JSON.stringify(project.studio)) {
+    if (state.previewRequest !== request || project !== state.project) return null;
+    if (snapshot !== JSON.stringify(project.studio)) {
       throw new Error(translated("抽詞設定已變更，請重新抽詞。"));
     }
     usePreview(result);
     try { localStorage.setItem(previewKey(state.project.project_id), JSON.stringify({recipe:JSON.stringify(state.project.studio),value:result})); } catch { }
     renderPreview();
     notice(`已準備 ${result.rows.length} 組提示詞。`);
+    return result;
   }
 
   async function queueBatch() {
     const project = state.project;
+    const pending = state.previewRequest;
+    if (pending?.project === project && !await pending.promise) return;
     await saveCurrent();
-    if (state.project !== project) return;
+    if (state.project !== project || state.previewRequest?.project === project) return;
     const v2 = wildcardV2Active(project.studio);
-    if (!state.preview || state.preview.rows.length !== project.studio.count || (v2 && state.preview.queued)) {
-      await previewBatch();
+    let preview = state.preview;
+    if (!preview || preview.rows.length !== project.studio.count || (v2 && preview.queued)) {
+      preview = await previewBatch();
     }
-    const preview = state.preview;
+    if (!preview || state.project !== project || state.preview !== preview) return;
     const projectId = project.project_id;
-    const result = await api(`/projects/${projectId}/generate`, {method:"POST",body:{preview_id:preview.preview_id}});
+    const result = await api(`/projects/${projectId}/generate`, {
+      method:"POST",body:{preview_id:preview.preview_id,expected_revision:project.revision},
+    });
     if (v2) {
       if (state.preview?.preview_id === preview.preview_id) state.preview.queued = true;
       try {
@@ -1062,13 +1249,14 @@
     if (!image) return;
     state.selectedImage = itemId;
     sessionStorage.setItem("studio-selected-" + state.project.project_id, itemId);
-    if (document.body.dataset.appView === "tagger") {
+    const missing = image.availability === "missing";
+    if (document.body.dataset.appView === "tagger" && !missing) {
       renderGraphEditor(image);
       return;
     }
     $("#studioCaptionEditor").innerHTML = `<form id="studioCaptionForm" class="studio-caption-form">
-      <img src="${escape(image.image_url)}" alt="${escape(image.title)}">
-      <div class="studio-caption-fields"><h2>${escape(image.title)}</h2>
+      ${missing ? '<p class="studio-empty">圖庫索引已移除</p>' : `<img src="${escape(image.image_url)}" alt="${escape(image.title)}">`}
+      <div class="studio-caption-fields">${missing ? "" : `<h2>${escape(image.title)}</h2>`}
       <label>完整描述<textarea name="long" rows="8" required>${escape(image.caption.long || "")}</textarea></label>
       <label>中等長度描述<textarea name="medium" rows="3">${escape(image.caption.medium || "")}</textarea></label>
       <label>簡短描述<textarea name="short" rows="2">${escape(image.caption.short || "")}</textarea></label>
@@ -1088,6 +1276,10 @@
   }
 
   let graphCanvasObserver;
+
+  function canAutoCaption(image) {
+    return !image.caption_confirmed && image.availability !== "missing";
+  }
 
   function resizeGraphCanvas() {
     const canvas = $(".tagger-canvas-scroll");
@@ -1342,16 +1534,60 @@
     URL.revokeObjectURL(anchor.href);
   }
 
+  function captionFormValues(form) {
+    const value = {confirmed:form.elements.confirmed.checked};
+    ["long","medium","short","json"].forEach(name => { value[name] = form.elements[name].value; });
+    return value;
+  }
+
   function persistCaptionDraft() {
     const form = $("#studioCaptionForm");
     if (!form || !state.selectedImage) return;
     const image = state.images.find(item => item.item_id === state.selectedImage);
-    const value = {updated_at:image.updated_at,confirmed:form.elements.confirmed.checked};
-    ["long","medium","short","json"].forEach(name => { value[name] = form.elements[name].value; });
+    const value = {updated_at:image.updated_at, ...captionFormValues(form)};
     try {
       localStorage.setItem(captionKey(state.selectedImage), JSON.stringify(value));
       $("#studioCaptionSaveState").textContent = "標注草稿已保留，完成審核後點保存";
     } catch { notice("標注草稿空間不足，請點保存標注。", true); }
+  }
+
+  async function saveCaption(form) {
+    const projectId = state.project.project_id;
+    const imageId = state.selectedImage;
+    const key = captionKey(imageId);
+    const values = captionFormValues(form);
+    const caption = JSON.parse(values.json || "{}");
+    ["long","medium","short"].forEach(name => { caption[name] = values[name]; });
+    if (caption.graph) {
+      caption.graph.detail_caption = caption.long;
+      caption.graph.short_caption = caption.short;
+      const root = caption.graph.vertices?.find(vertex => vertex.label === "image");
+      if (root) (root.descs || []).forEach(description => {
+        if (description.label === "detail") description.text = caption.long;
+        if (description.label === "short") description.text = caption.short;
+      });
+    }
+    const body = {caption, caption_confirmed:values.confirmed};
+    const submit = () => api(`/projects/${projectId}/images/${imageId}`, {method:"PUT", body});
+    const previous = captionSaves.get(key);
+    const request = previous ? previous.then(submit, submit) : submit();
+    captionSaves.set(key, request);
+    try {
+      await request;
+    } finally {
+      if (captionSaves.get(key) === request) captionSaves.delete(key);
+    }
+    if (captionSaves.has(key)) return;
+    try {
+      const draft = JSON.parse(localStorage.getItem(key) || "null");
+      if (draft && Object.keys(values).every(name => draft[name] === values[name])) localStorage.removeItem(key);
+    } catch { /* The server save also works without browser storage. */ }
+    const currentForm = $("#studioCaptionForm");
+    if (state.project?.project_id === projectId && state.selectedImage === imageId && currentForm
+        && JSON.stringify(captionFormValues(currentForm)) === JSON.stringify(values)) {
+      $("#studioCaptionSaveState").textContent = "標注已保存";
+    }
+    if (state.project?.project_id === projectId) await refreshImages();
   }
 
   function renderExports(exports) {
@@ -1382,6 +1618,7 @@
   };
 
   document.addEventListener("DOMContentLoaded", () => {
+    bindOtherDrafts();
     $("#studioNewProject").addEventListener("click", () => {
       $("#studioCreateForm").hidden = false;
       $("#studioCreateForm").elements.title.focus({preventScroll:true});
@@ -1832,7 +2069,7 @@
       if (button.id === "studioChooseMaterial") openMaterialPicker();
       if (button.id === "studioApproveVisible") action(button, async () => {
         const filter = $("#studioReviewFilter").value;
-        const images = state.images.filter(image => image.kind === "candidate" && (filter === "all" || image.review === filter));
+        const images = state.images.filter(image => image.kind === "candidate" && image.availability !== "missing" && (filter === "all" || image.review === filter));
         for (const image of images) await api(`/projects/${state.project.project_id}/images/${image.item_id}`, {method:"PUT",body:{review:"approved"}});
         await refreshImages();
       });
@@ -1847,7 +2084,7 @@
       }
       if (button.id === "studioCaptionBatch") action(button, async () => {
         const taggerMode = document.body.dataset.appView === "tagger";
-        const items = state.images.filter(image => image.kind === "candidate" && (taggerMode ? image.review !== "excluded" : image.review === "approved") && !image.caption_confirmed && (!taggerMode || !state.captionSelection.size || state.captionSelection.has(image.item_id))).map(image => image.item_id);
+        const items = state.images.filter(image => image.kind === "candidate" && (taggerMode ? image.review !== "excluded" : image.review === "approved") && canAutoCaption(image) && (!taggerMode || !state.captionSelection.size || state.captionSelection.has(image.item_id))).map(image => image.item_id);
         if (!items.length) return notice("目前沒有可打標的圖片。", true);
         if (window.ensureCaptionModels && !await window.ensureCaptionModels($("#studioCaptionMethod").value)) return;
         for (let index=0; index<items.length; index+=200) {
@@ -1857,7 +2094,7 @@
         await refreshImages();
       });
       if (button.id === "studioTaggerSelectAll") {
-        state.captionSelection = new Set(state.images.filter(image => image.kind === "candidate" && image.review !== "excluded" && !image.caption_confirmed).map(image => image.item_id));
+        state.captionSelection = new Set(state.images.filter(image => image.kind === "candidate" && image.review !== "excluded" && canAutoCaption(image)).map(image => image.item_id));
         renderImages();
       }
       if (button.id === "studioTaggerClear") { state.captionSelection.clear(); renderImages(); }
@@ -1878,23 +2115,7 @@
       if (event.target.id !== "studioCaptionForm") return;
       event.preventDefault();
       const form = event.target;
-      action(event.submitter || form.querySelector('[type="submit"]'), async () => {
-        const caption = JSON.parse(form.elements.json.value || "{}");
-        ["long","medium","short"].forEach(name => { caption[name] = form.elements[name].value; });
-        if (caption.graph) {
-          caption.graph.detail_caption = caption.long;
-          caption.graph.short_caption = caption.short;
-          const root = caption.graph.vertices?.find(vertex => vertex.label === "image");
-          if (root) (root.descs || []).forEach(description => {
-            if (description.label === "detail") description.text = caption.long;
-            if (description.label === "short") description.text = caption.short;
-          });
-        }
-        await api(`/projects/${state.project.project_id}/images/${state.selectedImage}`, {method:"PUT",body:{caption,caption_confirmed:form.elements.confirmed.checked}});
-        localStorage.removeItem(captionKey(state.selectedImage));
-        $("#studioCaptionSaveState").textContent = "標注已保存";
-        await refreshImages();
-      });
+      action(event.submitter || form.querySelector('[type="submit"]'), () => saveCaption(form));
     });
     $("#studioWorkflowFile").addEventListener("change", event => {
       const file = event.target.files[0];
@@ -2097,16 +2318,10 @@
       else window.setPromptHubView("creative");
     });
     $("#studioRestoreDraft").addEventListener("click", async () => {
-      if (!state.pendingDraft) return;
-      state.project.studio = state.pendingDraft.studio;
-      state.pendingDraft = null;
-      $("#studioDraftRecovery").hidden = true;
-      populateRecipe(); markChanged();
+      await action($("#studioRestoreDraft"), () => resolveDraft(true));
     });
     $("#studioDiscardDraft").addEventListener("click", () => {
-      localStorage.removeItem(draftKey(state.project.project_id));
-      state.pendingDraft = null;
-      $("#studioDraftRecovery").hidden = true;
+      action($("#studioDiscardDraft"), () => resolveDraft(false));
     });
     setInterval(async () => {
       if (!["studio","creative","datasets","tagger"].includes(window.PromptHubNavigation.current()?.view) || !state.project) return;

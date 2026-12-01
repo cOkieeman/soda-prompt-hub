@@ -131,7 +131,7 @@
   $("#onlineReverse").addEventListener("click", async event => {
     event.currentTarget.disabled = true;
     try { await window.SodaOnlineGallery.reverse(); }
-    catch (error) { nodes.onlineDetailStatus.textContent = error.message; }
+    catch (error) { if (error.name !== "AbortError") nodes.onlineDetailStatus.textContent = error.message; }
     finally { $("#onlineReverse").disabled = false; }
   });
   $("#onlineExpandJson").addEventListener("click", event => { const expanded = $("#onlineJsonSection").classList.toggle("online-json-expanded"); event.currentTarget.setAttribute("aria-expanded", String(expanded)); event.currentTarget.textContent = translate(expanded ? "收起全文" : "展開全文"); });

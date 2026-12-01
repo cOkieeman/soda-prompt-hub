@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
 from contextlib import ExitStack, contextmanager, suppress
 from datetime import UTC, datetime
 from io import BytesIO
@@ -23,7 +24,7 @@ from prompt_hub.generation_evidence import EXTRACTOR_VERSION, inspect_generation
 from prompt_hub.schema_migrations import record_schema_migration
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
     from prompt_hub.background_jobs import JobContext
     from prompt_hub.config import Settings
@@ -32,6 +33,7 @@ GALLERY_KINDS = {"work", "reference"}
 REFERENCE_PURPOSES = {"style", "composition", "action", "lighting", "scene", "all"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_ANALYSIS_BYTES = 100_000
+SCAN_PROGRESS_INTERVAL = 0.2
 GALLERY_SCHEMA = """
 CREATE TABLE IF NOT EXISTS gallery_roots (
     root_id TEXT PRIMARY KEY,
@@ -80,6 +82,10 @@ CREATE TABLE IF NOT EXISTS gallery_exclusions (
 
 
 class GalleryError(ValueError):
+    pass
+
+
+class GalleryAssetInUseError(GalleryError):
     pass
 
 
@@ -175,7 +181,10 @@ class GalleryStore:
             row = connection.execute(
                 "SELECT * FROM gallery_assets WHERE asset_id = ?", (asset_id,)
             ).fetchone()
-        return self._decorate(row) if row is not None else None
+            if row is None:
+                return None
+            origins = self._origins_by_asset(connection, [asset_id]).get(asset_id, [])
+        return self._decorate(row, origins, online=self._resolve_original(origins) is not None)
 
     def require_asset(self, asset_id: str) -> dict[str, Any]:
         asset = self.get_asset(asset_id)
@@ -249,6 +258,7 @@ class GalleryStore:
         clause = " AND ".join(conditions)
         offset, limit = max(0, offset), min(200, max(1, limit))
         with self.connect() as connection:
+            connection.execute("BEGIN")
             total = connection.execute(
                 f"SELECT COUNT(*) FROM gallery_assets WHERE {clause}", values
             ).fetchone()[0]
@@ -257,8 +267,12 @@ class GalleryStore:
                 "ORDER BY updated_at DESC, rowid DESC LIMIT ? OFFSET ?",
                 [*values, limit, offset],
             ).fetchall()
+            origins_by_asset = self._origins_by_asset(connection, [row["asset_id"] for row in rows])
         return {
-            "items": [self._decorate(row, include_raw=False) for row in rows],
+            "items": [
+                self._decorate(row, origins_by_asset.get(row["asset_id"], []), include_raw=False)
+                for row in rows
+            ],
             "total": total,
             "offset": offset,
             "limit": limit,
@@ -304,6 +318,19 @@ class GalleryStore:
             ).fetchone()
             if row is None:
                 raise KeyError(asset_id)
+            # A standalone gallery may not have initialized Studio yet.
+            if connection.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='studio_images'"
+            ).fetchone():
+                owners = connection.execute(
+                    "SELECT DISTINCT i.project_id, p.title FROM studio_images i "
+                    "LEFT JOIN creative_projects p ON p.project_id=i.project_id "
+                    "WHERE i.asset_id=? ORDER BY p.title, i.project_id",
+                    (asset_id,),
+                ).fetchall()
+                if owners:
+                    projects = "、".join(owner["title"] or owner["project_id"] for owner in owners)
+                    raise GalleryAssetInUseError(f"Studio 项目正在使用这张图片：{projects}。")
             connection.execute(
                 "INSERT OR REPLACE INTO gallery_exclusions (sha256, removed_at) VALUES (?, ?)",
                 (row["sha256"], _now()),
@@ -452,15 +479,25 @@ class GalleryStore:
             "failed": [],
             "source_mode": "read-only-mapping",
         }
-        for path in _iter_images(source, recursive=root["recursive"], context=context):
-            _checkpoint(context, report["scanned"], 0, "正在增量索引画廊，原图保持原位")
-            report["scanned"] += 1
+        next_update = time.monotonic()
+
+        def checkpoint() -> None:
+            nonlocal next_update
+            if context is not None and time.monotonic() >= next_update:
+                # JobContext.update checks cancellation before writing progress.
+                context.update(report["scanned"], 0, "正在增量索引画廊，原图保持原位")
+                next_update = time.monotonic() + SCAN_PROGRESS_INTERVAL
+
+        checkpoint()
+        for path in _iter_images(source, recursive=root["recursive"], checkpoint=checkpoint):
             relative = path.relative_to(source).as_posix()
             try:
-                self._scan_image(root, path, relative, scan, report)
+                self._scan_image(root, path, relative, scan, report, checkpoint=checkpoint)
             except (GalleryError, OSError) as error:
                 report["failed"].append({"path": relative, "error": str(error)})
-        _checkpoint(context, report["scanned"], report["scanned"], "正在完成画廊索引")
+            report["scanned"] += 1
+        if context is not None:
+            context.update(report["scanned"], report["scanned"], "正在完成画廊索引")
         with self.connect() as connection:
             connection.execute(
                 "UPDATE gallery_origins SET missing = 1 WHERE root_id = ? AND seen_scan != ?",
@@ -479,6 +516,8 @@ class GalleryStore:
         relative: str,
         scan: str,
         report: dict[str, Any],
+        *,
+        checkpoint: Callable[[], None],
     ) -> None:
         source = Path(root["path"])
         candidate = _safe_child(source, relative)
@@ -516,11 +555,13 @@ class GalleryStore:
             message = "图片超过 50 MiB 限制"
             raise GalleryError(message)
         raw = candidate.read_bytes()
+        checkpoint()
         after = candidate.stat()
         if (stat.st_size, stat.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
             message = "图片正在写入，请稍后重新扫描"
             raise GalleryError(message)
         inspected = _inspect(raw, path.name)
+        checkpoint()
         with self.connect() as connection:
             excluded = connection.execute(
                 "SELECT 1 FROM gallery_exclusions WHERE sha256 = ?", (inspected["sha256"],)
@@ -706,26 +747,42 @@ class GalleryStore:
         except OSError as error:
             raise GalleryError(str(error)) from error
 
+    @staticmethod
+    def _origins_by_asset(
+        connection: sqlite3.Connection, asset_ids: list[str]
+    ) -> dict[str, list[sqlite3.Row]]:
+        grouped: dict[str, list[sqlite3.Row]] = {}
+        for row in connection.execute(
+            """SELECT o.*, r.path, r.label FROM gallery_origins o
+               LEFT JOIN gallery_roots r ON r.root_id = o.root_id
+               WHERE o.asset_id IN (SELECT value FROM json_each(?))
+               ORDER BY o.asset_id, o.root_id, o.relative_path""",
+            (json.dumps(asset_ids),),
+        ):
+            grouped.setdefault(row["asset_id"], []).append(row)
+        return grouped
+
     def resolve_asset_path(self, asset_id: str, variant: str = "original") -> Path | None:
         with self.connect() as connection:
-            row = connection.execute(
-                "SELECT * FROM gallery_assets WHERE asset_id = ?", (asset_id,)
-            ).fetchone()
-            origins = connection.execute(
-                "SELECT o.*, r.path AS root_path FROM gallery_origins o "
-                "LEFT JOIN gallery_roots r ON r.root_id = o.root_id "
-                "WHERE o.asset_id = ? AND o.missing = 0 ORDER BY o.root_id",
-                (asset_id,),
-            ).fetchall()
-        if row is None:
-            return None
-        if variant == "thumbnail":
-            name = json.loads(row["image_json"])["thumbnail_name"]
-            return _safe_child(self.thumbnail_root, name)
-        if variant != "original":
-            return None
+            if variant == "thumbnail":
+                row = connection.execute(
+                    "SELECT image_json FROM gallery_assets WHERE asset_id = ?", (asset_id,)
+                ).fetchone()
+                if row is None:
+                    return None
+                return _safe_child(
+                    self.thumbnail_root, json.loads(row["image_json"])["thumbnail_name"]
+                )
+            if variant != "original":
+                return None
+            origins = self._origins_by_asset(connection, [asset_id]).get(asset_id, [])
+        return self._resolve_original(origins)
+
+    def _resolve_original(self, origins: list[sqlite3.Row]) -> Path | None:
         for origin in origins:
-            root = Path(origin["root_path"]) if origin["root_id"] else self.original_root
+            if origin["missing"]:
+                continue
+            root = Path(origin["path"]) if origin["root_id"] else self.original_root
             candidate = _safe_child(root, origin["relative_path"])
             if candidate is None:
                 continue
@@ -796,7 +853,14 @@ class GalleryStore:
             connection.commit()
         return self.require_asset(asset_id)
 
-    def _decorate(self, row: sqlite3.Row, *, include_raw: bool = True) -> dict[str, Any]:
+    def _decorate(
+        self,
+        row: sqlite3.Row,
+        origins: list[sqlite3.Row],
+        *,
+        include_raw: bool = True,
+        online: bool | None = None,
+    ) -> dict[str, Any]:
         image = json.loads(row["image_json"])
         if not include_raw:
             metadata = image.get("metadata", {})
@@ -829,14 +893,10 @@ class GalleryStore:
                         else summary(records)
                     )
         asset_id = row["asset_id"]
-        with self.connect() as connection:
-            origins = connection.execute(
-                "SELECT o.root_id, o.relative_path, o.missing, r.path, r.label "
-                "FROM gallery_origins o LEFT JOIN gallery_roots r ON r.root_id = o.root_id "
-                "WHERE o.asset_id = ? ORDER BY o.root_id, o.relative_path",
-                (asset_id,),
-            ).fetchall()
-        availability = "online" if self.resolve_asset_path(asset_id) else "offline"
+        # Lists use the last scan. Opening the detail or original checks the file itself.
+        if online is None:
+            online = any(not origin["missing"] for origin in origins)
+        availability = "online" if online else "offline"
         analysis = json.loads(row["analysis_json"])
         stale = bool(analysis) and (
             availability == "offline" or analysis.get("source_sha256") != row["sha256"]
@@ -929,26 +989,22 @@ def _safe_child(root: Path, relative: str) -> Path | None:
     return None
 
 
-def _iter_images(source: Path, *, recursive: bool, context: JobContext | None) -> Iterator[Path]:
+def _iter_images(
+    source: Path, *, recursive: bool, checkpoint: Callable[[], None]
+) -> Iterator[Path]:
     def on_error(error: OSError) -> None:
         raise GalleryError(str(error)) from error
 
     for directory, dirs, filenames in os.walk(source, followlinks=False, onerror=on_error):
-        _checkpoint(context, 0, 0, "正在读取画廊目录")
+        checkpoint()
         dirs[:] = sorted(name for name in dirs if not (Path(directory) / name).is_symlink())
         for name in sorted(filenames):
-            _checkpoint(context, 0, 0, "正在读取画廊目录")
+            checkpoint()
             path = Path(directory) / name
             if path.suffix.casefold() in IMAGE_SUFFIXES:
                 yield path
         if not recursive:
             break
-
-
-def _checkpoint(context: JobContext | None, current: int, total: int, message: str) -> None:
-    if context is not None:
-        context.raise_if_cancelled()
-        context.update(current, total, message)
 
 
 def _valid_kind(kind: str) -> str:

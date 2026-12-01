@@ -43,7 +43,8 @@ def record_schema_migration(
         raise EmptyMigrationComponentError
     if version < 1:
         raise InvalidMigrationVersionError
-    connection.executescript(MIGRATION_TABLE_SCHEMA)
+    # executescript implicitly commits an open transaction before running its statements.
+    connection.execute(MIGRATION_TABLE_SCHEMA)
     connection.execute(
         """
         INSERT OR IGNORE INTO schema_migrations (

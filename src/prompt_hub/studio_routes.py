@@ -204,9 +204,16 @@ def create_studio_router(  # noqa: C901, PLR0915 - FastAPI route registration ag
         saved = store.save_project(project_id, {"studio": recipe})
         return {"project": saved, "reference": reference}
 
+    def project_for_draw(project_id: str, values: dict[str, Any]) -> dict[str, Any]:
+        project = store.require_project(project_id)
+        expected = values.get("expected_revision")
+        if expected is not None and expected != project["revision"]:
+            raise HTTPException(409, detail="配方已在其他頁面更新，請重新整理後確認配方。")
+        return project
+
     @router.post("/projects/{project_id}/preview")
     def preview(project_id: str, values: dict[str, Any]) -> dict[str, Any]:
-        project = store.require_project(project_id)
+        project = project_for_draw(project_id, values)
         count = values.get("count")
         if count is not None and count != 1:
             msg = "單次抽詞數量有誤"
@@ -228,7 +235,7 @@ def create_studio_router(  # noqa: C901, PLR0915 - FastAPI route registration ag
 
     @router.post("/projects/{project_id}/generate", status_code=202)
     def generate(project_id: str, values: dict[str, Any]) -> dict[str, Any]:
-        project = store.require_project(project_id)
+        project = project_for_draw(project_id, values)
         identifier = str(values.get("preview_id", ""))
         if not re.fullmatch(r"preview-[a-f0-9]{32}", identifier):
             msg = "請先預覽本批提示詞"

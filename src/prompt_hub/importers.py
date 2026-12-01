@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from prompt_hub import import_identities
 from prompt_hub.config import Settings
 from prompt_hub.database import EntryInput, PromptDatabase
 from prompt_hub.local_sources import (
@@ -314,7 +315,14 @@ def import_report(
         else:
             failed.append(outcome)
     _write_manifest(settings, database.list_sources())
-    return {"sources": sources, "skipped": skipped, "failed": failed}
+    with database.connect() as connection:
+        unresolved_marks = import_identities.unresolved_marks(connection, sources)
+    return {
+        "sources": sources,
+        "skipped": skipped,
+        "failed": failed,
+        "unresolved_marks": unresolved_marks,
+    }
 
 
 def _soda_index_state(connection: sqlite3.Connection) -> tuple[int, str, str, str]:
@@ -531,6 +539,8 @@ def _load_clio(spec: SourceSpec, commit_hash: str) -> list[EntryInput]:
                 source_url=_blob_url(spec, commit_hash, "styles.json"),
                 metadata={
                     "index": index,
+                    "upstream_id": item.get("id"),
+                    "unnamed": "name" not in item,
                     "image_paths": [preview_by_style[name]] if name in preview_by_style else [],
                     "image_refs": (
                         [{"path": preview_by_style[name], "safety": "sfw"}]
@@ -540,7 +550,7 @@ def _load_clio(spec: SourceSpec, commit_hash: str) -> list[EntryInput]:
                 },
             )
         )
-    return entries
+    return import_identities.stable_entries(entries)
 
 
 def _load_krea(spec: SourceSpec, commit_hash: str) -> list[EntryInput]:
@@ -614,7 +624,7 @@ def _load_wildcards(spec: SourceSpec, commit_hash: str) -> list[EntryInput]:
                     metadata={"line": line_number},
                 )
             )
-    return entries
+    return import_identities.stable_entries(entries)
 
 
 def _load_kisega(spec: SourceSpec, commit_hash: str) -> list[EntryInput]:

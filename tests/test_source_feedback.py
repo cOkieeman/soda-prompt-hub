@@ -13,6 +13,41 @@ from prompt_hub.background_jobs import BackgroundJobStore
 BASE_PATH = Path(__file__).resolve().parents[1] / "src/prompt_hub/web_assets/base.js"
 
 
+def test_local_rebuild_lists_preserved_unresolved_marks():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js required")
+    base = BASE_PATH.read_text(encoding="utf-8")
+    script = base[
+        base.index("    function unresolvedMarkNotice(") : base.index(
+            "    function renderSourceJob("
+        )
+    ]
+    script += base[
+        base.index("    async function rebuild()") : base.index("    function sourceSyncError(")
+    ]
+    harness = r"""
+const assert=require('node:assert/strict');
+const nodes=new Map();
+const $=key=>{
+  if(!nodes.has(key))nodes.set(key,{dataset:{},removeAttribute(){}});
+  return nodes.get(key);
+};
+const sourceSyncUi={epoch:0},sourceJobActive=()=>false,lockSourceActions=()=>{};
+const refreshSourceViews=async()=>{},formatNumber=String;
+const escapeHtml=s=>String(s).replaceAll('<','&lt;').replaceAll('>','&gt;');
+globalThis.promptHubI18n={t:()=> 'Check the original entry'};
+const fetch=async()=>({ok:true,json:async()=>({sources:{test:1},stats:{entries:1},
+  unresolved_marks:{test:['wildcards/<place>.txt:1']}})});
+(async()=>{
+ await rebuild();
+ assert.match($('#sourceSyncMessage').textContent,/Check the original entry/);
+ assert.match($('#sourceSyncDetails').innerHTML,/test.*wildcards\/&lt;place&gt;\.txt:1/);
+})().catch(error=>{console.error(error);process.exitCode=1;});
+"""
+    subprocess.run([node, "-e", script + harness], check=True)  # noqa: S603
+
+
 def test_source_history_api_is_scoped_and_duplicate_submit_is_exclusive(settings) -> None:
     # Do not enter lifespan: no worker and no real source downloads.
     client = TestClient(create_app(settings))
@@ -109,6 +144,7 @@ const escapeHtml=s=>String(s??'');
 const renderHomeSourceSetup=()=>{};
 const sourceSyncUi={busy:false,rebuilding:false,sources:[],jobs:[],job:null,epoch:0,loadSerial:0};
 const completed={job_id:'job1',status:'completed',result:{updated:0,unchanged:1,missing:1,
+ unresolved_marks:{'clio-style-preview':['style:1']},
  sources:[{source_id:'a',name:'A',status:'unchanged'},{source_id:'b',name:'B',status:'missing'}]}};
 let calls=[],failPolling=false;
 const fetchJsonWithTimeout=async(url,options={})=>{
@@ -125,6 +161,8 @@ const fetchJsonWithTimeout=async(url,options={})=>{
  await loadSourceSyncStatus();
  assert.match($('#sourceSyncMessage').textContent,/1.*最新/);
  assert.match($('#sourceSyncMessage').textContent,/1.*未安装/);
+ assert.match($('#sourceSyncMessage').textContent,/归属待核对/);
+ assert.match($('#sourceSyncDetails').innerHTML,/clio-style-preview.*style:1/);
  assert.match($('#sourceSyncList').innerHTML,/data-update-source="a"/);
  assert.match($('#sourceSyncList').innerHTML,/data-clone-source="b"/);
  assert.doesNotMatch($('#sourceSyncList').innerHTML,/data-update-source="dirty"/);

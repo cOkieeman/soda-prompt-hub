@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from prompt_hub.comfy_results import MAX_COMFY_IMAGE_BYTES
 from prompt_hub.creative import CreativeProjectConflictError
-from prompt_hub.gallery import GalleryError
+from prompt_hub.gallery import GalleryAssetInUseError, GalleryError
 from prompt_hub.local_model import LocalModelError, analyze_result_image
 
 if TYPE_CHECKING:
@@ -159,17 +159,25 @@ def create_gallery_router(
             return store.delete_asset(asset_id)
         except KeyError as error:
             raise HTTPException(status_code=404, detail="Gallery asset not found") from error
+        except GalleryAssetInUseError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
         except GalleryError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
 
     @router.get("/api/gallery/assets/{asset_id}/media/{variant}", response_class=FileResponse)
     def media(asset_id: str, variant: Literal["original", "thumbnail"]) -> FileResponse:
+        if variant == "thumbnail":
+            thumbnail = store.resolve_asset_path(asset_id, "thumbnail")
+            if thumbnail is None:
+                raise HTTPException(
+                    status_code=404, detail="Gallery image is offline or unavailable"
+                )
+            return FileResponse(thumbnail, media_type="image/webp")
         asset = _require_asset(store, asset_id)
         path = store.resolve_asset_path(asset_id, variant)
         if path is None:
             raise HTTPException(status_code=404, detail="Gallery image is offline or unavailable")
-        content_type = asset["content_type"] if variant == "original" else "image/webp"
-        return FileResponse(path, media_type=content_type)
+        return FileResponse(path, media_type=asset["content_type"])
 
     @router.post("/api/gallery/assets/{asset_id}/reference/{project_id}")
     def attach_reference(

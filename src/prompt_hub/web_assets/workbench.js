@@ -65,10 +65,11 @@
     document.querySelectorAll(".app-nav-button[data-view]").forEach(button => button.setAttribute("aria-current",button.dataset.view===view?"page":"false"));
     document.querySelectorAll(".app-settings-menu").forEach(menu => { menu.open=false; });
   }
+  function latestCanvasImage() {
+    return window.SodaStudio.current().images.findLast(item => item.kind === "candidate" && item.availability !== "missing");
+  }
   function updateCanvas() {
-    const current=window.SodaStudio.current();
-    const images=current.images.filter(item=>item.kind==="candidate");
-    const image=images[images.length-1];
+    const image=latestCanvasImage();
     $("#workbenchCanvasImage").hidden=!image;
     $("#workbenchCanvasEmpty").hidden=Boolean(image);
     $("#workbenchCanvasEnlarge").disabled=!image;
@@ -288,8 +289,7 @@
   document.querySelectorAll("[data-dataset-section]").forEach(button=>button.addEventListener("click",()=>open("datasets",{route:{view:"datasets",project:state.dataset,step:button.dataset.datasetSection==="jobs"?"review":button.dataset.datasetSection,tab:button.dataset.datasetSection==="jobs"?"jobs":""}})));
   $("#workbenchOpenGallery").addEventListener("click",()=>open("gallery"));
   $("#workbenchCanvasEnlarge").addEventListener("click",()=>{
-    const images=window.SodaStudio.current().images.filter(item=>item.kind==="candidate");
-    const image=images[images.length-1];
+    const image=latestCanvasImage();
     if(image) window.SodaGallery?.open(image.asset_id);
   });
   $("#workbenchCloseAdd").addEventListener("click",()=>$("#workbenchDatasetDialog").close());

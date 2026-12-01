@@ -122,6 +122,62 @@ class _Catalog:
         return assets[:max_items] if max_items else assets
 
 
+@pytest.mark.parametrize("entry_point", ["upload", "source"])
+def test_filters_and_source_exclusion_run_before_visual_ranking(tmp_path, entry_point):
+    store = EmbeddingIndexStore(tmp_path / "index")
+    store.initialize()
+    service = LocalVisualIndexService(store, _Catalog([]), _Encoder())
+    source_hash = "a" * 64
+    items = []
+    for group, count, metadata in (
+        ("same-file", 22, {"project_id": "wanted", "safety": "safe"}),
+        ("wrong-rating", 45, {"project_id": "wanted", "safety": "other"}),
+        ("wrong-project", 45, {"project_id": "other", "safety": "safe"}),
+        ("match", 3, {"workspace_id": "wanted", "safety": "safe"}),
+    ):
+        for index in range(count):
+            asset_id = f"{group}-{index}"
+            digest = (
+                source_hash
+                if group == "same-file"
+                else hashlib.sha256(asset_id.encode()).hexdigest()
+            )
+            vector = [1, index + 1, 0] if group == "match" else [1, 0, 0]
+            items.append(
+                {
+                    "asset_id": asset_id,
+                    "source_sha256": digest,
+                    "asset_type": "dataset_image",
+                    "metadata": metadata,
+                    "vector": vector,
+                }
+            )
+    store.import_batch(
+        model_id="test-clip",
+        model_revision="revision-1",
+        dimension=3,
+        generated_by="test",
+        worker_id="test",
+        items=items,
+        expected_hashes={item["asset_id"]: item["source_sha256"] for item in items},
+    )
+    if entry_point == "source":
+        result = service.query_source(
+            source_hash, safety="safe", scope_id="wanted", asset_types={"dataset_image"}, limit=3
+        )
+    else:
+        # Uploaded images have no selected source hash to exclude.
+        result = service.query_bytes(
+            b"query", safety="safe", scope_id="wanted", asset_types={"dataset_image"}, limit=25
+        )
+        assert all(item["source_sha256"] == source_hash for item in result["matches"][:22])
+    assert [item["asset_id"] for item in result["matches"][-3:]] == [
+        "match-0",
+        "match-1",
+        "match-2",
+    ]
+
+
 def test_cancel_keeps_valid_batches_skips_pruning_and_can_resume(tmp_path) -> None:
     path = tmp_path / "red.png"
     digest = _png(path, "red")

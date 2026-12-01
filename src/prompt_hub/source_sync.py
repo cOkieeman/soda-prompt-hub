@@ -102,6 +102,7 @@ class SourceSyncService:
             "entry_counts": report["sources"],
             "index_failed": report["failed"],
             "index_skipped": report["skipped"],
+            "unresolved_marks": report.get("unresolved_marks", {}),
         }
 
     def configured_source_ids(self) -> set[str]:

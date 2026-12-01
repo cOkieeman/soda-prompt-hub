@@ -208,4 +208,5 @@ window.sodaWorkbenchMessages = [
  ["請先設定 Danbooru 帳號與 API Key", "请先设置 Danbooru 账号与 API Key", "Configure your Danbooru account and API key first"],
  ["請填寫有效的 Danbooru API Key", "请填写有效的 Danbooru API Key", "Enter a valid Danbooru API key"],
  ["請填寫 Danbooru 使用者名稱或數字 ID", "请填写 Danbooru 用户名或数字 ID", "Enter a Danbooru username or numeric ID"],
+ ["舊詞條的收藏、評分或備註已保留，歸屬待核對。", "旧词条的收藏、评分或备注已保留，归属待核对。", "Saved favorites, ratings, or notes need review to identify the matching entries."],
 ];

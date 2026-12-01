@@ -8,6 +8,8 @@ const assets = path.join(__dirname, "../src/prompt_hub/web_assets");
 function storage(initial = {}) {
   const values = new Map(Object.entries(initial));
   return {
+    get length() { return values.size; },
+    key: index => Array.from(values.keys())[index] ?? null,
     getItem: key => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, String(value)),
     removeItem: key => values.delete(key),
@@ -179,7 +181,7 @@ test("back and forward use URL route and do not create another history entry", (
   assert.equal(observed.options.historyMode, "none");
 });
 
-function studio(fetch) {
+function studio(fetch, localStorage = storage(), sessionStorage = storage(), navigationType = "navigate", stubRecipeForm = false) {
   const nodes = new Map();
   const document = {
     body:{dataset:{}},
@@ -190,19 +192,21 @@ function studio(fetch) {
     querySelectorAll: () => [],
     addEventListener: () => {},
   };
-  const window = {dispatchEvent:() => {}};
-  const localStorage = storage();
-  const context = {window, document, localStorage, sessionStorage: storage(), structuredClone,
-    fetch, File:class File {}, Event, setTimeout, clearTimeout, setInterval:() => {}, URLSearchParams};
+  const events = {};
+  const window = {dispatchEvent:() => {}, addEventListener:(name, listener) => {events[name] = listener;}};
+  const context = {window, document, localStorage, sessionStorage, structuredClone, crypto:require("node:crypto").webcrypto,
+    performance:{getEntriesByType:() => [{type:navigationType}]},
+    fetch, File:class File {}, Option:class Option {}, Event, setTimeout, clearTimeout, setInterval:() => {}, URLSearchParams};
   let source = fs.readFileSync(path.join(assets, "studio.js"), "utf8");
+  if (stubRecipeForm) source = source.replace("  function populateRecipe() {", "  function populateRecipe() { return;");
   source = source.replace('  document.addEventListener("DOMContentLoaded", () => {',
-    '  window.testStudio = {state, markChanged, saveCurrent, persistCaptionDraft, renderCaptionEditor, previewBatch, usePreview, queueBatch, generationProgress};\n  document.addEventListener("DOMContentLoaded", () => {');
+    '  window.testStudio = {state, loadDraft, otherDrafts, bindOtherDrafts, showDraftChoice, markChanged, saveCurrent, resolveDraft, persistCaptionDraft, saveCaption, renderCaptionEditor, previewBatch, usePreview, queueBatch, generationProgress};\n  document.addEventListener("DOMContentLoaded", () => {');
   vm.runInNewContext(source, context);
   window.testStudio.state.project = {
     project_id:"project-1", revision:3,
     studio:{body:"original",backend:"comfyui",locks:{},locked_values:{}},
   };
-  return {...window.testStudio, nodes, document, localStorage};
+  return {...window.testStudio, nodes, document, localStorage, sessionStorage, events};
 }
 
 test("Wildcard V2 queues the preview, retries it by ID, and advances past the last seed after reload", async () => {
@@ -240,6 +244,77 @@ test("Wildcard V2 queues the preview, retries it by ID, and advances past the la
   assert.deepEqual(submissions, ["batch-1","batch-1","batch-2","batch-3"]);
 });
 
+for (const failed of [false,true]) {
+  test(`a superseded preview cannot replace the latest draw or report an old error, failed=${failed}`, async () => {
+    const requests = [];
+    const app = studio((_url, options) => new Promise(resolve => requests.push({body:JSON.parse(options.body),resolve})));
+    const older = app.previewBatch(1);
+    await new Promise(resolve => setImmediate(resolve));
+    const newer = app.previewBatch();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests.map(r => r.body),[{expected_revision:3,count:1},{expected_revision:3}]);
+    const shown = {preview_id:"latest",rows:[{seed:222,text_seed:222}]};
+    requests[1].resolve({ok:true,json:async () => shown});
+    await newer;
+    requests[0].resolve({ok:!failed,status:failed ? 409 : 200,json:async () => ({preview_id:"older",rows:[{seed:111,text_seed:111}]})});
+    assert.equal(await older,null);
+    assert.equal(app.state.preview.preview_id,"latest");
+    assert.equal(app.state.lastDraw.seed,222);
+    assert.equal(JSON.parse(app.localStorage.getItem("soda-studio-preview-project-1")).value.preview_id,"latest");
+  });
+}
+
+for (const cached of [false,true]) {
+  test(`a stale tab cannot silently generate from the saved recipe, cached=${cached}`, async () => {
+    const calls = [];
+    const app = studio(async (url, options) => {
+      calls.push([url.split("/").at(-1), JSON.parse(options.body)]);
+      return {ok:false,status:409,json:async () => ({detail:"review the current recipe"})};
+    });
+    app.state.project.studio.count = 1;
+    if (cached) app.usePreview({preview_id:"cached",rows:[{seed:10}]});
+    await assert.rejects(app.queueBatch(), /review the current recipe/);
+    assert.deepEqual(calls,cached ? [["generate",{preview_id:"cached",expected_revision:3}]] : [["preview",{expected_revision:3}]]);
+  });
+}
+
+test("generate waits for a redraw and submits its ID exactly once even with an older cached preview", async () => {
+  let finish;
+  const generated = [], app = studio(async (url, options) => {
+    if (url.endsWith("/preview")) return new Promise(resolve => {finish = resolve;});
+    if (url.endsWith("/generate")) generated.push(JSON.parse(options.body));
+    return {ok:true,json:async () => ({job_ids:["job"],images:[],jobs:[]})};
+  });
+  app.state.project.studio.count = 1;
+  app.usePreview({preview_id:"old",rows:[{seed:1}]});
+  const draw = app.previewBatch(), queue = app.queueBatch();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(generated.length,0);
+  finish({ok:true,json:async () => ({preview_id:"new",rows:[{seed:2}]})});
+  await Promise.all([draw,queue]);
+  assert.deepEqual(generated,[{preview_id:"new",expected_revision:3}]);
+});
+
+test("a newer draw supersedes the preview being prepared for generation without submitting either ID", async () => {
+  const requests = [], generated = [];
+  const app = studio(async (url, options) => {
+    if (url.endsWith("/preview")) return new Promise(resolve => requests.push(resolve));
+    if (url.endsWith("/generate")) generated.push(JSON.parse(options.body));
+    return {ok:true,json:async () => ({job_ids:[],images:[],jobs:[]})};
+  });
+  app.state.project.studio.count = 1;
+  const queue = app.queueBatch();
+  await new Promise(resolve => setImmediate(resolve));
+  const draw = app.previewBatch(1);
+  await new Promise(resolve => setImmediate(resolve));
+  requests[1]({ok:true,json:async () => ({preview_id:"latest",rows:[{seed:2}]})});
+  await draw;
+  requests[0]({ok:true,json:async () => ({preview_id:"superseded",rows:[{seed:1}]})});
+  await queue;
+  assert.deepEqual(generated,[]);
+  assert.equal(app.state.preview.preview_id,"latest");
+});
+
 test("generation progress distinguishes queued, active, complete, and failed jobs", () => {
   const app = studio();
   const queued = app.generationProgress([{status:"queued"}]);
@@ -266,7 +341,7 @@ test("typing creates a synchronous draft before the debounce can run", async () 
   const app = studio(async () => ({ok:true,json:async () => ({revision:4})}));
   app.state.project.studio.body = "edited immediately before refresh";
   app.markChanged();
-  const saved = JSON.parse(app.localStorage.getItem("soda-studio-draft-project-1"));
+  const saved = JSON.parse(app.sessionStorage.getItem("soda-studio-draft-project-1"));
   assert.equal(saved.studio.body, "edited immediately before refresh");
   assert.equal(saved.revision, 3);
   await app.saveCurrent();
@@ -287,15 +362,253 @@ test("overlapping saves are serialized and preserve edits made during a request"
   assert.equal(bodies[1].expected_revision, 4);
   assert.equal(bodies[1].studio.body, "newer text");
   pending.shift()(); await first;
-  assert.equal(app.localStorage.getItem("soda-studio-draft-project-1"), null);
+  assert.equal(app.sessionStorage.getItem("soda-studio-draft-project-1"), null);
 });
 
 test("failed save retains the local draft for recovery", async () => {
   const app = studio(async () => ({ok:false,status:409,json:async () => ({detail:"revision conflict"})}));
   app.markChanged();
   await assert.rejects(app.saveCurrent(), /revision conflict/);
-  assert.ok(app.localStorage.getItem("soda-studio-draft-project-1"));
+  assert.ok(app.sessionStorage.getItem("soda-studio-draft-project-1"));
   assert.equal(app.state.dirty, true);
+});
+
+for (const keep of [false, true]) {
+  test(`a late save cannot erase a second tab's conflicting draft, reload and keep=${keep}`, async () => {
+    const key = "soda-studio-draft-project-1", backups = storage(), secondTab = storage();
+    let finish, current;
+    const response = (data, status = 200) => ({ok:status < 400, status, json:async () => data});
+    const server = async (_url, options) => {
+      if (options.method !== "PUT") return response({project:current});
+      const body = JSON.parse(options.body);
+      if (body.expected_revision !== current.revision) return response({detail:"revision conflict"},409);
+      current = {...current, revision:current.revision + 1, studio:body.studio};
+      return response(current);
+    };
+    const a = studio((url, options) => new Promise(resolve => { finish = () => resolve(server(url,options)); }),backups);
+    const b = studio(server,backups,secondTab);
+    current = structuredClone(a.state.project);
+    a.state.project.studio.body = "accepted A";
+    a.markChanged();
+    const saving = a.saveCurrent();
+    b.state.project.studio.body = "keep B";
+    b.markChanged();
+    const bRaw = secondTab.getItem(key);
+    finish();
+    await saving;
+    assert.equal(secondTab.getItem(key),bRaw);
+    assert.equal(backups.getItem(key + ":" + JSON.parse(bRaw).editor),bRaw);
+    await assert.rejects(b.saveCurrent(), /revision conflict/);
+    assert.equal(b.nodes.get("#studioDraftRecovery").hidden,false);
+    const reopened = studio(server,backups,secondTab,"reload",true);
+    reopened.state.project = structuredClone(current);
+    reopened.loadDraft(reopened.state.project);
+    assert.equal(reopened.state.project.studio.body,"keep B");
+    assert.equal(reopened.state.pendingDraft.owned,true);
+    await reopened.resolveDraft(keep);
+    assert.equal(current.studio.body,keep ? "keep B" : "accepted A");
+    assert.equal(current.revision,keep ? 5 : 4);
+    assert.equal(reopened.state.project.studio.body,current.studio.body);
+    assert.equal(secondTab.getItem(key),null);
+    assert.equal(backups.getItem(key + ":" + JSON.parse(bRaw).editor),null);
+  });
+}
+
+test("legacy project drafts migrate before the shared key is removed", async () => {
+  const key = "soda-studio-draft-project-1";
+  const old = {revision:3,studio:{body:"pre-update project draft"},step:"generate"};
+  const backups = storage({[key]:JSON.stringify(old)});
+  const app = studio(async () => ({ok:true,json:async () => ({revision:4})}),backups);
+  app.loadDraft(app.state.project);
+  const migrated = JSON.parse(app.sessionStorage.getItem(key));
+  assert.equal(migrated.studio.body,old.studio.body);
+  assert.equal(app.state.dirty,true);
+  assert.equal(backups.getItem(key),null);
+  assert.equal(JSON.parse(backups.getItem(key + ":" + migrated.editor)).studio.body,old.studio.body);
+  await app.saveCurrent();
+  assert.equal(backups.getItem(key + ":" + migrated.editor),null);
+});
+
+test("editing a conflicting draft and reloading again still requires a decision", async () => {
+  const key = "soda-studio-draft-project-1", shared = storage(), tab = storage();
+  const old = studio(undefined,shared,tab);
+  old.state.project.studio.body = "older local draft";
+  old.markChanged();
+  clearTimeout(old.state.saveTimer);
+  const server = {project_id:"project-1",revision:4,studio:{body:"server version"}};
+  let puts = 0;
+  const response = async () => {puts++;return {ok:true,json:async () => ({revision:5})};};
+  const reloaded = studio(response,shared,tab,"reload");
+  reloaded.state.project = structuredClone(server);
+  reloaded.loadDraft(reloaded.state.project);
+  assert.equal(reloaded.state.pendingDraft.owned,true);
+  reloaded.state.project.studio.body = "edit after reloading the conflict";
+  reloaded.markChanged();
+  assert.equal(JSON.parse(tab.getItem(key)).unresolved,true);
+  const again = studio(response,shared,tab,"reload");
+  again.state.project = structuredClone(server);
+  again.loadDraft(again.state.project);
+  assert.equal(again.state.project.studio.body,"edit after reloading the conflict");
+  assert.equal(again.state.pendingDraft.owned,true);
+  await assert.rejects(again.saveCurrent(), /草稿版本/);
+  assert.equal(puts,0);
+});
+
+test("other-draft choices captured for one project cannot be used after a project switch", async () => {
+  const shared = storage();
+  const first = studio(undefined,shared);
+  first.state.project.studio.body = "draft belonging to project 1";
+  first.markChanged();
+  clearTimeout(first.state.saveTimer);
+  const other = studio(undefined,shared);
+  let onOpen, onChoose;
+  const select = {value:"0",replaceChildren() {}};
+  const button = {addEventListener(_event,callback) {onChoose = callback;}};
+  const panel = {open:true,querySelector:name => name === "select" ? select : button,
+    addEventListener(_event,callback) {onOpen = callback;}};
+  other.document.createElement = () => panel;
+  other.nodes.set("#studioDraftRecovery",{after() {}});
+  other.bindOtherDrafts();
+  onOpen();
+  assert.equal(button.disabled,false);
+  other.state.project = {...other.state.project,project_id:"project-2"};
+  await onChoose();
+  assert.equal(other.state.pendingDraft,undefined);
+  assert.equal(other.state.project.studio.body,"original");
+});
+
+test("a fresh tab can explicitly recover a crash backup without claiming a live writer's edits", async () => {
+  const key = "soda-studio-draft-project-1", backups = storage();
+  const old = studio(undefined,backups);
+  old.state.project.studio.body = "unsubmitted draft";
+  old.markChanged();
+  clearTimeout(old.state.saveTimer);
+  let current = {revision:4,studio:{body:"current saved recipe"}};
+  const newcomer = studio(async (_url, options) => {
+    if (options.method === "PUT") {
+      const body = JSON.parse(options.body);
+      assert.equal(body.expected_revision,current.revision);
+      current = {revision:5,studio:body.studio};
+    }
+    return {ok:true,json:async () => options.method === "PUT" ? current : {project:current}};
+  },backups,storage(),"navigate",true);
+  Object.assign(newcomer.state.project,structuredClone(current));
+  newcomer.loadDraft(newcomer.state.project);
+  assert.equal(newcomer.state.project.studio.body,"current saved recipe");
+  assert.equal(newcomer.state.pendingDraft,undefined);
+  const [option] = newcomer.otherDrafts(newcomer.state.project);
+  assert.equal(option.draft.studio.body,"unsubmitted draft");
+  newcomer.showDraftChoice(option.raw,false);
+  await newcomer.resolveDraft(true);
+  assert.equal(current.studio.body,"unsubmitted draft");
+  assert.equal(old.sessionStorage.getItem(key),option.raw);
+  assert.equal(backups.getItem(key + ":" + option.draft.editor),option.raw);
+  newcomer.state.project.studio.body = "later unrelated edit";
+  assert.equal(newcomer.otherDrafts(newcomer.state.project).length,0);
+  old.state.project.studio.body = "the writer kept editing";
+  old.markChanged();
+  clearTimeout(old.state.saveTimer);
+  assert.equal(newcomer.otherDrafts(newcomer.state.project)[0].draft.studio.body,"the writer kept editing");
+});
+
+test("retrying a recovered draft after a conflict and reload acknowledges the original backup", async () => {
+  const key = "soda-studio-draft-project-1", shared = storage(), tab = storage();
+  const writer = studio(undefined,shared);
+  writer.state.project.studio.body = "recovered text";
+  writer.markChanged();
+  clearTimeout(writer.state.saveTimer);
+  let current = {project_id:"project-1",revision:4,studio:{body:"server recipe"}};
+  const puts = [];
+  const server = async (_url, options) => {
+    if (options.method !== "PUT") return {ok:true,json:async () => ({project:structuredClone(current)})};
+    const update = JSON.parse(options.body);
+    puts.push(update.expected_revision);
+    if (puts.length === 1) current = {...current,revision:5,studio:{body:"intervening edit"}};
+    if (update.expected_revision !== current.revision) return {ok:false,status:409,json:async () => ({detail:"revision conflict"})};
+    current = {...current,revision:current.revision + 1,studio:update.studio};
+    return {ok:true,json:async () => ({revision:current.revision})};
+  };
+  const editor = studio(server,shared,tab,"navigate",true);
+  editor.state.project = structuredClone(current);
+  const [record] = editor.otherDrafts(editor.state.project);
+  editor.showDraftChoice(record.raw,false);
+  await assert.rejects(editor.resolveDraft(true), /revision conflict/);
+  assert.equal(current.studio.body,"intervening edit");
+  assert.equal(editor.state.pendingDraft.owned,true);
+  assert.deepEqual(JSON.parse(tab.getItem(key)).recovered,{editor:record.draft.editor,version:record.draft.version});
+  const reload = studio(server,shared,tab,"reload",true);
+  reload.state.project = structuredClone(current);
+  reload.loadDraft(reload.state.project);
+  assert.equal(reload.state.project.studio.body,"recovered text");
+  assert.equal(reload.state.pendingDraft.owned,true);
+  await reload.resolveDraft(true);
+  assert.deepEqual(puts,[4,5]);
+  assert.equal(current.studio.body,"recovered text");
+  assert.equal(current.revision,6);
+  assert.equal(tab.getItem(key),null);
+  assert.equal(shared.getItem(key + ":" + record.draft.editor),record.raw);
+  reload.state.project.studio.body = "later edit";
+  assert.equal(reload.otherDrafts(reload.state.project).length,0);
+});
+
+test("Studio starts and saves through the API with browser draft storage blocked", async () => {
+  const unavailable = {getItem() {throw Error("storage blocked");},setItem() {throw Error("storage blocked");},
+    removeItem() {throw Error("storage blocked");}};
+  const app = studio(async () => ({ok:true,json:async () => ({revision:4})}),unavailable,unavailable,"reload");
+  app.markChanged();
+  await app.saveCurrent();
+  assert.equal(app.state.project.revision,4);
+});
+
+test("typing in the visible recipe cancels an unconfirmed external draft choice", async () => {
+  const shared = storage(), writer = studio(undefined,shared);
+  writer.state.project.studio.body = "foreign draft";
+  writer.markChanged();
+  clearTimeout(writer.state.saveTimer);
+  let submitted;
+  const editor = studio(async (_url, options) => {
+    submitted = JSON.parse(options.body);
+    return {ok:true,json:async () => ({revision:4})};
+  },shared);
+  const [record] = editor.otherDrafts(editor.state.project);
+  editor.showDraftChoice(record.raw,false);
+  editor.state.project.studio.body = "own edit";
+  editor.markChanged();
+  assert.equal(editor.state.pendingDraft,null);
+  assert.equal(editor.nodes.get("#studioDraftRecovery").hidden,true);
+  await editor.saveCurrent();
+  assert.equal(submitted.studio.body,"own edit");
+  assert.equal(editor.otherDrafts(editor.state.project)[0].raw,record.raw);
+});
+
+test("a newly opened tab with cloned sessionStorage cannot publish or remove its opener's edits", async () => {
+  const key = "soda-studio-draft-project-1", shared = storage();
+  const writer = studio(undefined,shared);
+  writer.state.project.studio.body = "opener work in progress";
+  writer.markChanged();
+  clearTimeout(writer.state.saveTimer);
+  const raw = writer.sessionStorage.getItem(key);
+  const clone = storage({[key]:raw, "soda-studio-draft-editor":JSON.parse(raw).editor});
+  const duplicate = studio(async () => ({ok:true,json:async () => ({revision:4})}),shared,clone);
+  duplicate.loadDraft(duplicate.state.project);
+  assert.equal(duplicate.state.project.studio.body,"original");
+  assert.equal(duplicate.state.dirty,false);
+  duplicate.state.project.studio.body = "independent edit";
+  duplicate.markChanged();
+  await duplicate.saveCurrent();
+  assert.equal(writer.sessionStorage.getItem(key),raw);
+  assert.equal(shared.getItem(key + ":" + JSON.parse(raw).editor),raw);
+});
+
+test("tagger keeps the caption of an unindexed image accessible without requesting its original", () => {
+  const app = studio();
+  app.document.body.dataset.appView = "tagger";
+  app.state.images = [{item_id:"lost", title:"Missing image", availability:"missing", caption:{long:"Saved caption"}}];
+  app.renderCaptionEditor("lost");
+  const editor = app.nodes.get("#studioCaptionEditor").innerHTML;
+  assert.match(editor, /圖庫索引已移除/);
+  assert.match(editor, /Saved caption/);
+  assert.doesNotMatch(editor, /<img\b/);
 });
 
 test("caption typing preserves every field and confirmation per image", () => {
@@ -312,6 +625,87 @@ test("caption typing preserves every field and confirmation per image", () => {
   assert.equal(saved.long, "long draft");
   assert.equal(saved.json, '{"regions":[]}');
   assert.equal(saved.confirmed, true);
+});
+
+for (const edit of ["unchanged", "same image", "another image", "another project", "save failed"]) {
+  test(`caption save handles a pending request with ${edit}`, async () => {
+    let finish;
+    const images = ["a","b"].map(item_id => ({
+      item_id, title:item_id, updated_at:"v1", kind:"candidate", review:"approved", caption:{},
+    }));
+    const requests = [];
+    const app = studio((url, options) => {
+      requests.push(url);
+      if (options.method !== "PUT") return Promise.resolve({ok:true,json:async () => ({images,jobs:[]})});
+      assert.equal(JSON.parse(options.body).caption.long, "submitted");
+      return new Promise(resolve => {
+        finish = () => resolve({ok:edit !== "save failed",json:async () => ({detail:"save failed"})});
+      });
+    });
+    const form = {elements:{
+      long:{value:"submitted"},medium:{value:""},short:{value:""},json:{value:"{}"},confirmed:{checked:true},
+    }};
+    app.nodes.set("#studioCaptionForm", form);
+    app.state.images = images;
+    app.state.selectedImage = "a";
+    app.persistCaptionDraft();
+    const submittedKey = "soda-studio-caption-project-1-a";
+    const saving = app.saveCaption(form);
+    if (edit === "another image") app.state.selectedImage = "b";
+    if (edit === "another project") app.state.project = {...app.state.project, project_id:"project-2"};
+    if (!["unchanged","save failed"].includes(edit)) {
+      form.elements.long.value = "edited while saving";
+      app.persistCaptionDraft();
+    }
+    finish();
+    if (edit === "save failed") await assert.rejects(saving, /save failed/);
+    else await saving;
+    assert.equal(requests[0], "/api/studio/projects/project-1/images/a");
+    if (edit === "another project") assert.equal(requests.length, 1);
+    const status = app.nodes.get("#studioCaptionSaveState").textContent;
+    if (edit === "unchanged") {
+      assert.equal(app.localStorage.getItem(submittedKey), null);
+      assert.equal(status, "標注已保存");
+    } else {
+      const activeKey = `soda-studio-caption-${app.state.project.project_id}-${app.state.selectedImage}`;
+      assert.equal(JSON.parse(app.localStorage.getItem(activeKey)).long, form.elements.long.value);
+      if (activeKey !== submittedKey) assert.equal(app.localStorage.getItem(submittedKey), null);
+      assert.notEqual(status, "標注已保存");
+    }
+  });
+}
+
+test("saving a reopened caption editor sends its edits after the earlier PUT", async () => {
+  const images = [{item_id:"a", title:"a", updated_at:"v1", kind:"candidate", review:"approved", caption:{}}];
+  const saves = [];
+  const app = studio((_url, options) => {
+    if (options.method !== "PUT") return Promise.resolve({ok:true, json:async () => ({images,jobs:[]})});
+    const body = JSON.parse(options.body);
+    return new Promise(resolve => saves.push({body, finish:() => resolve({ok:true, json:async () => ({})})}));
+  });
+  app.state.images = images;
+  app.state.selectedImage = "a";
+  const form = {elements:{long:{value:"first"},medium:{value:""},short:{value:""},json:{value:"{}"},confirmed:{checked:false}}};
+  app.nodes.set("#studioCaptionForm", form);
+  app.persistCaptionDraft();
+  const first = app.saveCaption(form);
+  const reopened = structuredClone(form);
+  reopened.elements.long.value = "second";
+  reopened.elements.confirmed.checked = true;
+  app.nodes.set("#studioCaptionForm", reopened);
+  app.persistCaptionDraft();
+  const second = app.saveCaption(reopened);
+  assert.equal(saves.length, 1);
+  saves[0].finish();
+  await first;
+  assert.equal(saves[1].body.caption.long, "second");
+  assert.equal(saves[1].body.caption_confirmed, true);
+  const key = "soda-studio-caption-project-1-a";
+  assert.equal(JSON.parse(app.localStorage.getItem(key)).long, "second");
+  saves[1].finish();
+  await second;
+  assert.equal(app.localStorage.getItem(key), null);
+  assert.equal(app.nodes.get("#studioCaptionSaveState").textContent, "標注已保存");
 });
 
 function theme(saved, darkSystem = false) {
@@ -713,6 +1107,103 @@ test("a slow gallery detail cannot overwrite a newer inspected work", async () =
   assert.deepEqual(displayed, ["second"]);
   assert.equal(context.state.active.id, "second");
   assert.equal(fields["#onlinePrompt"].textContent, "second prompt");
+});
+
+async function onlineMediaFixture() {
+  const nodes = new Map(), saves = [], used = [];
+  const node = () => ({
+    textContent:"", value:"", selectedOptions:[], appendChild() {}, removeAttribute() {}, setAttribute() {},
+    addEventListener(type, handler) { this[type] = handler; },
+    showModal() { this.open = true; }, close() { this.open = false; },
+  });
+  const get = selector => {
+    if (!nodes.has(selector)) nodes.set(selector, node());
+    return nodes.get(selector);
+  };
+  const dialog = node();
+  const document = {body:node(),querySelector:get,querySelectorAll:() => [],createElement:tag => tag === "dialog" ? dialog : node()};
+  const window = {SodaWorkbench:{
+    addToDataset:async ([id]) => used.push(["dataset", id]),
+    repair:async id => used.push(["reverse", id]),
+  }};
+  const item = {source:"aitag",id:"entry",original_url:"0.png",media:[{url:"0.png"},{url:"1.png"}]};
+  const fetch = (url, options) => {
+    if (url.endsWith("/save")) return new Promise(resolve => {
+      const body = JSON.parse(options.body);
+      saves.push({body, finish:(ok = true) => resolve({ok,json:async () => ({asset_id:"asset-" + body.media_index,detail:"save failed"})})});
+    });
+    const result = url.endsWith("/account") ? {} : url.includes("/search?") ? {items:[item]} : item;
+    return Promise.resolve({ok:true,json:async () => result});
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(assets, "online_gallery.js"), "utf8"), {
+    document, window, fetch, localStorage:storage(), AbortController, DOMException, URLSearchParams,
+  });
+  const viewer = fs.readFileSync(path.join(assets, "online_gallery_viewer.js"), "utf8");
+  const start = viewer.indexOf('  $("#onlineReverse").addEventListener');
+  const end = viewer.indexOf('  $("#onlineExpandJson").addEventListener', start);
+  assert.ok(start >= 0 && end > start);
+  vm.runInNewContext(viewer.slice(start, end), {
+    $:get, window, nodes:{onlineDetailStatus:get("#onlineDetailStatus")},
+  });
+  const click = (selector, dataset) => {
+    const currentTarget = get(selector);
+    return currentTarget.click({currentTarget,target:{closest:() => ({dataset})}});
+  };
+  await window.SodaOnlineGallery.open("online");
+  click("#onlineGrid", {onlineOpen:"0"});
+  await new Promise(resolve => setImmediate(resolve));
+  return {saves, used, dialog, get, save:() => click("#onlineSave"),
+    select:index => click("#onlineMediaChoices", {onlineMedia:String(index)}),
+    dataset:() => click("#onlineDataset"), reverse:() => click("#onlineReverse")};
+}
+
+for (const destination of ["dataset", "reverse"]) {
+  test(`online ${destination} uses the selected medium after a late save`, async () => {
+    const gallery = await onlineMediaFixture();
+    const first = gallery.save();
+    gallery.select(1);
+    gallery.saves[0].finish();
+    await first;
+    assert.equal(gallery.get("#onlineDetailStatus").textContent, "");
+    const saving = gallery.save();
+    const sending = gallery[destination]();
+    assert.deepEqual(gallery.saves.map(save => save.body), [
+      {source:"aitag", id:"entry", media_index:0}, {source:"aitag", id:"entry", media_index:1},
+    ]);
+    gallery.saves[1].finish();
+    await Promise.all([saving, sending]);
+    assert.deepEqual(gallery.used, [[destination, "asset-1"]]);
+    assert.equal(gallery.dialog.open, false);
+  });
+
+  test(`switching media during online ${destination} leaves the new selection open`, async () => {
+    const gallery = await onlineMediaFixture();
+    const sending = gallery[destination]();
+    gallery.select(1);
+    const saving = gallery.save();
+    gallery.saves[1].finish();
+    await saving;
+    gallery.saves[0].finish();
+    await sending;
+    assert.deepEqual(gallery.used, []);
+    assert.equal(gallery.dialog.open, true);
+    assert.equal(gallery.get("#onlineDetailStatus").textContent, "已保存到本地畫廊");
+    await gallery[destination]();
+    assert.equal(gallery.saves.length, 2);
+    assert.deepEqual(gallery.used, [[destination, "asset-1"]]);
+  });
+}
+
+test("online gallery can retry a failed save for the same medium", async () => {
+  const gallery = await onlineMediaFixture();
+  const failed = gallery.save();
+  gallery.saves[0].finish(false);
+  await failed;
+  assert.equal(gallery.get("#onlineDetailStatus").textContent, "save failed");
+  const retry = gallery.dataset();
+  gallery.saves[1].finish();
+  await retry;
+  assert.deepEqual(gallery.used, [["dataset", "asset-0"]]);
 });
 
 test("adding a character preserves the global prompt and enforces the six-character limit", () => {

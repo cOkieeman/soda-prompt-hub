@@ -3,9 +3,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 from io import BytesIO
+from itertools import count
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -132,28 +135,172 @@ def test_rescan_upgrades_old_metadata_without_losing_personal_records(gallery, t
     assert list(gallery.original_root.iterdir()) == []
 
 
-def test_cancelled_scan_resumes_committed_images(gallery, tmp_path):
+def test_cancelled_scan_resumes_committed_images(gallery, tmp_path, monkeypatch):
     source = tmp_path / "resume"
     source.mkdir()
     (source / "a.png").write_bytes(_image())
     (source / "b.png").write_bytes(_image(color="blue"))
     root = gallery.register_root({"path": str(source)})
 
-    class CancelAfterFirst:
-        def raise_if_cancelled(self):
-            if gallery.list_assets()["total"]:
-                raise JobCancelledError
+    clock = count()
+    monkeypatch.setattr(gallery_module, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    progress = []
 
-        def update(self, *_args):
-            pass
+    class CancelAfterFirst:
+        def update(self, current, _total, _message):
+            progress.append(current)
+            if current == 1:
+                raise JobCancelledError
 
     with pytest.raises(JobCancelledError):
         gallery.scan_root(root["root_id"], context=CancelAfterFirst())
+    assert progress == sorted(progress)
     assert gallery.list_assets()["total"] == 1
     report = gallery.scan_root(root["root_id"])
     assert report["unchanged"] == 1
     assert report["imported"] == 1
     assert gallery.list_assets()["total"] == 2
+
+
+@pytest.mark.parametrize("image_count", [0, 20])
+def test_fast_scan_checks_cancellation_once_per_progress_write(
+    gallery, tmp_path, settings, monkeypatch, image_count
+):
+    source = tmp_path / "scan"
+    source.mkdir()
+    for i in range(100):
+        (source / f"{i}.txt").touch()
+    for i in range(image_count):
+        (source / f"{i}.png").write_bytes(_image(color=(i, 0, 0)))
+    if image_count:
+        (source / "0.png").write_bytes(b"invalid")
+    root = gallery.register_root({"path": str(source)})
+    jobs = BackgroundJobStore(settings.database_path)
+    jobs.initialize()
+    job = jobs.enqueue("gallery_scan", {"root_id": root["root_id"]})
+    jobs.claim_next({"gallery_scan"})
+    context = JobContext(jobs, job["job_id"], Event())
+    queries = []
+    connect = jobs.connect
+
+    @contextmanager
+    def counted_connect():
+        with connect() as connection:
+            connection.set_trace_callback(queries.append)
+            yield connection
+
+    monkeypatch.setattr(jobs, "connect", counted_connect)
+    monkeypatch.setattr(gallery_module, "time", SimpleNamespace(monotonic=lambda: 10.0))
+    report = gallery.scan_root(root["root_id"], context=context)
+    assert report["scanned"] == image_count
+    assert len(report["failed"]) == int(bool(image_count))
+    assert sum(sql.lstrip().startswith("UPDATE background_jobs") for sql in queries) == 2
+    assert sum(sql.lstrip().startswith("SELECT * FROM background_jobs") for sql in queries) == 2
+    completed = jobs.get(job["job_id"])
+    assert (completed["progress_current"], completed["progress_total"]) == (
+        image_count,
+        image_count,
+    )
+
+
+def test_sidecar_only_scan_polls_cancellation_before_completion(gallery, tmp_path, monkeypatch):
+    source = tmp_path / "sidecars"
+    source.mkdir()
+    for i in range(30):
+        (source / f"{i}.txt").touch()
+    root = gallery.register_root({"path": str(source)})
+    ticks = count(step=0.02)
+    monkeypatch.setattr(gallery_module, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+    progress = []
+
+    class CancelDuringWalk:
+        def update(self, current, _total, message):
+            progress.append((current, message))
+            if len(progress) == 2:
+                raise JobCancelledError
+
+    with pytest.raises(JobCancelledError):
+        gallery.scan_root(root["root_id"], context=CancelDuringWalk())
+    assert all(current == 0 and "完成" not in message for current, message in progress)
+    assert gallery.require_root(root["root_id"])["last_scan_at"] == ""
+
+
+def test_cancel_during_slow_image_check_prevents_thumbnail_and_origin(
+    gallery, tmp_path, settings, monkeypatch
+):
+    source = tmp_path / "single"
+    source.mkdir()
+    (source / "one.png").write_bytes(_image())
+    root = gallery.register_root({"path": str(source)})
+    jobs = BackgroundJobStore(settings.database_path)
+    jobs.initialize()
+    job = jobs.enqueue("gallery_scan", {"root_id": root["root_id"]})
+    jobs.claim_next({"gallery_scan"})
+    context = JobContext(jobs, job["job_id"], Event())
+    clock = 0.0
+    inspect_image = gallery_module._inspect  # noqa: SLF001 - simulate a slow decode
+
+    def cancel_after_decode(raw, filename):
+        nonlocal clock
+        inspected = inspect_image(raw, filename)
+        clock = 1.0
+        jobs.request_cancel(job["job_id"])
+        return inspected
+
+    monkeypatch.setattr(gallery_module, "time", SimpleNamespace(monotonic=lambda: clock))
+    monkeypatch.setattr(gallery_module, "_inspect", cancel_after_decode)
+    with pytest.raises(JobCancelledError):
+        gallery.scan_root(root["root_id"], context=context)
+    assert not list(gallery.thumbnail_root.iterdir())
+    assert gallery.list_assets()["total"] == 0
+    assert gallery.require_root(root["root_id"])["last_scan_at"] == ""
+
+
+def test_page_batches_origins_and_only_checks_original_when_opened(gallery, tmp_path, monkeypatch):
+    source = tmp_path / "mapped"
+    source.mkdir()
+    for shade in range(48):
+        (source / f"{shade}.png").write_bytes(_image(color=(shade, 0, 0)))
+    root = gallery.register_root({"path": str(source), "kind": "work"})
+    gallery.scan_root(root["root_id"])
+    (source / "0.png").unlink()
+    statements = []
+    connect = gallery.connect
+
+    @contextmanager
+    def counted_connect():
+        with connect() as connection:
+            connection.set_trace_callback(statements.append)
+            yield connection
+
+    monkeypatch.setattr(gallery, "connect", counted_connect)
+    page = gallery.list_assets(limit=48)
+    assert len(page["items"]) == 48
+    assert len([sql for sql in statements if sql.lstrip().startswith("SELECT")]) <= 4
+    missing = next(row for row in page["items"] if row["origins"][0]["relative_path"] == "0.png")
+    assert missing["availability"] == "online"  # Last scan.
+    assert gallery.read_asset(missing["asset_id"])["availability"] == "offline"
+    assert gallery.resolve_asset_path(missing["asset_id"]) is None
+    gallery.scan_root(root["root_id"])
+    refreshed = next(
+        row for row in gallery.list_assets()["items"] if row["asset_id"] == missing["asset_id"]
+    )
+    assert refreshed["availability"] == "offline"
+
+
+def test_thumbnail_api_reads_cache_without_opening_the_mapped_original(
+    gallery_client, gallery, monkeypatch
+):
+    client, _, _ = gallery_client
+    asset = gallery.import_bytes(_image(), filename="cached.png")
+
+    def unexpected_original_check(*_args):
+        pytest.fail("A thumbnail request probed the original")
+
+    monkeypatch.setattr(gallery, "_resolve_original", unexpected_original_check)
+    result = client.get(asset["thumbnail_url"])
+    assert result.status_code == 200
+    assert result.headers["content-type"] == "image/webp"
 
 
 def test_missing_and_changed_source_preserve_notes_and_flag_analysis(gallery, tmp_path):

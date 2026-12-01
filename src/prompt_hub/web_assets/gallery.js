@@ -8,6 +8,7 @@
 
   async function api(url,options={}) {
     const response=await fetch(url,options),data=await response.json().catch(()=>({}));
+    if(response.status===409 && options.method==='DELETE' && typeof data.detail==='string') throw new Error(data.detail);
     if(!response.ok) throw new Error(window.promptHubErrorMessage?.(data,response.status)||(typeof data.detail==='string'?data.detail:`操作失败（${response.status}）`));
     return data;
   }
@@ -90,7 +91,7 @@
   }
 
   function renderGrid() {
-    q('#galleryGrid').innerHTML=state.items.length?state.items.map(asset=>`<article class="gallery-card ${asset.availability==='offline'?'is-offline':''}"><button type="button" class="gallery-image-button" data-gallery-open="${esc(asset.asset_id)}" aria-label="查看 ${esc(asset.title||asset.filename)}">${asset.thumbnail_url?`<img src="${esc(asset.thumbnail_url)}" alt="${esc(asset.title||asset.filename)}" loading="lazy">`:'<span class="gallery-no-image">暂无缩略图</span>'}${asset.availability==='offline'?'<span class="gallery-offline-badge">原目录未连接</span>':''}</button><div class="gallery-card-body"><strong>${esc(asset.title||asset.filename||'未命名图片')}</strong><span>${kindLabel(asset.kind)} · ${Number(asset.width)||'?'} × ${Number(asset.height)||'?'}</span>${compactEvidence(asset)}${asset.albums?.length?`<small>${asset.albums.map(esc).join(' · ')}</small>`:''}<div class="gallery-card-actions"><button type="button" data-gallery-favorite="${esc(asset.asset_id)}" aria-pressed="${Boolean(asset.favorite)}" title="${asset.favorite?'取消收藏':'收藏'}" aria-label="${asset.favorite?'取消收藏':'收藏'}"><span aria-hidden="true">${asset.favorite?'♥':'♡'}</span></button><button type="button" data-gallery-open="${esc(asset.asset_id)}">查看</button><button type="button" class="gallery-card-delete" data-gallery-delete="${esc(asset.asset_id)}" aria-label="删除图片" title="删除图片"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7"/></svg></button></div></div></article>`).join(''):'<div class="gallery-empty"><h2>把值得留下的画面放在一起</h2><p>这里可以整理自己的作品与收集参考。展开“添加图片与目录”，映射已有图库或选择图片。</p></div>';
+    q('#galleryGrid').innerHTML=state.items.length?state.items.map(asset=>`<article class="gallery-card ${asset.availability==='offline'?'is-offline':''}"><button type="button" class="gallery-image-button" data-gallery-open="${esc(asset.asset_id)}" aria-label="查看 ${esc(asset.title||asset.filename)}"${asset.availability==='offline' ? ` aria-describedby="gallery-scan-${esc(asset.asset_id)}"` : ''}>${asset.thumbnail_url?`<img src="${esc(asset.thumbnail_url)}" alt="${esc(asset.title||asset.filename)}" loading="lazy">`:'<span class="gallery-no-image">暂无缩略图</span>'}${asset.availability==='offline'?`<span class="gallery-offline-badge" id="gallery-scan-${esc(asset.asset_id)}">上次扫描未找到原图</span>`:''}</button><div class="gallery-card-body"><strong>${esc(asset.title||asset.filename||'未命名图片')}</strong><span>${kindLabel(asset.kind)} · ${Number(asset.width)||'?'} × ${Number(asset.height)||'?'}</span>${compactEvidence(asset)}${asset.albums?.length?`<small>${asset.albums.map(esc).join(' · ')}</small>`:''}<div class="gallery-card-actions"><button type="button" data-gallery-favorite="${esc(asset.asset_id)}" aria-pressed="${Boolean(asset.favorite)}" title="${asset.favorite?'取消收藏':'收藏'}" aria-label="${asset.favorite?'取消收藏':'收藏'}"><span aria-hidden="true">${asset.favorite?'♥':'♡'}</span></button><button type="button" data-gallery-open="${esc(asset.asset_id)}">查看</button><button type="button" class="gallery-card-delete" data-gallery-delete="${esc(asset.asset_id)}" aria-label="删除图片" title="删除图片"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7"/></svg></button></div></div></article>`).join(''):'<div class="gallery-empty"><h2>把值得留下的画面放在一起</h2><p>这里可以整理自己的作品与收集参考。展开“添加图片与目录”，映射已有图库或选择图片。</p></div>';
     const from=state.total?state.offset+1:0,to=Math.min(state.offset+state.items.length,state.total);
     q('#galleryPageCount').textContent=`${from}–${to} / ${state.total} 张`;
     q('#galleryPrevious').disabled=state.offset===0; q('#galleryNext').disabled=state.offset+state.limit>=state.total;
@@ -229,7 +230,7 @@
     q('#galleryDetailTitle').textContent=asset.title||asset.filename||'图片详情'; q('#galleryDetailKind').textContent=kindLabel(asset.kind);
     q('#galleryDetailImage').dataset.fallbackUsed=assetOffline(asset)?'true':'';
     q('#galleryDetailImage').src=(assetOffline(asset)?asset.thumbnail_url:asset.original_url)||asset.thumbnail_url||''; q('#galleryDetailImage').alt=asset.title||asset.filename||'画廊图片';
-    q('#galleryDetailAvailability').textContent=assetOffline(asset)?'原目录当前未连接；这里展示已保存的缩略图。重新连接后可查看原图、分析和加入参考。':`${Number(asset.width)||'?'} × ${Number(asset.height)||'?'} · ${asset.filename||''}`;
+    q('#galleryDetailAvailability').textContent=assetOffline(asset)?'当前无法读取原图，显示的是已保存的缩略图。请检查原文件和目录，必要时重新扫描。':`${Number(asset.width)||'?'} × ${Number(asset.height)||'?'} · ${asset.filename||''}`;
     q('#galleryOpenOriginal').href=asset.original_url||''; q('#galleryOpenOriginal').hidden=!asset.original_url||assetOffline(asset);
     fillAssetForm(asset);
     const metadata=asset.metadata||{}; q('#galleryMetadata').textContent=Object.keys(metadata).length?JSON.stringify(metadata,null,2):'无生成元数据。'; renderGeneration(asset);
@@ -271,7 +272,7 @@
   async function updateActive(body) {
     const assetId=state.active?.asset_id; if(!assetId) return;
     const asset=await send(`/api/gallery/assets/${encodeURIComponent(assetId)}`,body,'PUT');
-    const index=state.items.findIndex(item=>item.asset_id===assetId); if(index>=0) state.items[index]=asset;
+    const index=state.items.findIndex(item=>item.asset_id===assetId); if(index>=0) state.items[index]={...asset,availability:state.items[index].availability};
     if(state.active?.asset_id===assetId) state.active=asset;
     renderGrid(); return asset;
   }
