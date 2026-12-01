@@ -1652,4 +1652,6 @@ test("Soda expansion errors keep the pool key visible in the current Studio lang
   const translate = context.window.promptHubStudioI18n.translate;
   assert.match(translate(message, "en"), /Soda-Wildcards pool soda_moss\/cinema_style\/all was not found/);
   assert.match(translate(message, "zh-CN"), /本地找不到 Soda-Wildcards 词池 soda_moss\/cinema_style\/all/);
+  assert.equal(translate("Impact 多選數量範圍有誤", "en"), "Invalid Impact draw count range.");
+  assert.equal(translate("詞庫循環引用或巢狀層數過多", "zh-CN"), "词库存在循环引用或嵌套层数过多");
 });
