@@ -86,20 +86,27 @@
     if(run!==state.detailRun)return;
     active.remoteFavorite=result.favorite;$("#onlineRemoteFavorite").textContent=result.favorite?"移除遠端收藏":"加入遠端收藏";
   }));
-  async function action(button,callback){button.disabled=true;try{await callback();}catch(error){$("#onlineDetailStatus").textContent=error.message;}finally{button.disabled=false;}}
+  async function action(button, callback) {
+    button.disabled = true;
+    try { await callback(); }
+    catch (error) { if (error.name !== "AbortError") $("#onlineDetailStatus").textContent = error.message; }
+    finally { button.disabled = false; }
+  }
   async function save() {
     const {source, id, media_index = 0} = state.active;
     const request = state.saveRequest ??= api("/save", {source, id, media_index});
+    let asset;
     try {
-      const asset = await request;
-      if (state.saveRequest !== request || !dialog.open) return null;
-      $("#onlineDetailStatus").textContent = "已保存到本地畫廊";
-      return asset;
+      asset = await request;
     } catch (error) {
-      if (state.saveRequest !== request || !dialog.open) return null;
-      state.saveRequest = null;
-      throw error;
+      if (state.saveRequest === request && dialog.open) {
+        state.saveRequest = null;
+        throw error;
+      }
     }
+    if (state.saveRequest !== request || !dialog.open) throw new DOMException("Gallery selection changed", "AbortError");
+    $("#onlineDetailStatus").textContent = "已保存到本地畫廊";
+    return asset;
   }
   $("#onlineGalleryForm").addEventListener("submit",event=>{event.preventDefault();state.page=1;if($("#onlineFeed").value==="random")state.seed=Math.floor(Math.random()*2**31);search();});
   $("#onlineSource").addEventListener("change",()=>{state.page=1;state.codex="";$("#onlineCodex").innerHTML='<option value="">全部詞典</option>';capabilities();search();});
@@ -126,8 +133,8 @@
   $("#onlineFavorite").addEventListener("click",event=>action(event.currentTarget,async()=>{const item=state.active;await api("/favorite",{source:item.source,id:item.id,favorite:!item.favorite},"PUT");item.favorite=!item.favorite;$("#onlineFavorite").textContent=item.favorite?"取消收藏":"收藏";window.SodaOnlineViewer?.favorite();}));
   $("#onlineSendPrompt").addEventListener("click",event=>action(event.currentTarget,async()=>{const prompt=state.active.prompt;dialog.close();await window.SodaWorkbench.applySlots({body:prompt});}));
   $("#onlineSave").addEventListener("click",event=>action(event.currentTarget,save));
-  $("#onlineDataset").addEventListener("click",event=>action(event.currentTarget,async()=>{const asset=await save();if(!asset)return;dialog.close();await window.SodaWorkbench.addToDataset([asset.asset_id]);}));
+  $("#onlineDataset").addEventListener("click",event=>action(event.currentTarget,async()=>{const asset=await save();dialog.close();await window.SodaWorkbench.addToDataset([asset.asset_id]);}));
   document.querySelectorAll("[data-gallery-tab]").forEach(button=>button.addEventListener("click",()=>window.setPromptHubView("gallery",{route:{view:"gallery",tab:button.dataset.galleryTab}})));
   capabilities();
-  window.SodaOnlineGallery={reverse:async()=>{const asset=await save();if(!asset)return;dialog.close();await window.SodaWorkbench.repair(asset.asset_id);const section=document.querySelector("#creationReverse");if(section)section.open=true;},open:async mode=>{host.hidden=mode!=="online";$("#galleryLocalHost").hidden=mode==="online";document.querySelectorAll("[data-gallery-tab]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.galleryTab===(mode==="online"?"online":"local"))));if(mode==="online"&&!state.account)await loadAccount();if(mode==="online"&&!state.loaded)await search();}};
+  window.SodaOnlineGallery={reverse:async()=>{const asset=await save();dialog.close();await window.SodaWorkbench.repair(asset.asset_id);const section=document.querySelector("#creationReverse");if(section)section.open=true;},open:async mode=>{host.hidden=mode!=="online";$("#galleryLocalHost").hidden=mode==="online";document.querySelectorAll("[data-gallery-tab]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.galleryTab===(mode==="online"?"online":"local"))));if(mode==="online"&&!state.account)await loadAccount();if(mode==="online"&&!state.loaded)await search();}};
 })();

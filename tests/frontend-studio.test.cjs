@@ -555,95 +555,6 @@ test("online gallery tab is restored from its explicit URL", () => {
   assert.equal(app.nav.read().view,"gallery");
 });
 
-async function onlineMediaFixture() {
-  const nodes = new Map(), saves = [], used = [];
-  const node = () => ({
-    textContent:"", value:"", selectedOptions:[], appendChild() {}, removeAttribute() {}, setAttribute() {},
-    addEventListener(type, handler) { this[type] = handler; },
-    showModal() { this.open = true; }, close() { this.open = false; },
-  });
-  const get = selector => {
-    if (!nodes.has(selector)) nodes.set(selector, node());
-    return nodes.get(selector);
-  };
-  const dialog = node();
-  const document = {body:node(),querySelector:get,querySelectorAll:() => [],createElement:tag => tag === "dialog" ? dialog : node()};
-  const window = {SodaWorkbench:{
-    addToDataset:async ([id]) => used.push(["dataset", id]),
-    repair:async id => used.push(["reverse", id]),
-  }};
-  const item = {source:"aitag",id:"entry",original_url:"0.png",media:[{url:"0.png"},{url:"1.png"}]};
-  const fetch = (url, options) => {
-    if (url.endsWith("/save")) return new Promise(resolve => {
-      const body = JSON.parse(options.body);
-      saves.push({body, finish:(ok = true) => resolve({ok,json:async () => ({asset_id:"asset-" + body.media_index,detail:"save failed"})})});
-    });
-    const result = url.endsWith("/account") ? {} : url.includes("/search?") ? {items:[item]} : item;
-    return Promise.resolve({ok:true,json:async () => result});
-  };
-  vm.runInNewContext(fs.readFileSync(path.join(assets, "online_gallery.js"), "utf8"), {
-    document, window, fetch, localStorage:storage(), AbortController, URLSearchParams,
-  });
-  const click = (selector, dataset) => {
-    const currentTarget = get(selector);
-    return currentTarget.click({currentTarget,target:{closest:() => ({dataset})}});
-  };
-  await window.SodaOnlineGallery.open("online");
-  click("#onlineGrid", {onlineOpen:"0"});
-  await new Promise(resolve => setImmediate(resolve));
-  return {saves, used, dialog, get, save:() => click("#onlineSave"),
-    select:index => click("#onlineMediaChoices", {onlineMedia:String(index)}),
-    dataset:() => click("#onlineDataset"), reverse:() => window.SodaOnlineGallery.reverse()};
-}
-
-for (const destination of ["dataset", "reverse"]) {
-  test(`online ${destination} uses the selected medium after a late save`, async () => {
-    const gallery = await onlineMediaFixture();
-    const first = gallery.save();
-    gallery.select(1);
-    gallery.saves[0].finish();
-    await first;
-    assert.equal(gallery.get("#onlineDetailStatus").textContent, "");
-    const saving = gallery.save();
-    const sending = gallery[destination]();
-    assert.deepEqual(gallery.saves.map(save => save.body), [
-      {source:"aitag", id:"entry", media_index:0}, {source:"aitag", id:"entry", media_index:1},
-    ]);
-    gallery.saves[1].finish();
-    await Promise.all([saving, sending]);
-    assert.deepEqual(gallery.used, [[destination, "asset-1"]]);
-    assert.equal(gallery.dialog.open, false);
-  });
-
-  test(`switching media during online ${destination} leaves the new selection open`, async () => {
-    const gallery = await onlineMediaFixture();
-    const sending = gallery[destination]();
-    gallery.select(1);
-    const saving = gallery.save();
-    gallery.saves[1].finish();
-    await saving;
-    gallery.saves[0].finish();
-    await sending;
-    assert.deepEqual(gallery.used, []);
-    assert.equal(gallery.dialog.open, true);
-    await gallery[destination]();
-    assert.equal(gallery.saves.length, 2);
-    assert.deepEqual(gallery.used, [[destination, "asset-1"]]);
-  });
-}
-
-test("online gallery can retry a failed save for the same medium", async () => {
-  const gallery = await onlineMediaFixture();
-  const failed = gallery.save();
-  gallery.saves[0].finish(false);
-  await failed;
-  assert.equal(gallery.get("#onlineDetailStatus").textContent, "save failed");
-  const retry = gallery.dataset();
-  gallery.saves[1].finish();
-  await retry;
-  assert.deepEqual(gallery.used, [["dataset", "asset-0"]]);
-});
-
 test("launcher quality and UC presets follow the selected model and preserve user text", () => {
   const context = {window: {}};
   vm.runInNewContext(fs.readFileSync(path.join(assets, "novelai_presets.js"), "utf8"), context);
@@ -820,6 +731,103 @@ test("a slow gallery detail cannot overwrite a newer inspected work", async () =
   assert.deepEqual(displayed, ["second"]);
   assert.equal(context.state.active.id, "second");
   assert.equal(fields["#onlinePrompt"].textContent, "second prompt");
+});
+
+async function onlineMediaFixture() {
+  const nodes = new Map(), saves = [], used = [];
+  const node = () => ({
+    textContent:"", value:"", selectedOptions:[], appendChild() {}, removeAttribute() {}, setAttribute() {},
+    addEventListener(type, handler) { this[type] = handler; },
+    showModal() { this.open = true; }, close() { this.open = false; },
+  });
+  const get = selector => {
+    if (!nodes.has(selector)) nodes.set(selector, node());
+    return nodes.get(selector);
+  };
+  const dialog = node();
+  const document = {body:node(),querySelector:get,querySelectorAll:() => [],createElement:tag => tag === "dialog" ? dialog : node()};
+  const window = {SodaWorkbench:{
+    addToDataset:async ([id]) => used.push(["dataset", id]),
+    repair:async id => used.push(["reverse", id]),
+  }};
+  const item = {source:"aitag",id:"entry",original_url:"0.png",media:[{url:"0.png"},{url:"1.png"}]};
+  const fetch = (url, options) => {
+    if (url.endsWith("/save")) return new Promise(resolve => {
+      const body = JSON.parse(options.body);
+      saves.push({body, finish:(ok = true) => resolve({ok,json:async () => ({asset_id:"asset-" + body.media_index,detail:"save failed"})})});
+    });
+    const result = url.endsWith("/account") ? {} : url.includes("/search?") ? {items:[item]} : item;
+    return Promise.resolve({ok:true,json:async () => result});
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(assets, "online_gallery.js"), "utf8"), {
+    document, window, fetch, localStorage:storage(), AbortController, DOMException, URLSearchParams,
+  });
+  const viewer = fs.readFileSync(path.join(assets, "online_gallery_viewer.js"), "utf8");
+  const start = viewer.indexOf('  $("#onlineReverse").addEventListener');
+  const end = viewer.indexOf('  $("#onlineExpandJson").addEventListener', start);
+  assert.ok(start >= 0 && end > start);
+  vm.runInNewContext(viewer.slice(start, end), {
+    $:get, window, nodes:{onlineDetailStatus:get("#onlineDetailStatus")},
+  });
+  const click = (selector, dataset) => {
+    const currentTarget = get(selector);
+    return currentTarget.click({currentTarget,target:{closest:() => ({dataset})}});
+  };
+  await window.SodaOnlineGallery.open("online");
+  click("#onlineGrid", {onlineOpen:"0"});
+  await new Promise(resolve => setImmediate(resolve));
+  return {saves, used, dialog, get, save:() => click("#onlineSave"),
+    select:index => click("#onlineMediaChoices", {onlineMedia:String(index)}),
+    dataset:() => click("#onlineDataset"), reverse:() => click("#onlineReverse")};
+}
+
+for (const destination of ["dataset", "reverse"]) {
+  test(`online ${destination} uses the selected medium after a late save`, async () => {
+    const gallery = await onlineMediaFixture();
+    const first = gallery.save();
+    gallery.select(1);
+    gallery.saves[0].finish();
+    await first;
+    assert.equal(gallery.get("#onlineDetailStatus").textContent, "");
+    const saving = gallery.save();
+    const sending = gallery[destination]();
+    assert.deepEqual(gallery.saves.map(save => save.body), [
+      {source:"aitag", id:"entry", media_index:0}, {source:"aitag", id:"entry", media_index:1},
+    ]);
+    gallery.saves[1].finish();
+    await Promise.all([saving, sending]);
+    assert.deepEqual(gallery.used, [[destination, "asset-1"]]);
+    assert.equal(gallery.dialog.open, false);
+  });
+
+  test(`switching media during online ${destination} leaves the new selection open`, async () => {
+    const gallery = await onlineMediaFixture();
+    const sending = gallery[destination]();
+    gallery.select(1);
+    const saving = gallery.save();
+    gallery.saves[1].finish();
+    await saving;
+    gallery.saves[0].finish();
+    await sending;
+    assert.deepEqual(gallery.used, []);
+    assert.equal(gallery.dialog.open, true);
+    assert.equal(gallery.get("#onlineDetailStatus").textContent, "已保存到本地畫廊");
+    await gallery[destination]();
+    assert.equal(gallery.saves.length, 2);
+    assert.deepEqual(gallery.used, [[destination, "asset-1"]]);
+  });
+}
+
+test("online gallery can retry a failed save for the same medium", async () => {
+  const gallery = await onlineMediaFixture();
+  const failed = gallery.save();
+  gallery.saves[0].finish(false);
+  await failed;
+  assert.equal(gallery.get("#onlineDetailStatus").textContent, "save failed");
+  const retry = gallery.dataset();
+  gallery.saves[1].finish();
+  await retry;
+  assert.deepEqual(gallery.used, [["dataset", "asset-0"]]);
 });
 
 test("adding a character preserves the global prompt and enforces the six-character limit", () => {
