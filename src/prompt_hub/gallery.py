@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from threading import RLock
+from time import monotonic
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -23,7 +24,7 @@ from prompt_hub.generation_evidence import EXTRACTOR_VERSION, inspect_generation
 from prompt_hub.schema_migrations import record_schema_migration
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
     from prompt_hub.background_jobs import JobContext
     from prompt_hub.config import Settings
@@ -32,6 +33,7 @@ GALLERY_KINDS = {"work", "reference"}
 REFERENCE_PURPOSES = {"style", "composition", "action", "lighting", "scene", "all"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_ANALYSIS_BYTES = 100_000
+SCAN_PROGRESS_INTERVAL = 0.2
 GALLERY_SCHEMA = """
 CREATE TABLE IF NOT EXISTS gallery_roots (
     root_id TEXT PRIMARY KEY,
@@ -460,15 +462,25 @@ class GalleryStore:
             "failed": [],
             "source_mode": "read-only-mapping",
         }
-        for path in _iter_images(source, recursive=root["recursive"], context=context):
-            _checkpoint(context, report["scanned"], 0, "正在增量索引画廊，原图保持原位")
-            report["scanned"] += 1
+        next_update = monotonic()
+
+        def checkpoint() -> None:
+            nonlocal next_update
+            if context is not None and monotonic() >= next_update:
+                # JobContext.update checks cancellation before writing progress.
+                context.update(report["scanned"], 0, "正在增量索引画廊，原图保持原位")
+                next_update = monotonic() + SCAN_PROGRESS_INTERVAL
+
+        checkpoint()
+        for path in _iter_images(source, recursive=root["recursive"], checkpoint=checkpoint):
             relative = path.relative_to(source).as_posix()
             try:
-                self._scan_image(root, path, relative, scan, report)
+                self._scan_image(root, path, relative, scan, report, checkpoint=checkpoint)
             except (GalleryError, OSError) as error:
                 report["failed"].append({"path": relative, "error": str(error)})
-        _checkpoint(context, report["scanned"], report["scanned"], "正在完成画廊索引")
+            report["scanned"] += 1
+        if context is not None:
+            context.update(report["scanned"], report["scanned"], "正在完成画廊索引")
         with self.connect() as connection:
             connection.execute(
                 "UPDATE gallery_origins SET missing = 1 WHERE root_id = ? AND seen_scan != ?",
@@ -487,6 +499,8 @@ class GalleryStore:
         relative: str,
         scan: str,
         report: dict[str, Any],
+        *,
+        checkpoint: Callable[[], None],
     ) -> None:
         source = Path(root["path"])
         candidate = _safe_child(source, relative)
@@ -524,11 +538,13 @@ class GalleryStore:
             message = "图片超过 50 MiB 限制"
             raise GalleryError(message)
         raw = candidate.read_bytes()
+        checkpoint()
         after = candidate.stat()
         if (stat.st_size, stat.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
             message = "图片正在写入，请稍后重新扫描"
             raise GalleryError(message)
         inspected = _inspect(raw, path.name)
+        checkpoint()
         with self.connect() as connection:
             excluded = connection.execute(
                 "SELECT 1 FROM gallery_exclusions WHERE sha256 = ?", (inspected["sha256"],)
@@ -956,26 +972,22 @@ def _safe_child(root: Path, relative: str) -> Path | None:
     return None
 
 
-def _iter_images(source: Path, *, recursive: bool, context: JobContext | None) -> Iterator[Path]:
+def _iter_images(
+    source: Path, *, recursive: bool, checkpoint: Callable[[], None]
+) -> Iterator[Path]:
     def on_error(error: OSError) -> None:
         raise GalleryError(str(error)) from error
 
     for directory, dirs, filenames in os.walk(source, followlinks=False, onerror=on_error):
-        _checkpoint(context, 0, 0, "正在读取画廊目录")
+        checkpoint()
         dirs[:] = sorted(name for name in dirs if not (Path(directory) / name).is_symlink())
         for name in sorted(filenames):
-            _checkpoint(context, 0, 0, "正在读取画廊目录")
+            checkpoint()
             path = Path(directory) / name
             if path.suffix.casefold() in IMAGE_SUFFIXES:
                 yield path
         if not recursive:
             break
-
-
-def _checkpoint(context: JobContext | None, current: int, total: int, message: str) -> None:
-    if context is not None:
-        context.raise_if_cancelled()
-        context.update(current, total, message)
 
 
 def _valid_kind(kind: str) -> str:
