@@ -124,7 +124,7 @@ class StudioService:
     def duplicate_candidates(self, project_id: str) -> list[dict[str, Any]]:
         records = []
         for image in self.store.images(project_id, "candidate"):
-            if image["review"] == "excluded":
+            if image["review"] == "excluded" or image.get("availability") == "missing":
                 continue
             cache = self.store.root / "hashes" / (image["sha256"] + ".json")
             if cache.is_file():

@@ -471,6 +471,37 @@ def test_caption_worker_returns_results_through_its_existing_environment(studio,
     assert studio.store.image(project, image["item_id"])["caption"]["tags"] == ["1girl"]
 
 
+def test_studio_draw_checks_the_visible_revision(settings, monkeypatch):
+    monkeypatch.setattr(BackgroundJobRunner, "start", lambda _self: None)
+    with TestClient(create_app(settings)) as client:
+        project = client.post("/api/studio/projects", json={"title": "Shared tabs"}).json()
+        endpoint = f"/api/studio/projects/{project['project_id']}"
+
+        def save_body(text):
+            return client.put(endpoint, json={"studio": {**project["studio"], "body": text}}).json()
+
+        first = save_body("Tab A recipe")
+        response = client.post(endpoint + "/preview", json={"expected_revision": first["revision"]})
+        assert response.status_code == 200
+        first_id = response.json()["preview_id"]
+        second = save_body("Tab B recipe")
+        preview_paths = sorted((settings.library_root / "studio" / "previews").iterdir())
+        response = client.post(endpoint + "/preview", json={"expected_revision": first["revision"]})
+        assert response.status_code == 409
+        assert sorted((settings.library_root / "studio" / "previews").iterdir()) == preview_paths
+        response = client.post(
+            endpoint + "/generate",
+            json={"preview_id": first_id, "expected_revision": first["revision"]},
+        )
+        assert response.status_code == 409
+        assert client.get(endpoint + "/jobs").json() == []
+        response = client.post(
+            endpoint + "/preview", json={"expected_revision": second["revision"]}
+        )
+        assert response.status_code == 200
+        assert "Tab B recipe" in response.json()["rows"][0]["positive"]
+
+
 def test_api_end_to_end_and_validation(settings, monkeypatch):
     monkeypatch.setattr(BackgroundJobRunner, "start", lambda _self: None)
     with TestClient(create_app(settings)) as client:

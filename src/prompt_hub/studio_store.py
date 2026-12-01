@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS studio_images (
     UNIQUE(project_id, asset_id, kind)
 );
 CREATE INDEX IF NOT EXISTS studio_images_project ON studio_images(project_id, created_at);
+CREATE INDEX IF NOT EXISTS studio_images_asset ON studio_images(asset_id);
 CREATE TABLE IF NOT EXISTS studio_executions (
     job_id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL,
@@ -648,8 +649,18 @@ class StudioStore:
             raw, filename=filename, kind="reference" if kind == "reference" else "work"
         )
         if provenance and provenance.get("job_id"):
-            self.gallery.record_generation(asset["asset_id"], provenance)
+            try:
+                self.gallery.record_generation(asset["asset_id"], provenance)
+            except KeyError as error:
+                msg = "圖庫圖片已移除，請重新匯入圖片"
+                raise StudioError(msg) from error
         with self.projects.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if not connection.execute(
+                "SELECT 1 FROM gallery_assets WHERE asset_id=?", (asset["asset_id"],)
+            ).fetchone():
+                msg = "圖庫圖片已移除，請重新匯入圖片"
+                raise StudioError(msg)
             connection.execute(
                 "INSERT OR IGNORE INTO studio_images "
                 "(item_id, project_id, asset_id, kind, role, provenance_json, "
@@ -678,9 +689,19 @@ class StudioStore:
         image["caption"] = json.loads(image.pop("caption_json"))
         image["provenance"] = json.loads(image.pop("provenance_json"))
         image["caption_confirmed"] = bool(image["caption_confirmed"])
-        asset = self.gallery.require_asset(image["asset_id"])
+        asset = self.gallery.get_asset(image["asset_id"])
+        if asset is None:
+            return {
+                **image,
+                "availability": "missing",
+                "title": "圖庫記錄缺失",
+                "thumbnail_url": "",
+                "image_url": "",
+                "sha256": "",
+            }
         image.update(
             {
+                "availability": asset["availability"],
                 "thumbnail_url": asset["thumbnail_url"],
                 "image_url": f"/api/gallery/assets/{image['asset_id']}/media/original",
                 "title": asset["title"],

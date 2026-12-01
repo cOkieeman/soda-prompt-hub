@@ -374,20 +374,23 @@
     if (!value) return;
     if (state.reverseRequest && state.reverseRequest.project !== current().project) resetReversePrompt();
     const images = current().images.filter(image => image.kind === "reference");
+    const readable = images.filter(image => image.availability !== "missing");
     const selectedReverse = $("#creationReverseImage").value;
-    $("#creationReverseImage").innerHTML = '<option value="">選擇圖片</option>' + images.map(image => `<option value="${escape(image.item_id)}">${escape(image.title)}</option>`).join("");
-    if (images.some(image => image.item_id === selectedReverse)) $("#creationReverseImage").value = selectedReverse;
+    $("#creationReverseImage").innerHTML = '<option value="">選擇圖片</option>' + readable.map(image => `<option value="${escape(image.item_id)}">${escape(image.title)}</option>`).join("");
+    if (readable.some(image => image.item_id === selectedReverse)) $("#creationReverseImage").value = selectedReverse;
     const models = current().bootstrap?.vision_models || [];
     const selectedModel = $("#creationReverseModel").value;
     $("#creationReverseModel").innerHTML = '<option value="">選擇視覺模型</option>' + models.map(model => `<option value="${escape(model.id || model.value)}">${escape(model.label || model.name || model.model)}</option>`).join("");
     if (selectedModel) $("#creationReverseModel").value = selectedModel;
-    $("#creationReverseRun").disabled = Boolean(state.reverseRequest?.pending) || !images.length || !models.length;
+    $("#creationReverseRun").disabled = Boolean(state.reverseRequest?.pending) || !readable.length || !models.length;
     for (const kind of ["img2img", "vibe", "precise"]) {
       const rows = images.filter(image => image.review !== "excluded" && referenceKind(image) === kind);
       $(`[data-reference-count="${kind}"]`).textContent = rows.length || "";
       $(`[data-reference-mount="${kind}"]`).innerHTML = rows.map(image => {
         const options = value.reference_modes[image.item_id] || {};
-        return `<article class="creation-reference-card"><img src="${escape(image.thumbnail_url || image.image_url)}" alt="${escape(image.title)}"><div><span>${escape(image.title)}</span><button type="button" data-canvas-remove-reference="${escape(image.item_id)}" aria-label="移除參考圖">${icon("x")}</button></div>${kind === "img2img" ? "" : `<label>${kind === "precise" ? "保真度" : "強度"}<input type="range" min="0" max="1" step="0.05" value="${Number(options[kind === "precise" ? "fidelity" : "strength"] ?? .6)}" data-canvas-ref="${escape(image.item_id)}" data-canvas-ref-field="${kind === "precise" ? "fidelity" : "strength"}"></label>`}</article>`;
+        const missing = image.availability === "missing";
+        const thumbnail = missing ? "<p>圖庫索引已移除</p>" : `<img src="${escape(image.thumbnail_url || image.image_url)}" alt="${escape(image.title)}">`;
+        return `<article class="creation-reference-card">${thumbnail}<div><span>${escape(image.title)}</span><button type="button" data-canvas-remove-reference="${escape(image.item_id)}" aria-label="移除參考圖">${icon("x")}</button></div>${missing || kind === "img2img" ? "" : `<label>${kind === "precise" ? "保真度" : "強度"}<input type="range" min="0" max="1" step="0.05" value="${Number(options[kind === "precise" ? "fidelity" : "strength"] ?? .6)}" data-canvas-ref="${escape(image.item_id)}" data-canvas-ref-field="${kind === "precise" ? "fidelity" : "strength"}"></label>`}</article>`;
       }).join("");
     }
     updateReferenceInputs();

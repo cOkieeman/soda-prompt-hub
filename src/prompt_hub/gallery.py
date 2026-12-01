@@ -85,6 +85,10 @@ class GalleryError(ValueError):
     pass
 
 
+class GalleryAssetInUseError(GalleryError):
+    pass
+
+
 class GalleryStore:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
@@ -314,6 +318,19 @@ class GalleryStore:
             ).fetchone()
             if row is None:
                 raise KeyError(asset_id)
+            # A standalone gallery may not have initialized Studio yet.
+            if connection.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='studio_images'"
+            ).fetchone():
+                owners = connection.execute(
+                    "SELECT DISTINCT i.project_id, p.title FROM studio_images i "
+                    "LEFT JOIN creative_projects p ON p.project_id=i.project_id "
+                    "WHERE i.asset_id=? ORDER BY p.title, i.project_id",
+                    (asset_id,),
+                ).fetchall()
+                if owners:
+                    projects = "、".join(owner["title"] or owner["project_id"] for owner in owners)
+                    raise GalleryAssetInUseError(f"Studio 项目正在使用这张图片：{projects}。")
             connection.execute(
                 "INSERT OR REPLACE INTO gallery_exclusions (sha256, removed_at) VALUES (?, ?)",
                 (row["sha256"], _now()),

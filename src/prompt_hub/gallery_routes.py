@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from prompt_hub.comfy_results import MAX_COMFY_IMAGE_BYTES
 from prompt_hub.creative import CreativeProjectConflictError
-from prompt_hub.gallery import GalleryError
+from prompt_hub.gallery import GalleryAssetInUseError, GalleryError
 from prompt_hub.local_model import LocalModelError, analyze_result_image
 
 if TYPE_CHECKING:
@@ -159,6 +159,8 @@ def create_gallery_router(
             return store.delete_asset(asset_id)
         except KeyError as error:
             raise HTTPException(status_code=404, detail="Gallery asset not found") from error
+        except GalleryAssetInUseError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
         except GalleryError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
 

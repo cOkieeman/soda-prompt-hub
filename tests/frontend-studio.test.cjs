@@ -244,6 +244,77 @@ test("Wildcard V2 queues the preview, retries it by ID, and advances past the la
   assert.deepEqual(submissions, ["batch-1","batch-1","batch-2","batch-3"]);
 });
 
+for (const failed of [false,true]) {
+  test(`a superseded preview cannot replace the latest draw or report an old error, failed=${failed}`, async () => {
+    const requests = [];
+    const app = studio((_url, options) => new Promise(resolve => requests.push({body:JSON.parse(options.body),resolve})));
+    const older = app.previewBatch(1);
+    await new Promise(resolve => setImmediate(resolve));
+    const newer = app.previewBatch();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests.map(r => r.body),[{expected_revision:3,count:1},{expected_revision:3}]);
+    const shown = {preview_id:"latest",rows:[{seed:222,text_seed:222}]};
+    requests[1].resolve({ok:true,json:async () => shown});
+    await newer;
+    requests[0].resolve({ok:!failed,status:failed ? 409 : 200,json:async () => ({preview_id:"older",rows:[{seed:111,text_seed:111}]})});
+    assert.equal(await older,null);
+    assert.equal(app.state.preview.preview_id,"latest");
+    assert.equal(app.state.lastDraw.seed,222);
+    assert.equal(JSON.parse(app.localStorage.getItem("soda-studio-preview-project-1")).value.preview_id,"latest");
+  });
+}
+
+for (const cached of [false,true]) {
+  test(`a stale tab cannot silently generate from the saved recipe, cached=${cached}`, async () => {
+    const calls = [];
+    const app = studio(async (url, options) => {
+      calls.push([url.split("/").at(-1), JSON.parse(options.body)]);
+      return {ok:false,status:409,json:async () => ({detail:"review the current recipe"})};
+    });
+    app.state.project.studio.count = 1;
+    if (cached) app.usePreview({preview_id:"cached",rows:[{seed:10}]});
+    await assert.rejects(app.queueBatch(), /review the current recipe/);
+    assert.deepEqual(calls,cached ? [["generate",{preview_id:"cached",expected_revision:3}]] : [["preview",{expected_revision:3}]]);
+  });
+}
+
+test("generate waits for a redraw and submits its ID exactly once even with an older cached preview", async () => {
+  let finish;
+  const generated = [], app = studio(async (url, options) => {
+    if (url.endsWith("/preview")) return new Promise(resolve => {finish = resolve;});
+    if (url.endsWith("/generate")) generated.push(JSON.parse(options.body));
+    return {ok:true,json:async () => ({job_ids:["job"],images:[],jobs:[]})};
+  });
+  app.state.project.studio.count = 1;
+  app.usePreview({preview_id:"old",rows:[{seed:1}]});
+  const draw = app.previewBatch(), queue = app.queueBatch();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(generated.length,0);
+  finish({ok:true,json:async () => ({preview_id:"new",rows:[{seed:2}]})});
+  await Promise.all([draw,queue]);
+  assert.deepEqual(generated,[{preview_id:"new",expected_revision:3}]);
+});
+
+test("a newer draw supersedes the preview being prepared for generation without submitting either ID", async () => {
+  const requests = [], generated = [];
+  const app = studio(async (url, options) => {
+    if (url.endsWith("/preview")) return new Promise(resolve => requests.push(resolve));
+    if (url.endsWith("/generate")) generated.push(JSON.parse(options.body));
+    return {ok:true,json:async () => ({job_ids:[],images:[],jobs:[]})};
+  });
+  app.state.project.studio.count = 1;
+  const queue = app.queueBatch();
+  await new Promise(resolve => setImmediate(resolve));
+  const draw = app.previewBatch(1);
+  await new Promise(resolve => setImmediate(resolve));
+  requests[1]({ok:true,json:async () => ({preview_id:"latest",rows:[{seed:2}]})});
+  await draw;
+  requests[0]({ok:true,json:async () => ({preview_id:"superseded",rows:[{seed:1}]})});
+  await queue;
+  assert.deepEqual(generated,[]);
+  assert.equal(app.state.preview.preview_id,"latest");
+});
+
 test("generation progress distinguishes queued, active, complete, and failed jobs", () => {
   const app = studio();
   const queued = app.generationProgress([{status:"queued"}]);
@@ -527,6 +598,17 @@ test("a newly opened tab with cloned sessionStorage cannot publish or remove its
   await duplicate.saveCurrent();
   assert.equal(writer.sessionStorage.getItem(key),raw);
   assert.equal(shared.getItem(key + ":" + JSON.parse(raw).editor),raw);
+});
+
+test("tagger keeps the caption of an unindexed image accessible without requesting its original", () => {
+  const app = studio();
+  app.document.body.dataset.appView = "tagger";
+  app.state.images = [{item_id:"lost", title:"Missing image", availability:"missing", caption:{long:"Saved caption"}}];
+  app.renderCaptionEditor("lost");
+  const editor = app.nodes.get("#studioCaptionEditor").innerHTML;
+  assert.match(editor, /圖庫索引已移除/);
+  assert.match(editor, /Saved caption/);
+  assert.doesNotMatch(editor, /<img\b/);
 });
 
 test("caption typing preserves every field and confirmation per image", () => {

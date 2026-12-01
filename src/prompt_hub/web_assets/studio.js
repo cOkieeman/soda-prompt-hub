@@ -786,11 +786,14 @@
   }
 
   function imageCard(image, reference = false) {
+    const missing = image.availability === "missing";
+    const preview = missing ? '<p class="studio-empty">圖庫索引已移除</p>' :
+      `<button type="button" data-image-preview="${escape(image.item_id)}" aria-label="放大 ${escape(image.title)}"><img src="${escape(image.thumbnail_url)}" alt="${escape(image.title)}" loading="lazy" width="300" height="400"></button>`;
     return `<article class="studio-image">
-      <button type="button" data-image-preview="${escape(image.item_id)}" aria-label="放大 ${escape(image.title)}"><img src="${escape(image.thumbnail_url)}" alt="${escape(image.title)}" loading="lazy" width="300" height="400"></button>
+      ${preview}
       <p>${escape(image.title)}</p>
-      ${reference ? `<label class="studio-lock"><input type="checkbox" data-reference-enabled="${image.item_id}"${image.review !== "excluded" ? " checked" : ""}>參與生成</label><label>用途<select data-image-role="${escape(image.item_id)}">${Object.entries(roles).map(([value,label]) => `<option value="${value}"${image.role === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>` :
-        `<div class="studio-image-actions"><button type="button" data-review="approved" data-item="${image.item_id}" aria-pressed="${image.review === "approved"}">採用</button><button type="button" data-review="excluded" data-item="${image.item_id}" aria-pressed="${image.review === "excluded"}">淘汰</button></div><button type="button" data-repair="${image.item_id}">用此圖修正／補圖</button>`}
+      ${reference ? `<label class="studio-lock"><input type="checkbox" data-reference-enabled="${image.item_id}"${image.review !== "excluded" ? " checked" : missing ? " disabled" : ""}>參與生成</label><label>用途<select data-image-role="${escape(image.item_id)}">${Object.entries(roles).map(([value,label]) => `<option value="${value}"${image.role === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>` :
+        `<div class="studio-image-actions"><button type="button" data-review="approved" data-item="${image.item_id}" aria-pressed="${image.review === "approved"}"${missing ? " disabled" : ""}>採用</button><button type="button" data-review="excluded" data-item="${image.item_id}" aria-pressed="${image.review === "excluded"}">淘汰</button></div><button type="button" data-repair="${image.item_id}"${missing ? " disabled" : ""}>用此圖修正／補圖</button>`}
       </article>`;
   }
 
@@ -810,8 +813,10 @@
     });
     $("#taggerImageCount").textContent = `${visible.length} / ${images.length}`;
     $("#studioCaptionImages").innerHTML = visible.map(image => {
-      const button = `<button type="button" data-caption-image="${escape(image.item_id)}" aria-pressed="${state.selectedImage === image.item_id}"><img src="${escape(image.thumbnail_url)}" width="56" height="72" alt=""><span><span data-i18n-ignore>${escape(image.title)}</span><br><span>${image.caption_confirmed ? "已確認" : "待審核"}</span></span></button>`;
-      return taggerMode ? `<label class="studio-caption-select"><input type="checkbox" data-caption-select="${escape(image.item_id)}" aria-label="選擇此圖片"${state.captionSelection.has(image.item_id) ? " checked" : ""}${image.caption_confirmed ? " disabled" : ""}>${button}</label>` : button;
+      const missing = image.availability === "missing";
+      const thumbnail = missing ? "" : `<img src="${escape(image.thumbnail_url)}" width="56" height="72" alt="">`;
+      const button = `<button type="button" data-caption-image="${escape(image.item_id)}" aria-pressed="${state.selectedImage === image.item_id}">${thumbnail}<span><span data-i18n-ignore>${escape(image.title)}</span><br><span>${image.caption_confirmed ? "已確認" : "待審核"}</span></span></button>`;
+      return taggerMode ? `<label class="studio-caption-select"><input type="checkbox" data-caption-select="${escape(image.item_id)}" aria-label="選擇此圖片"${state.captionSelection.has(image.item_id) ? " checked" : ""}${image.caption_confirmed || missing ? " disabled" : ""}>${button}</label>` : button;
     }).join("") || `<p class="studio-empty">${taggerMode ? "先導入圖片或從畫廊加入。" : "在挑圖頁採用圖片後開始標注。"}</p>`;
   }
 
@@ -826,7 +831,7 @@
     $("#studioCandidates").innerHTML = candidates.filter(image => filter === "all" || image.review === filter).map(image => imageCard(image)).join("") || '<p class="studio-empty">目前沒有符合條件的圖片。</p>';
     $("#studioImageCounts").textContent = `${candidates.length} 張圖片，${approved.length} 張已採用。`;
     renderTaggerImageList(captionImages, taggerMode);
-    const annotatable = captionImages.filter(image => !image.caption_confirmed);
+    const annotatable = captionImages.filter(canAutoCaption);
     $("#studioCaptionBatch").textContent = taggerMode ? "為可打標圖片生成草稿" : "為已採用圖片生成草稿";
     $("#studioCaptionBatch").disabled = annotatable.length === 0;
     const confirmed = approved.filter(image => image.caption_confirmed && image.caption.long?.trim()).length;
@@ -997,9 +1002,22 @@
     state.lastDraw = wildcardV2Active(state.project.studio) ? preview.rows.at(-1) : preview.rows[0];
   }
 
-  async function previewBatch(count) {
+  function previewBatch(count) {
+    const request = {project:state.project};
+    state.previewRequest = request;
+    request.promise = drawPreview(count, request).catch(error => {
+      if (state.previewRequest === request && state.project === request.project) throw error;
+      return null;
+    }).finally(() => {
+      if (state.previewRequest === request) state.previewRequest = null;
+    });
+    return request.promise;
+  }
+
+  async function drawPreview(count, request) {
     const project = state.project;
     const v2 = wildcardV2Active(project.studio);
+    if (state.previewRequest !== request || state.project !== project) return null;
     if (state.lastDraw && (v2 || (count === 1 && project.studio.text_seed_mode === "increment"))) {
       project.studio.text_seed = (state.lastDraw.text_seed + 1) % (2 ** 53);
       const input = document.querySelector('[data-recipe="text_seed"]');
@@ -1008,29 +1026,38 @@
     }
     const snapshot = JSON.stringify(project.studio);
     await saveCurrent();
+    if (state.previewRequest !== request || project !== state.project) return null;
+    if (snapshot !== JSON.stringify(project.studio)) throw new Error(translated("抽詞設定已變更，請重新抽詞。"));
     const result = await api(`/projects/${project.project_id}/preview`, {
-      method:"POST", body:count === 1 ? {count:1} : {},
+      method:"POST", body:{expected_revision:project.revision, count:count === 1 ? 1 : undefined},
     });
-    if (project !== state.project || snapshot !== JSON.stringify(project.studio)) {
+    if (state.previewRequest !== request || project !== state.project) return null;
+    if (snapshot !== JSON.stringify(project.studio)) {
       throw new Error(translated("抽詞設定已變更，請重新抽詞。"));
     }
     usePreview(result);
     try { localStorage.setItem(previewKey(state.project.project_id), JSON.stringify({recipe:JSON.stringify(state.project.studio),value:result})); } catch { }
     renderPreview();
     notice(`已準備 ${result.rows.length} 組提示詞。`);
+    return result;
   }
 
   async function queueBatch() {
     const project = state.project;
+    const pending = state.previewRequest;
+    if (pending?.project === project && !await pending.promise) return;
     await saveCurrent();
-    if (state.project !== project) return;
+    if (state.project !== project || state.previewRequest?.project === project) return;
     const v2 = wildcardV2Active(project.studio);
-    if (!state.preview || state.preview.rows.length !== project.studio.count || (v2 && state.preview.queued)) {
-      await previewBatch();
+    let preview = state.preview;
+    if (!preview || preview.rows.length !== project.studio.count || (v2 && preview.queued)) {
+      preview = await previewBatch();
     }
-    const preview = state.preview;
+    if (!preview || state.project !== project || state.preview !== preview) return;
     const projectId = project.project_id;
-    const result = await api(`/projects/${projectId}/generate`, {method:"POST",body:{preview_id:preview.preview_id}});
+    const result = await api(`/projects/${projectId}/generate`, {
+      method:"POST",body:{preview_id:preview.preview_id,expected_revision:project.revision},
+    });
     if (v2) {
       if (state.preview?.preview_id === preview.preview_id) state.preview.queued = true;
       try {
@@ -1070,12 +1097,13 @@
     if (!image) return;
     state.selectedImage = itemId;
     sessionStorage.setItem("studio-selected-" + state.project.project_id, itemId);
-    if (document.body.dataset.appView === "tagger") {
+    const missing = image.availability === "missing";
+    if (document.body.dataset.appView === "tagger" && !missing) {
       renderGraphEditor(image);
       return;
     }
     $("#studioCaptionEditor").innerHTML = `<form id="studioCaptionForm" class="studio-caption-form">
-      <img src="${escape(image.image_url)}" alt="${escape(image.title)}">
+      ${missing ? '<p class="studio-empty">圖庫索引已移除</p>' : `<img src="${escape(image.image_url)}" alt="${escape(image.title)}">`}
       <div class="studio-caption-fields"><h2>${escape(image.title)}</h2>
       <label>完整描述<textarea name="long" rows="8" required>${escape(image.caption.long || "")}</textarea></label>
       <label>中等長度描述<textarea name="medium" rows="3">${escape(image.caption.medium || "")}</textarea></label>
@@ -1096,6 +1124,10 @@
   }
 
   let graphCanvasObserver;
+
+  function canAutoCaption(image) {
+    return !image.caption_confirmed && image.availability !== "missing";
+  }
 
   function resizeGraphCanvas() {
     const canvas = $(".tagger-canvas-scroll");
@@ -1877,7 +1909,7 @@
       if (button.id === "studioChooseMaterial") openMaterialPicker();
       if (button.id === "studioApproveVisible") action(button, async () => {
         const filter = $("#studioReviewFilter").value;
-        const images = state.images.filter(image => image.kind === "candidate" && (filter === "all" || image.review === filter));
+        const images = state.images.filter(image => image.kind === "candidate" && image.availability !== "missing" && (filter === "all" || image.review === filter));
         for (const image of images) await api(`/projects/${state.project.project_id}/images/${image.item_id}`, {method:"PUT",body:{review:"approved"}});
         await refreshImages();
       });
@@ -1892,7 +1924,7 @@
       }
       if (button.id === "studioCaptionBatch") action(button, async () => {
         const taggerMode = document.body.dataset.appView === "tagger";
-        const items = state.images.filter(image => image.kind === "candidate" && (taggerMode ? image.review !== "excluded" : image.review === "approved") && !image.caption_confirmed && (!taggerMode || !state.captionSelection.size || state.captionSelection.has(image.item_id))).map(image => image.item_id);
+        const items = state.images.filter(image => image.kind === "candidate" && (taggerMode ? image.review !== "excluded" : image.review === "approved") && canAutoCaption(image) && (!taggerMode || !state.captionSelection.size || state.captionSelection.has(image.item_id))).map(image => image.item_id);
         if (!items.length) return notice("目前沒有可打標的圖片。", true);
         if (window.ensureCaptionModels && !await window.ensureCaptionModels($("#studioCaptionMethod").value)) return;
         for (let index=0; index<items.length; index+=200) {
@@ -1902,7 +1934,7 @@
         await refreshImages();
       });
       if (button.id === "studioTaggerSelectAll") {
-        state.captionSelection = new Set(state.images.filter(image => image.kind === "candidate" && image.review !== "excluded" && !image.caption_confirmed).map(image => image.item_id));
+        state.captionSelection = new Set(state.images.filter(image => image.kind === "candidate" && image.review !== "excluded" && canAutoCaption(image)).map(image => image.item_id));
         renderImages();
       }
       if (button.id === "studioTaggerClear") { state.captionSelection.clear(); renderImages(); }
