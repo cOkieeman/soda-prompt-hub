@@ -3,12 +3,12 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
 from contextlib import ExitStack, contextmanager, suppress
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from threading import RLock
-from time import monotonic
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -462,14 +462,14 @@ class GalleryStore:
             "failed": [],
             "source_mode": "read-only-mapping",
         }
-        next_update = monotonic()
+        next_update = time.monotonic()
 
         def checkpoint() -> None:
             nonlocal next_update
-            if context is not None and monotonic() >= next_update:
+            if context is not None and time.monotonic() >= next_update:
                 # JobContext.update checks cancellation before writing progress.
                 context.update(report["scanned"], 0, "正在增量索引画廊，原图保持原位")
-                next_update = monotonic() + SCAN_PROGRESS_INTERVAL
+                next_update = time.monotonic() + SCAN_PROGRESS_INTERVAL
 
         checkpoint()
         for path in _iter_images(source, recursive=root["recursive"], checkpoint=checkpoint):

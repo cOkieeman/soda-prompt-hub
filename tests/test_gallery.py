@@ -8,6 +8,7 @@ from io import BytesIO
 from itertools import count
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -142,7 +143,7 @@ def test_cancelled_scan_resumes_committed_images(gallery, tmp_path, monkeypatch)
     root = gallery.register_root({"path": str(source)})
 
     clock = count()
-    monkeypatch.setattr(gallery_module, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(gallery_module, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     progress = []
 
     class CancelAfterFirst:
@@ -189,7 +190,7 @@ def test_fast_scan_checks_cancellation_once_per_progress_write(
             yield connection
 
     monkeypatch.setattr(jobs, "connect", counted_connect)
-    monkeypatch.setattr(gallery_module, "monotonic", lambda: 10.0)
+    monkeypatch.setattr(gallery_module, "time", SimpleNamespace(monotonic=lambda: 10.0))
     report = gallery.scan_root(root["root_id"], context=context)
     assert report["scanned"] == image_count
     assert len(report["failed"]) == int(bool(image_count))
@@ -209,7 +210,7 @@ def test_sidecar_only_scan_polls_cancellation_before_completion(gallery, tmp_pat
         (source / f"{i}.txt").touch()
     root = gallery.register_root({"path": str(source)})
     ticks = count(step=0.02)
-    monkeypatch.setattr(gallery_module, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(gallery_module, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
     progress = []
 
     class CancelDuringWalk:
@@ -246,7 +247,7 @@ def test_cancel_during_slow_image_check_prevents_thumbnail_and_origin(
         jobs.request_cancel(job["job_id"])
         return inspected
 
-    monkeypatch.setattr(gallery_module, "monotonic", lambda: clock)
+    monkeypatch.setattr(gallery_module, "time", SimpleNamespace(monotonic=lambda: clock))
     monkeypatch.setattr(gallery_module, "_inspect", cancel_after_decode)
     with pytest.raises(JobCancelledError):
         gallery.scan_root(root["root_id"], context=context)
