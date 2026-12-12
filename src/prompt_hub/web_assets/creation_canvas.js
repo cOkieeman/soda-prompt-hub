@@ -129,8 +129,9 @@
   $("#naiModel").setAttribute("aria-label", "模型");
   $("#creationSampler").append($('[data-recipe="sampler"]').closest(".studio-control-row"));
   ["steps", "cfg"].forEach(name => moveLabel(name, "#creationSamplingValues"));
+  ["noise_schedule", "cfg_rescale"].forEach(name => moveLabel(name, "#creationAdvancedFields"));
   $("#creationAdvanced").append($('[data-nai-check="smea"]').closest(".studio-checks"));
-  move("#naiCapabilities", "#creationAdvanced");
+  move("#naiCapabilities", "#creationCapabilities");
   $("#creationCharactersContent").append($("#naiCharacters").parentElement, $("#studioCharacters").closest("details"));
   ["strength", "noise"].forEach(name => moveLabel(name, "#creationImg2imgParameters"));
   move("#naiDrawMask", "#creationImg2imgParameters");
@@ -141,7 +142,7 @@
   const comfyFields = document.createElement("div");
   comfyFields.id = "creationComfyFields";
   comfyFields.hidden = true;
-  $(".creation-seed-section").after(comfyFields);
+  $("#creationGeometry").after(comfyFields);
   const workflowTop = document.createElement("div");
   workflowTop.id = "creationWorkflowTop";
   workflowTop.hidden = true;
@@ -197,9 +198,7 @@
     bodyActions.hidden = !isComfy;
     comfyMaterial.hidden = !isComfy;
     $(".creation-prompts").hidden = isComfy;
-    $(".creation-panel-header").hidden = isComfy;
     if (isComfy) {
-      setCanvasCollapsed(false);
       $("#studioBody").style.height = "105px";
       $("#studioNegative").style.height = "52px";
       originalBody.append(bodyEditor);
@@ -329,6 +328,25 @@
       option.textContent = `21:9 · ${recommended.width} × ${recommended.height}`;
     } else option?.remove();
     select.value = [...select.options].some(option => option.value === size) ? size : "custom";
+    $("#creationGeometry").dataset.custom = String(select.value === "custom");
+  }
+
+  function updateCanvasLabels(value) {
+    const {width, height, steps, cfg, seed_mode: seedMode, seed} = value;
+    const size = width > 0 && height > 0 ? width + " × " + height : "";
+    const empty = $("#workbenchCanvasEmpty");
+    empty.dataset.size = size;
+    empty.style.setProperty("--canvas-ratio", size ? String(width / height) : "1");
+    $("#creationDimensionsLabel").textContent = size;
+    $("#creationSeedLabel").textContent = seedMode === "random" ? translate("隨機") : String(seed);
+    $("#creationSamplingLabel").textContent = steps + " " + translate("步") + " · CFG " + cfg;
+  }
+
+  function restoreSections(engine) {
+    document.querySelectorAll(".creation-section, #creationParameters").forEach(details => {
+      const saved = localStorage.getItem("soda-canvas-open-" + engine + "-" + details.id);
+      details.open = saved === null ? details.id === "creationGeometry" : saved === "true";
+    });
   }
 
   function renderRecipe() {
@@ -347,6 +365,7 @@
     $("#creationSeedLock").setAttribute("aria-pressed", String(value.seed_mode === "fixed"));
     $("#creationSeedLock").innerHTML = icon(value.seed_mode === "fixed" ? "lock" : "unlock");
     syncSizePreset(value);
+    updateCanvasLabels(value);
     $("#creationImageMode").value = ["img2img", "infill", "outpaint"].includes(value.novelai_mode) ? value.novelai_mode : "img2img";
     if (value.model && ![...modelSelect.options].some(option => option.value === value.model)) {
       const option = document.createElement("option");
@@ -359,15 +378,14 @@
     $("#creationUc").value = value.nai_uc || "none";
     $("#creationModelLabel").textContent = value.backend === "comfyui" ? "ComfyUI" : displayModelName(modelName()) || translate("連線預設模型");
     if (changed) {
+      setCanvasCollapsed(false);
       arrangeEngine(value.backend === "comfyui");
       editor.querySelectorAll(".creation-reference-status").forEach(status => { status.hidden = true; });
       state.cleared = null;
       $("#creationUndoClear").hidden = true;
       const tab = localStorage.getItem("soda-canvas-tab-" + state.engine) || "positive";
       selectTab(["positive", "negative", "fixed"].includes(tab) ? tab : "positive");
-      document.querySelectorAll(".creation-section, #creationParameters").forEach(details => {
-        details.open = localStorage.getItem("soda-canvas-open-" + state.engine + "-" + details.id) === "true";
-      });
+      restoreSections(state.engine);
       $("#creationScroll").scrollTop = Number(sessionStorage.getItem("soda-canvas-scroll-" + state.engine) || 0);
     }
     updateTextState();
@@ -573,6 +591,10 @@
   });
   $("#creationSizePreset").addEventListener("change", event => {
     if (event.target.value !== "custom") { const [width, height] = event.target.value.split("x").map(Number); setFields({width, height}); }
+    else {
+      $("#creationGeometry").dataset.custom = "true";
+      $("#creationWidth input").focus();
+    }
   });
   $("#creationSwapSize").addEventListener("click", () => setFields({width: recipe().height, height: recipe().width}));
   function updateSeed(event) {
@@ -600,7 +622,7 @@
   $("#creationSeedLock").addEventListener("click", () => setFields({seed_mode: recipe().seed_mode === "fixed" ? "random" : "fixed"}));
   function setCanvasCollapsed(collapsed) {
     layout.classList.toggle("creation-collapsed", collapsed);
-    const label = translate(collapsed ? "展開畫布面板" : "收起畫布面板");
+    const label = translate(collapsed ? "編輯" : "查看畫布");
     collapseButton.setAttribute("aria-expanded", String(!collapsed));
     collapseButton.setAttribute("aria-label", label);
     collapseButton.title = label;
@@ -653,6 +675,12 @@
     parameterShortcut.setAttribute("aria-expanded", String(parameters.open));
   });
   $("#studioPage").addEventListener("keydown", event => {
+    if (event.key === "Escape" && layout.classList.contains("creation-collapsed") && !event.target.closest("dialog")) {
+      event.preventDefault();
+      setCanvasCollapsed(false);
+      collapseButton.focus({preventScroll:true});
+      return;
+    }
     if (event.key === "Escape" && parameters.open) {
       event.preventDefault();
       event.stopPropagation();
@@ -698,6 +726,7 @@
   $("#creationScroll").addEventListener("scroll", () => { if (state.engine) sessionStorage.setItem("soda-canvas-scroll-" + state.engine, $("#creationScroll").scrollTop); });
   $("#studioPage").addEventListener("input", event => queueMicrotask(() => {
     if (["width", "height"].includes(event.target.dataset.recipe) && recipe()) syncSizePreset(recipe());
+    if (["width", "height", "seed", "seed_mode", "steps", "cfg"].includes(event.target.dataset.recipe) && recipe()) updateCanvasLabels(recipe());
     updateTextState();
   }));
   $("#studioPage").addEventListener("change", event => { if (event.target.matches("#naiModel,#studioProvider")) { updatePresets(); renderRecipe(); } });
@@ -710,6 +739,11 @@
   window.addEventListener("soda-studio-images", renderReferences);
   window.addEventListener("resize", fitHeight);
   compactComfy.addEventListener("change", () => { if (recipe()?.backend === "comfyui") arrangeEngine(true); requestAnimationFrame(fitHeight); });
+  // A prompt applied from Agent or the library can return to the same engine.
+  const generationHost = $("#workbenchGenerationHost");
+  new MutationObserver(() => {
+    if (generationHost.hidden && layout.classList.contains("creation-collapsed")) setCanvasCollapsed(false);
+  }).observe(generationHost, {attributes: true, attributeFilter: ["hidden"]});
   new ResizeObserver(fitHeight).observe($(".app-nav"));
   new MutationObserver(() => { $("#creationSaveState").textContent = $("#studioSaveState").textContent || translate("自動保存"); }).observe($("#studioSaveState"), {childList: true, characterData: true, subtree: true});
 })();

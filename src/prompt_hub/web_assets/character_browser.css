@@ -1,0 +1,115 @@
+body[data-app-view=characters] #archiveWorkspace {
+  grid-template-columns: 212px minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+  & > aside:first-child, & > main { min-width: 0; min-height: 0; padding: 6px 0 18px; box-shadow: none; background: transparent; }
+  & > aside:first-child { top: 74px; max-height: calc(100dvh - 90px); overflow-y: auto; padding-inline: 3px; }
+  & .advanced-filters, & #archiveNotice, & #naiHistory, & #naiOpenFilters { display: none; }
+  & #searchLabel { margin: 0 0 6px; color: var(--ink); letter-spacing: normal; }
+  & #ocFilters { margin-top: 16px; }
+  & #ocFilters label { letter-spacing: normal; }
+  & :is(#query, #ocWorld) { min-width: 0; padding: 8px 4px; min-height: 40px; }
+  & #searchButton { margin-top: 16px; padding: 10px; letter-spacing: normal; }
+  & #ocImportPanel { padding: 10px; margin-top: 18px; background: transparent; border-radius: 6px; }
+  & #ocImportPanel summary { cursor: pointer; }
+  & #ocImportPanel summary p { display: inline; letter-spacing: normal; }
+  & #ocImportPanel :is(.file-picker, .oc-import-button) { letter-spacing: normal; padding: 10px 4px; }
+  & .results-head { justify-content: flex-start; gap: 14px; border: none; padding: 0; }
+  & #resultsTitle { flex-shrink: 0; font: 650 26px/1.25 var(--font-ui); letter-spacing: .04em; }
+  & #results.character-results { grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 18px 14px; margin-top: 16px; }
+  & .character-card { min-height: 0; padding: 0; border-radius: 6px; overflow: hidden; }
+  & .character-card:is(:hover,:focus-within) { background: var(--paper); border-color: var(--muted); }
+  & .character-create-button { margin-top: auto; padding: 10px 6px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ink); }
+  & .character-create-button:is(:hover,:focus-visible) { background: var(--acid); color: var(--on-acid); }
+}
+.character-card button { cursor: pointer; border: 0; padding: 0; width: 100%; text-align: center; }
+.character-card button:focus-visible { outline-offset: -3px; }
+.character-card .oc-preview { display: block; color: var(--ink); background: transparent; text-align: left; }
+.oc-portrait {
+  position: relative;
+  display: grid;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  place-items: center;
+  background: var(--paper-deep);
+  overflow: hidden;
+}
+.oc-initial { font: 650 4rem/1 var(--font-ui); color: var(--muted); }
+.oc-portrait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--paper-deep); }
+.oc-caption { display: grid; gap: 3px; padding: 10px 12px; color: var(--muted); font: .875rem/1.45 var(--font-ui); }
+.oc-caption > * { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.oc-caption strong { font-size: 1rem; color: var(--ink); }
+.oc-caption .oc-counts { font-variant-numeric: tabular-nums; }
+.oc-counts span + span { margin-left: 8px; }
+
+body:has(dialog.oc-drawer[open]) { overflow: hidden; }
+dialog.oc-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--line);
+  width: min(540px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+.oc-drawer::backdrop { background: rgb(10 12 13 / 56%); }
+.oc-drawer button { cursor: pointer; border: 1px solid var(--line); color: var(--ink); background: var(--paper); min-height: 38px; padding: 6px 10px; font: 600 .875rem/1.4 var(--font-ui); }
+.oc-drawer button:hover, .oc-drawer .character-create-button { background: var(--acid); color: var(--on-acid); }
+.oc-drawer-head {
+  z-index: 1;
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.oc-drawer-head h2 { margin: 0; font: 700 1.25rem/1.3 var(--font-ui); max-height: 3.9em; overflow: auto; }
+.oc-drawer [data-close] { font-size: 1.5rem; line-height: 1; padding: 4px; min-width: 38px; }
+.oc-gallery { background: var(--paper-deep); text-align: center; }
+.oc-display { display: grid; place-items: center; min-height: 130px; }
+.oc-display img { display: block; width: 100%; height: min(56dvh, 640px); object-fit: contain; }
+.oc-display small { display: block; font-weight: 400; }
+.oc-stepper { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 6px 0; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.oc-stepper button { font-size: 1.375rem; line-height: 1; min-width: 44px; }
+.oc-gallery p { margin: 0; padding: 6px 16px 12px; font-size: .875rem; color: var(--muted); }
+.oc-drawer p:empty { display: none; }
+.oc-data { padding: 18px 20px 32px; }
+.oc-identity p { margin: 0 0 5px; color: var(--muted); font-size: .875rem; }
+.oc-identity p:first-child { color: var(--ink); font-weight: 600; }
+.oc-drawer .character-detail { margin-top: 14px; padding: 14px 0 0; border: 0; border-top: 1px solid var(--line); background: transparent; }
+.oc-drawer h4, .oc-drawer summary { font: 700 1rem/1.5 var(--font-ui); }
+.oc-drawer details { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.oc-drawer summary { cursor: pointer; }
+.oc-drawer summary span { color: var(--muted); font-weight: 400; }
+.oc-drawer .prompt-record { padding: 10px; background: var(--paper-deep); }
+.oc-drawer .prompt-record strong { font: 650 .875rem/1.5 var(--font-ui); }
+
+@media (max-width: 800px) {
+  body[data-app-view=characters] #archiveWorkspace {
+    grid-template-columns: minmax(0,1fr);
+    gap: 8px;
+    & > aside:first-child { position: static; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: end; max-height: none; padding: 0 0 6px; overflow: visible; }
+    & #searchLabel { display: none; }
+    & .search-box { grid-column: 1/-1; }
+    & #searchButton, & #ocFilters, & #ocImportPanel { margin: 0; min-width: 0; }
+    & #ocImportPanel { grid-column: 1/-1; padding: 8px; }
+    & #results.character-results { grid-template-columns: repeat(auto-fill,minmax(min(145px, 46%),1fr)); gap: 12px 8px; margin-top: 12px; }
+    & #resultsTitle { font-size: 22px; }
+    & .oc-caption { padding: 8px; }
+  }
+  .oc-drawer-head { padding: 8px; gap: 8px; }
+  .oc-drawer-head .character-create-button { max-width: 42vw; padding-inline: 6px; }
+  .oc-data { padding: 14px 14px 32px; }
+}

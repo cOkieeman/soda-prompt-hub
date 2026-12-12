@@ -2,15 +2,6 @@ LORA_STYLES = r"""
 <style>
   .lora-page { display: grid; gap: 18px; }
   .lora-page .eyebrow, .lora-page .section-label, .lora-page .lora-form label, .lora-page .lora-fieldset { text-transform: none; }
-  .lora-hero { display: grid; grid-template-columns: 1.2fr .8fr; background: var(--paper); box-shadow: var(--shadow); }
-  .lora-hero-copy { padding: clamp(30px, 5vw, 58px); }
-  .lora-hero-copy h1 { margin: 18px 0; font-size: clamp(48px, 7vw, 88px); }
-  .lora-hero-copy p { max-width: 720px; color: var(--muted); line-height: 1.7; }
-  .lora-flow { padding: 30px; background: var(--inverse-bg); color: var(--inverse-text); }
-  .lora-flow .section-label { color: var(--inverse-muted); }
-  .lora-flow ol { margin: 24px 0 0; padding: 0; list-style: none; counter-reset: steps; }
-  .lora-flow li { counter-increment: steps; display: grid; grid-template-columns: 38px 1fr; gap: 12px; padding: 14px 0; border-top: 1px solid rgba(236,232,220,.2); font-size: .875rem; line-height: 1.5; }
-  .lora-flow li::before { content: "0" counter(steps); color: var(--acid); font: 800 1rem/1.45 var(--font-ui); }
   .lora-desk { display: grid; grid-template-columns: minmax(280px, .32fr) minmax(0, 1fr); gap: 18px; }
   .lora-sidebar, .lora-main { background: var(--paper); box-shadow: var(--shadow); padding: 26px; min-width: 0; }
   .lora-main { display: grid; gap: 18px; align-content: start; }
@@ -87,7 +78,7 @@ LORA_STYLES = r"""
   .lora-pagination button:disabled { cursor: default; opacity: .35; }
   .lora-pagination span { min-width: 120px; color: var(--muted); text-align: center; font: 800 .875rem var(--font-ui); }
   @media (max-width: 900px) {
-    .lora-hero, .lora-desk { grid-template-columns: 1fr; }
+    .lora-desk { grid-template-columns: 1fr; }
     .lora-source-grid, .lora-asset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 560px) {
@@ -105,20 +96,17 @@ LORA_STYLES = r"""
 
 LORA_HTML = r"""
 <section class="lora-page" id="loraPage" hidden>
-  <section class="lora-hero">
-    <div class="lora-hero-copy">
-      <div class="eyebrow">LoRA 数据集准备</div>
-      <h1>LoRA<br>数据集</h1>
+  <header class="lora-titlebar">
+    <h1>LoRA 项目</h1>
+    <details>
+      <summary>项目说明</summary>
       <p>这里用来确定 LoRA 要学习什么、选择训练图片，并生成数据集副本。Prompt Hub 不会改写 OC Manager、原图或原始说明；筛标、正则和训练仍在 Windows 的 AnimaLoraStudio 中完成。</p>
-    </div>
-    <aside class="lora-flow">
-      <p class="section-label">从哪里开始</p>
-      <ol><li>新建项目，说明这是角色、服装还是画风 LoRA</li><li>从已经扫描的数据集中选择训练图片</li><li>检查是否缺少角度、动作或服装变化</li><li>确认后生成交付版本，再到 Windows 训练</li></ol>
-    </aside>
-  </section>
+    </details>
+  </header>
   <section class="lora-desk">
     <aside class="lora-sidebar">
-      <p class="section-label">新建 LoRA 数据集项目</p>
+      <details id="loraCreatePanel">
+      <summary>新建 LoRA 数据集项目</summary>
       <form class="lora-form" id="loraCreateForm">
         <label>项目名<input id="loraCreateName" maxlength="160" placeholder="例如：阿莉娅角色 LoRA"></label>
         <label>要训练什么<select id="loraCreateType"><option value="character">角色</option><option value="outfit">服装</option><option value="character_outfit">角色和固定服装</option><option value="style">画风</option></select></label>
@@ -127,13 +115,19 @@ LORA_HTML = r"""
         <fieldset class="lora-fieldset"><span>需要交付的数据集格式</span><div class="lora-checks"><label><input type="checkbox" name="loraFamily" value="anima" checked> Anima · 英文标签</label><label><input type="checkbox" name="loraFamily" value="krea2" checked> Krea 2 · 英文自然语言</label></div><p class="lora-format-help">同时选择时，每张保留图片都要完成两种说明，最后生成两套独立数据集。</p></fieldset>
         <button class="lora-primary" type="submit">建立 LoRA 数据集项目 →</button>
       </form>
+      </details>
       <div class="lora-project-list" id="loraProjectList"></div>
     </aside>
     <main class="lora-main">
       <div class="lora-empty" id="loraEmpty"><div><strong>先建立或选择一个 LoRA 项目</strong><p>项目建立后，再从已扫描的数据集工作区选图。</p></div></div>
       <div id="loraProjectDetail" hidden>
-        <div class="lora-project-head"><div><span class="section-label" id="loraProjectType"></span><h2 id="loraProjectTitle"></h2><p id="loraProjectPath"></p></div><button class="lora-secondary" id="loraSaveProject">保存项目定义</button></div>
+        <div class="lora-project-head"><div><span class="section-label" id="loraProjectType"></span><h2 id="loraProjectTitle" data-i18n-ignore></h2><details><summary>本机项目目录</summary><p id="loraProjectPath" data-i18n-ignore></p></details></div><button class="lora-secondary" id="loraSaveProject">保存项目定义</button></div>
         <div class="lora-stats" id="loraStats"></div>
+        <section class="lora-preparation" aria-label="交付准备">
+          <strong>交付准备</strong>
+          <div id="loraCaptionProgress" aria-live="polite"></div>
+          <button type="button" id="loraNextStep" class="lora-secondary" disabled>正在检查</button>
+        </section>
         <nav class="lora-journey" id="loraJourney" aria-label="LoRA 数据集五步流程">
           <button type="button" data-lora-step="1" aria-current="step"><span>01</span><strong>定义目标</strong></button>
           <button type="button" data-lora-step="2"><span>02</span><strong>选择图片</strong></button>
@@ -196,7 +190,31 @@ LORA_SCRIPT = r"""
   function renderProjectList() { $('#loraProjectList').innerHTML=state.projects.length?state.projects.map(projectButton).join(''):'<p class="archive-notice">还没有 LoRA 项目。</p>'; }
   function fillProjectForm(project) { $('#loraEditTrigger').value=project.trigger_word; setFamilies('loraEditFamily',project.target_families); $('#loraFixed').value=(project.features.fixed||[]).join('\n'); $('#loraControllable').value=(project.features.controllable||[]).join('\n'); $('#loraVariable').value=(project.features.variable||[]).join('\n'); $('#loraForbidden').value=(project.features.forbidden_drift||[]).join('\n'); $('#loraDatasetNotes').value=project.dataset_notes||''; $('#loraResolution').value=String(project.training_resolution); $('#loraTrainingNode').value=project.training_node||'Windows 训练设备'; $('#loraTestPlan').value=project.test_plan||''; }
   function renderStats(project) { const report=project.coverage_report, counts=report.status_counts||{}; $('#loraStats').innerHTML=`<div class="lora-stat"><strong>${report.total_assets}</strong><span>已经选入</span></div><div class="lora-stat"><strong>${counts.approved||0}</strong><span>确认保留</span></div><div class="lora-stat"><strong>${counts.needs_more||0}</strong><span>需要补图</span></div><div class="lora-stat"><strong>${report.gap_count}</strong><span>缺少的画面类型</span></div>`; }
-  function renderReadiness(project) { const readiness=state.readiness?.project_id===project.project_id?state.readiness:null, container=$('#loraDeliveryReadiness'), button=$('#loraFreezeProject'); if(!readiness) { container.innerHTML='<p class="archive-notice">正在检查两种说明文字是否齐全……</p>'; button.disabled=true; return; } const labels={anima:'Anima · 英文标签',krea2:'Krea 2 · 英文自然语言'}, actions={anima:'去准备 Anima 标签',krea2:'去生成 Krea 2 说明'}; if(!readiness.eligible_count) { container.innerHTML='<p class="lora-warning">还没有确认保留的图片。先到第 3 步选择图片并标记为“保留”。</p>'; button.disabled=true; return; } const cards=project.target_families.map(family=>{ const item=readiness.families?.[family]||{total:readiness.eligible_count,complete:0}, problems=[]; if(item.missing) problems.push(`缺少 ${item.missing} 张`); if(item.pending_review) problems.push(`${item.pending_review} 张尚未确认`); if(item.non_english) problems.push(`${item.non_english} 张不是纯英文`); if(item.missing_trigger) problems.push(`${item.missing_trigger} 张缺少触发词`); const workspace=item.workspace_ids?.[0]||'', detail=item.ready?'可以生成':problems.join('；')||'尚未完成'; return `<article class="lora-delivery-format ${item.ready?'ready':'blocked'}"><div><strong>${escapeHtml(labels[family]||family)}：当前 ${item.complete}/${item.total} 张已完成</strong><span>${escapeHtml(detail)}</span></div>${item.ready||!workspace?'':`<button type="button" data-open-caption-workspace="${escapeHtml(workspace)}" data-caption-family="${escapeHtml(family)}">${escapeHtml(actions[family]||'去补齐说明')}</button>`}</article>`; }).join(''); const duplicate=readiness.duplicate_count?`<p class="lora-warning">还有 ${readiness.duplicate_count} 张完全重复图片，生成前需要排除。</p>`:''; container.innerHTML=cards+duplicate; button.disabled=!readiness.ready; }
+  function preparationAction(project, readiness) {
+    if (!project.coverage_report.total_assets) return [2, '选择图片'];
+    if (!readiness) return [0, '正在检查'];
+    if (!readiness.eligible_count) return [3, '还需审核'];
+    if (readiness.duplicate_count) return [3, '排除重复图片'];
+    return [5, readiness.ready ? '查看交付' : '核对说明'];
+  }
+  function renderPreparation(project, readiness) {
+    const button = $('#loraNextStep');
+    const [step, label] = preparationAction(project, readiness);
+    button.textContent = window.promptHubI18n?.t(label) || label;
+    button.dataset.step = String(step);
+    button.disabled = !step;
+    const labels = {anima:'Anima', krea2:'Krea 2'};
+    $('#loraCaptionProgress').innerHTML = project.target_families.map(family => {
+      const item = readiness?.families?.[family];
+      const name = escapeHtml(labels[family] || family);
+      const count = item ? escapeHtml(item.complete + '/' + item.total) : '—';
+      const progress = item?.total > 0
+        ? `<progress aria-label="${name}" value="${Number(item.complete)}" max="${Number(item.total)}"></progress>`
+        : '';
+      return `<span><b>${name}</b>${progress}<span>${count}</span></span>`;
+    }).join('');
+  }
+  function renderReadiness(project) { const readiness=state.readiness?.project_id===project.project_id?state.readiness:null, container=$('#loraDeliveryReadiness'), button=$('#loraFreezeProject'); renderPreparation(project, readiness); if(!readiness) { container.innerHTML='<p class="archive-notice">正在检查两种说明文字是否齐全……</p>'; button.disabled=true; return; } const labels={anima:'Anima · 英文标签',krea2:'Krea 2 · 英文自然语言'}, actions={anima:'去准备 Anima 标签',krea2:'去生成 Krea 2 说明'}; if(!readiness.eligible_count) { container.innerHTML='<p class="lora-warning">还没有确认保留的图片。先到第 3 步选择图片并标记为“保留”。</p>'; button.disabled=true; return; } const cards=project.target_families.map(family=>{ const item=readiness.families?.[family]||{total:readiness.eligible_count,complete:0}, problems=[]; if(item.missing) problems.push(`缺少 ${item.missing} 张`); if(item.pending_review) problems.push(`${item.pending_review} 张尚未确认`); if(item.non_english) problems.push(`${item.non_english} 张不是纯英文`); if(item.missing_trigger) problems.push(`${item.missing_trigger} 张缺少触发词`); const workspace=item.workspace_ids?.[0]||'', detail=item.ready?'可以生成':problems.join('；')||'尚未完成'; return `<article class="lora-delivery-format ${item.ready?'ready':'blocked'}"><div><strong>${escapeHtml(labels[family]||family)}：当前 ${item.complete}/${item.total} 张已完成</strong><span>${escapeHtml(detail)}</span></div>${item.ready||!workspace?'':`<button type="button" data-open-caption-workspace="${escapeHtml(workspace)}" data-caption-family="${escapeHtml(family)}">${escapeHtml(actions[family]||'去补齐说明')}</button>`}</article>`; }).join(''); const duplicate=readiness.duplicate_count?`<p class="lora-warning">还有 ${readiness.duplicate_count} 张完全重复图片，生成前需要排除。</p>`:''; container.innerHTML=cards+duplicate; button.disabled=!readiness.ready; }
   function setLoraStep(step,{focus=false}={}) { state.step=Math.min(Math.max(Number(step)||1,1),5); document.querySelectorAll('[data-lora-step]').forEach(button=>{ const active=Number(button.dataset.loraStep)===state.step; button.setAttribute('aria-current',active?'step':'false'); if(active&&focus) button.focus(); }); document.querySelectorAll('[data-lora-panel]').forEach(panel=>panel.hidden=Number(panel.dataset.loraPanel)!==state.step); $('#loraSaveProject').hidden=state.step!==1; }
   function coverageInputs(asset) { const selected=asset.coverage||{}; return Object.entries(state.options.coverage_dimensions).map(([dimension,items])=>`<div class="lora-chip-group"><strong>${escapeHtml(state.options.coverage_labels_zh[dimension])}</strong>${items.map(item=>`<label><input type="checkbox" data-coverage="${escapeHtml(dimension)}" value="${escapeHtml(item.id)}" ${(selected[dimension]||[]).includes(item.id)?'checked':''}> ${escapeHtml(item.label_zh)}</label>`).join('')}</div>`).join(''); }
   function assetCard(asset) { const statuses={candidate:'候选',approved:'保留',excluded:'排除',needs_more:'待补图',regularization:'正则图'}, review=asset.coverage_review?.status==='confirmed'?'<span class="lora-review-badge">画面检查已确认</span>':''; return `<article class="lora-asset-card" data-lora-asset="${escapeHtml(asset.asset_id)}"><a href="${escapeHtml(asset.original_url)}" target="_blank" rel="noopener"><img src="${escapeHtml(asset.thumbnail_url)}" alt="${escapeHtml(asset.relative_path)}" loading="lazy"></a><div class="lora-asset-body"><p class="lora-asset-name">${escapeHtml(asset.relative_path)}</p>${review}<select data-asset-status aria-label="这张图片的处理状态">${Object.entries(statuses).map(([id,label])=>`<option value="${id}" ${asset.status===id?'selected':''}>${label}</option>`).join('')}</select><span class="lora-asset-save-status" data-asset-save-status aria-live="polite"></span><details class="lora-coverage-editor" data-editor-ready="false"><summary>检查或修正这张图的内容分类</summary></details></div></article>`; }
@@ -206,11 +224,11 @@ LORA_SCRIPT = r"""
   function coverageLabel(dimension,value) { const item=(state.options.coverage_dimensions[dimension]||[]).find(candidate=>candidate.id===value); return item?.label_zh||value; }
   function renderMatrix(project) { const report=project.coverage_report; const warnings=[]; if(report.exact_duplicate_assets) warnings.push(`发现 ${report.exact_duplicate_assets} 张完全重复引用`); (report.biases||[]).forEach(item=>warnings.push(`${state.options.coverage_labels_zh[item.dimension]}过度集中在“${coverageLabel(item.dimension,item.value)}”`)); Object.entries(report.risk_counts||{}).forEach(([flag,count])=>warnings.push(`${state.options.risk_flag_labels_zh?.[flag]||flag}：${count} 张`)); $('#loraWarnings').innerHTML=warnings.map(value=>`<p class="lora-warning">${escapeHtml(value)}</p>`).join(''); $('#loraMatrix').innerHTML=report.dimensions.map(dimension=>`<div class="lora-matrix-row"><strong>${escapeHtml(dimension.label_zh)}</strong><div class="lora-matrix-items">${dimension.items.map(item=>`<span class="lora-matrix-item ${item.complete?'complete':''}">${escapeHtml(item.label_zh)} ${item.count}/${item.minimum}</span>`).join('')}</div></div>`).join(''); }
   function renderExports(project) { $('#loraExports').innerHTML=(project.exports||[]).length?[...project.exports].reverse().map(item=>`<p><a class="lora-secondary" href="${escapeHtml(item.download_url)}">下载 ${escapeHtml(item.version_id)}</a> · ${item.image_count} 张 · ${escapeHtml((item.families||[]).join(' + '))}</p>`).join(''):'<p>还没有交付版本。请先确认要保留的图片和对应说明文字。</p>'; }
-  function renderActive() { const project=state.active; if(project) { const index=state.projects.findIndex(item=>item.project_id===project.project_id); if(index>=0) state.projects[index]={...state.projects[index],...project}; } renderProjectList(); $('#loraEmpty').hidden=Boolean(project); $('#loraProjectDetail').hidden=!project; if(!project) return; const types={character:'角色 LoRA',outfit:'服装 LoRA',character_outfit:'角色与固定服装 LoRA',style:'画风 LoRA'}, families={anima:'Anima',krea2:'Krea 2'}; $('#loraProjectType').textContent=`${types[project.concept_type]||'LoRA 数据集'} · ${project.target_families.map(item=>families[item]||item).join(' + ')}`; $('#loraProjectTitle').textContent=project.name; $('#loraProjectPath').textContent=`本机项目目录：${project.project_path}`; fillProjectForm(project); renderStats(project); renderAssets(project); renderMatrix(project); renderReadiness(project); renderExports(project); setLoraStep(state.step); }
+  function renderActive() { const project=state.active; if(project) { const index=state.projects.findIndex(item=>item.project_id===project.project_id); if(index>=0) state.projects[index]={...state.projects[index],...project}; } renderProjectList(); $('#loraEmpty').hidden=Boolean(project); $('#loraProjectDetail').hidden=!project; if(!project) { $('#loraCreatePanel').open=true; return; } const types={character:'角色 LoRA',outfit:'服装 LoRA',character_outfit:'角色与固定服装 LoRA',style:'画风 LoRA'}, families={anima:'Anima',krea2:'Krea 2'}; $('#loraProjectType').textContent=`${types[project.concept_type]||'LoRA 数据集'} · ${project.target_families.map(item=>families[item]||item).join(' + ')}`; $('#loraProjectTitle').textContent=project.name; $('#loraProjectPath').textContent=project.project_path; fillProjectForm(project); renderStats(project); renderAssets(project); renderMatrix(project); renderReadiness(project); renderExports(project); setLoraStep(state.step); }
   async function refreshReadiness() { const id=state.active?.project_id; if(!id) { state.readiness=null; return; } const readiness=await api(`/api/lora/projects/${encodeURIComponent(id)}/readiness`); if(state.active?.project_id!==id) return; state.readiness=readiness; renderReadiness(state.active); }
   async function loadProjects(preferred='') { state.projects=await api('/api/lora/projects'); const id=preferred||state.active?.project_id||state.projects[0]?.project_id; state.readiness=null; if(id) [state.active,state.readiness]=await Promise.all([api(`/api/lora/projects/${encodeURIComponent(id)}`),api(`/api/lora/projects/${encodeURIComponent(id)}/readiness`)]); else state.active=null; renderActive(); }
   function resetProjectView() { state.step=1; state.assetPage=1; state.sourceReport=null; state.sourceImages=[]; state.sourceSelected.clear(); state.sourcePage=1; $('#loraWorkspaceAssets').innerHTML=''; }
-  async function createProject(event) { event.preventDefault(); const targetFamilies=families('loraFamily'); if(!targetFamilies.length) return alert('至少选择一种需要交付的数据集格式。'); const payload={name:$('#loraCreateName').value.trim()||'未命名 LoRA 项目',concept_type:$('#loraCreateType').value,trigger_word:$('#loraCreateTrigger').value.trim(),target_families:targetFamilies,source_oc_character_id:$('#loraCreateOc').value,features:{fixed:[],controllable:[],variable:[],forbidden_drift:[]},training_resolution:1024,training_node:'Windows 训练设备'}; const project=await api('/api/lora/projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}); event.target.reset(); document.querySelector('input[name="loraFamily"][value="anima"]').checked=true; document.querySelector('input[name="loraFamily"][value="krea2"]').checked=true; resetProjectView(); await loadProjects(project.project_id); }
+  async function createProject(event) { event.preventDefault(); const targetFamilies=families('loraFamily'); if(!targetFamilies.length) return alert('至少选择一种需要交付的数据集格式。'); const payload={name:$('#loraCreateName').value.trim()||'未命名 LoRA 项目',concept_type:$('#loraCreateType').value,trigger_word:$('#loraCreateTrigger').value.trim(),target_families:targetFamilies,source_oc_character_id:$('#loraCreateOc').value,features:{fixed:[],controllable:[],variable:[],forbidden_drift:[]},training_resolution:1024,training_node:'Windows 训练设备'}; const project=await api('/api/lora/projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}); event.target.reset(); $('#loraCreatePanel').open=false; document.querySelector('input[name="loraFamily"][value="anima"]').checked=true; document.querySelector('input[name="loraFamily"][value="krea2"]').checked=true; resetProjectView(); await loadProjects(project.project_id); }
   async function saveProject() { const targetFamilies=families('loraEditFamily'); if(!targetFamilies.length) return alert('至少选择一种需要交付的数据集格式。'); const payload={trigger_word:$('#loraEditTrigger').value.trim(),target_families:targetFamilies,features:{fixed:splitLines($('#loraFixed').value),controllable:splitLines($('#loraControllable').value),variable:splitLines($('#loraVariable').value),forbidden_drift:splitLines($('#loraForbidden').value)},dataset_notes:$('#loraDatasetNotes').value,training_resolution:Number($('#loraResolution').value),training_node:$('#loraTrainingNode').value.trim(),test_plan:$('#loraTestPlan').value}; state.active=await api(`/api/lora/projects/${state.active.project_id}`,jsonOptions(payload)); state.readiness=null; renderActive(); await refreshReadiness(); }
   async function loadWorkspaceReport() { const id=$('#loraWorkspaceSelect').value; if(!id) return; state.sourceReport=await api(`/api/dataset-workspaces/${id}/report`); const existing=new Set((state.active.assets||[]).filter(item=>item.workspace_id===id).map(item=>item.relative_path)); state.sourceImages=(state.sourceReport.images||[]).filter(item=>item.valid&&!existing.has(item.relative_path)); state.sourceSelected.clear(); state.sourcePage=1; renderSourceImages(); }
   async function addSelectedAssets() { const paths=[...state.sourceSelected]; if(!paths.length) return alert('请先选择图片。'); state.active=await api(`/api/lora/projects/${state.active.project_id}/assets`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspace_id:$('#loraWorkspaceSelect').value,paths})}); state.readiness=null; state.assetPage=Math.ceil(state.active.assets.length/state.assetPageSize)||1; renderActive(); await Promise.all([loadWorkspaceReport(),refreshReadiness()]); setLoraStep(3); }
@@ -224,6 +242,7 @@ LORA_SCRIPT = r"""
   $('#loraProjectList').addEventListener('click',event=>{ const button=event.target.closest('[data-lora-project]'); if(!button) return; resetProjectView(); loadProjects(button.dataset.loraProject).catch(error=>alert(error.message)); });
   $('#loraSaveProject').addEventListener('click',()=>saveProject().catch(error=>alert(error.message)));
   $('#loraLoadWorkspace').addEventListener('click',()=>loadWorkspaceReport().catch(error=>alert(error.message)));
+  $('#loraNextStep').addEventListener('click',event=>setLoraStep(event.currentTarget.dataset.step,{focus:true}));
   $('#loraJourney').addEventListener('click',event=>{ const button=event.target.closest('[data-lora-step]'); if(button) setLoraStep(button.dataset.loraStep); });
   $('#loraJourney').addEventListener('keydown',event=>{ const button=event.target.closest('[data-lora-step]'); if(!button||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return; event.preventDefault(); const current=Number(button.dataset.loraStep), next=event.key==='Home'?1:event.key==='End'?5:Math.min(Math.max(current+(event.key==='ArrowRight'?1:-1),1),5); setLoraStep(next,{focus:true}); });
   $('#loraWorkspaceAssets').addEventListener('change',event=>{ const input=event.target.closest('[data-source-path]'); if(!input) return; if(input.checked) state.sourceSelected.add(input.value); else state.sourceSelected.delete(input.value); const button=$('[data-add-selected]'); if(button) { button.disabled=!state.sourceSelected.size; button.textContent=`引用已选图片（${state.sourceSelected.size}）`; } });

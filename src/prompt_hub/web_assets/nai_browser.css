@@ -1,17 +1,8 @@
-body:is([data-app-view=prompts],[data-app-view=creative]) .app-nav .app-brand span {display:none}
-body:is([data-app-view=prompts],[data-app-view=creative]) .app-nav .app-brand {font-size:22px;min-height:55px; padding:10px 18px; white-space:nowrap}
-@media(min-width:1100px){
-body:is([data-app-view=prompts],[data-app-view=creative]) .app-nav {flex-direction:row;align-items:stretch}
-body:is([data-app-view=prompts],[data-app-view=creative]) .app-nav .app-brand{width:245px;flex:0 0 245px}
-body:is([data-app-view=prompts],[data-app-view=creative]) .app-nav .app-nav-items {flex:1;width:auto;border-top:0}
-}
 body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden])) {
  display:grid; grid-template-columns:212px minmax(0,1fr);gap:24px;align-items:start;
  & > aside:first-child {padding:12px 4px 20px; box-shadow:none; background:transparent}
  & #searchLabel {font-size:15px; margin-bottom:8px; color:var(--ink)}
  & #query {font-size:14px}
- & #sourceQuickFilters {display:grid;gap:3px;margin:15px 0}
- & #sourceQuickFilters button{text-align:left;font-size:14px;border:0;min-height:40px;padding:8px 12px;}
  & .advanced-filters {margin-top:14px}
  & .shelf-filter {font-size:14px}
  & > main {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:14px; padding:4px 0 20px;min-height:0;align-items:center;box-shadow:none; background:transparent;}
@@ -57,10 +48,9 @@ body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden]
 body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden])){
  grid-template-columns:minmax(0,1fr);gap:10px;margin-top:8px;
  & > aside:first-child {position:static;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:2px 0 0;}
- & #sourceQuickFilters {grid-area:1/1;display:flex;flex-wrap:nowrap;overflow:auto;min-width:0;margin:0;scrollbar-width:none}
- & #sourceQuickFilters button{font-size:13px;white-space:nowrap;min-height:38px;padding:6px 9px;flex:none}
+ & #source {grid-area:1/1;margin:0}
  & #naiOpenFilters {display:block;grid-area:1/2;border:1px solid var(--line); color:var(--ink);background:none;font-size:13px;padding:5px 11px;min-height:40px}
- & > aside:first-child:not(.nai-extra) > :not(#sourceQuickFilters,#naiOpenFilters), & #searchLabel {display:none}
+ & > aside:first-child:not(.nai-extra) > :not(#source,#naiOpenFilters), & #searchLabel {display:none}
  & > aside:first-child.nai-extra > :is(.search-box,.advanced-filters,.shelf-filter,#searchButton,#naiHistory){grid-column:1/-1;margin:0;}
  & #results {grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:12px}
 }
@@ -68,7 +58,6 @@ body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden]
 @media(max-width:750px){
 body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden])){
  & >main{grid-template-columns:minmax(0,1fr) auto; gap:10px}
- & #sourceQuickFilters button {padding:5px 7px;font-size:12px;flex:1 1 auto}
  & >aside:first-child {gap:6px}
  & #naiRecipeFilters {grid-area:1/1/2/3;flex-wrap:nowrap;gap:10px;}
  & #naiRecipeFilters label:first-child{min-width:0;flex:1 1 auto;gap:6px}
@@ -84,7 +73,6 @@ body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden]
  & .library-card-select strong {font-size:13px;padding:8px 7px 1px}
  & .library-card .nai-badges {font-size:12px;padding:0 7px 7px}
 }
-body:is([data-app-view=prompts],[data-app-view=creative]) .app-nav .app-brand{font-size:18px;padding:8px 12px}
 }
 #archiveWorkspace:has(#naiRecipeFilters:not([hidden])) .nai-check {flex-wrap:nowrap;flex-shrink:0}
 @media(max-width:750px){
@@ -93,11 +81,9 @@ body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden]
  & .library-inspect {font-size:12px;padding:1px;letter-spacing:0}
  & #naiRecipeFilters .nai-check {flex-shrink:0}
 }
-body:is([data-app-view=prompts],[data-app-view=creative]) #appNavToggle {min-width:142px;}
 }
 
 @media(max-width:750px){
-body:is([data-app-view=prompts],[data-app-view=creative]) #appNavToggle span {font-size:12px;max-width:none}
 body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden])) .library-card .library-inspect{min-height:44px}
 }
 /* The native drawer traps keyboard focus and restores it to the initiating card. */

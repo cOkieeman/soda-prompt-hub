@@ -2495,6 +2495,20 @@ test("only management and reference cards reserve space for their controls", asy
   assert.equal(grid.children[0].style.width, "37px");
 });
 
+test("gallery reads the fractional grid width before sizing a row of landscape images", async () => {
+  const {element, context, clickTab, settled} = galleryWallBrowser();
+  const items = [0, 1, 2].map(i => ({asset_id: "item" + i, kind: "work", width: 600, height: 300}));
+  const grid = element("#galleryGrid");
+  grid.clientWidth = 1141;
+  grid.children = items.map(() => ({style:{}}));
+  context.getComputedStyle = () => ({width:"1140.5px", columnGap:"13.75px", getPropertyValue:() => "340"});
+  clickTab("work").resolve({ok:true, json:async () => ({items, total:items.length})});
+  await settled();
+  const [first, second] = grid.children.map(card => parseFloat(card.style.width));
+  assert.ok(first + second + 13.75 <= 1140.5);
+  assert.ok(first + second + 13.75 > 1139);
+});
+
 test("only loaded works enter the wall and a failed category switch preserves the displayed works", async () => {
   const {element, requests, clickTab, settled} = galleryWallBrowser();
   async function respond(request, kind) {

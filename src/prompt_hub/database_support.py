@@ -317,6 +317,7 @@ def _search_filters(
     if has_visual:
         filters.append(
             "(json_array_length(e.metadata_json, '$.image_paths') > 0 "
+            "OR json_extract(e.metadata_json, '$.image_refs[0].path') != '' "
             "OR json_extract(e.metadata_json, '$.visual_path') != '' "
             "OR json_extract(e.metadata_json, '$.cached_media_path') != '')"
         )

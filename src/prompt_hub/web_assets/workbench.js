@@ -75,14 +75,39 @@
     $("#workbenchCanvasEnlarge").disabled=!image;
     if (image) $("#workbenchCanvasImage").src=image.image_url || image.thumbnail_url;
   }
+  function filterProjects(query, list) {
+    const text = query.value.trim().toLowerCase();
+    const rows = list.querySelectorAll(".workbench-dataset-row");
+    let count = 0;
+    for (const row of rows) {
+      row.hidden = !row.firstElementChild.textContent.toLowerCase().includes(text);
+      if (!row.hidden) count++;
+    }
+    query.nextElementSibling.textContent = count + " / " + rows.length;
+    const empty = list.querySelector("[data-no-project-match]");
+    if (empty) empty.hidden = !rows.length || count > 0;
+  }
+  function bindProjectSearch(inputId, listId) {
+    const query = $(inputId), list = $(listId);
+    const update = () => filterProjects(query, list);
+    query.addEventListener("input", update);
+    return () => {
+      list.insertAdjacentHTML("beforeend", '<p data-no-project-match class="studio-empty" hidden>暂时没有匹配的项目</p>');
+      update();
+    };
+  }
+  const updateDatasetSearch = bindProjectSearch("#datasetProjectQuery", "#workbenchDatasetList");
+  const updateTaggerSearch = bindProjectSearch("#taggerProjectQuery", "#workbenchTaggerList");
   async function datasetList() {
     state.datasets=await api("/api/workbench/datasets");
-    $("#workbenchDatasetList").innerHTML=state.datasets.length ? state.datasets.map(item=>'<article class="workbench-dataset-row"><div><h2 data-i18n-ignore>'+escape(item.name)+'</h2><p>'+escape(item.image_count)+' · '+escape(item.target || item.source_path || "")+'</p></div><div class="workbench-actions"><button type="button" data-workbench-dataset="'+escape(item.id)+'" data-dataset-kind="'+escape(item.kind)+'">開啟</button>'+(item.kind==="directory"?'<label>訓練目標<select data-import-target><option value="moss">MOSS</option><option value="anima">Anima</option><option value="krea2">Krea2</option><option value="h3">MiniMax H3 Image</option></select></label><button type="button" data-workbench-import="'+escape(item.id)+'">加入統一工作區</button>':'')+'</div></article>').join("") : '<p class="studio-empty">建立資料集，或從畫廊選圖加入。</p>';
+    $("#workbenchDatasetList").innerHTML=state.datasets.length ? state.datasets.map(item=>'<article class="workbench-dataset-row"><div><h2 data-i18n-ignore>'+escape(item.name)+'</h2><p><span data-i18n-ignore>'+escape(item.image_count)+'</span> <span>圖片</span> · <span data-i18n-ignore>'+escape(item.target || item.source_path || "")+'</span></p></div><div class="workbench-actions"><button type="button" data-workbench-dataset="'+escape(item.id)+'" data-dataset-kind="'+escape(item.kind)+'">開啟</button>'+(item.kind==="directory"?'<label>訓練目標<select data-import-target><option value="moss">MOSS</option><option value="anima">Anima</option><option value="krea2">Krea2</option><option value="h3">MiniMax H3 Image</option></select></label><button type="button" data-workbench-import="'+escape(item.id)+'">加入統一工作區</button>':'')+'</div></article>').join("") : '<p class="studio-empty">建立資料集，或從畫廊選圖加入。</p>';
+    updateDatasetSearch();
   }
   async function taggingProjectList() {
     state.datasets=await api("/api/workbench/datasets");
     const projects=state.datasets.filter(item=>item.kind==="project");
     $("#workbenchTaggerList").innerHTML=projects.length ? projects.map(item=>'<article class="workbench-dataset-row"><div><h2 data-i18n-ignore>'+escape(item.name)+'</h2><p><span data-i18n-ignore>'+escape(item.image_count)+'</span> <span>圖片</span> · <span data-i18n-ignore>'+escape(item.target)+'</span></p></div><div class="workbench-actions"><button type="button" data-workbench-tagger="'+escape(item.id)+'">打开打标器</button></div></article>').join("") : '<p class="studio-empty">还没有数据集项目。</p>';
+    updateTaggerSearch();
   }
   function positionCandidateUpload(inTagger) {
     if (inTagger) {

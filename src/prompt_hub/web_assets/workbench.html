@@ -20,6 +20,10 @@
         <label>训练目标<select name="target"><option value="moss">MOSS · KohakuMossTrainer</option><option value="anima">Anima · Anima LoRA Studio</option><option value="krea2">Krea2 · Civitai</option><option value="h3">MiniMax H3 Image · Civitai</option></select></label>
         <button type="submit" class="studio-primary">创建并开始标注</button><button type="button" id="workbenchTaggerCancel">取消</button>
       </form>
+      <div class="dataset-project-search">
+        <input type="search" id="taggerProjectQuery" aria-label="搜索项目名或训练目标" placeholder="搜索项目名或训练目标">
+        <output for="taggerProjectQuery"></output>
+      </div>
       <div id="workbenchTaggerList"></div>
     </section>
     <section id="workbenchTaggerEditor" hidden>
@@ -35,6 +39,10 @@
       <label>訓練目標<select name="target"><option value="moss">MOSS · KohakuMossTrainer</option><option value="anima">Anima · Anima LoRA Studio</option><option value="krea2">Krea2 · Civitai</option><option value="h3">MiniMax H3 Image · Civitai</option></select></label>
       <button type="submit" class="studio-primary">建立</button><button type="button" id="workbenchCancelDataset">取消</button>
     </form>
+    <div class="dataset-project-search">
+      <input type="search" id="datasetProjectQuery" aria-label="搜索项目名或训练目标" placeholder="搜索项目名或训练目标">
+      <output for="datasetProjectQuery"></output>
+    </div>
     <div id="workbenchDatasetList"></div>
     <div id="workbenchDatasetTools" hidden>
       <div class="workbench-actions"><button type="button" id="workbenchDatasetBack">資料集列表</button><button type="button" id="workbenchDatasetRename">重新命名</button><button type="button" id="workbenchDatasetGallery">從畫廊加入</button><button type="button" id="workbenchDatasetGenerate">前往創作台補圖</button></div>

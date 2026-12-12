@@ -1,15 +1,48 @@
 /* Structure and proportions from the approved Soda Hub layout. */
 body[data-app-view="creative"] .shell { padding-bottom: 0; }
-@media (min-width: 1101px) {
-  .app-nav { display: flex; flex-direction: column; align-items: stretch; min-height: 0; }
-  .app-nav .app-brand { display: flex; align-items: baseline; gap: 20px; width: 100%; min-height: 80px; padding: 17px 20px; border: 0; font: 400 27px/1.4 Georgia, "Times New Roman", serif; }
-  .app-nav .app-brand span { display: inline; font: 400 13px/1.5 var(--font-ui); }
+/* Keep the brand, views and settings on the same baseline in every workspace. */
+.app-nav { min-height: 0; }
+.app-nav .app-brand { display: flex; align-items: center; padding: 10px 18px; border: 0; font: 400 22px/1.4 Georgia, "Times New Roman", serif; white-space: nowrap; }
+.app-nav .app-brand span { display: none; }
+.app-nav .app-brand::before {
+  content: ""; flex: 0 0 24px; height: 22px; margin-right: 12px;
+  background: radial-gradient(circle at 20px 18px, #d7e455 3.5px, transparent 4px),
+              linear-gradient(#de5531 0 0) left top / 24px 7px no-repeat,
+              linear-gradient(#de5531 0 0) left bottom / 12px 7px no-repeat;
+}
+.app-nav :is(button,summary):focus-visible { outline: 2px solid currentColor; outline-offset: -5px; }
+.app-nav .app-settings-menu > summary { display: flex; align-items: center; justify-content: center; }
+@media (min-width: 1040px) {
+  .app-nav { display: flex; align-items: stretch; }
+  .app-nav .app-brand { flex: 0 0 auto; width: auto; min-height: 56px; }
   .app-nav .app-nav-toggle { display: none; }
-  .app-nav .app-nav-items { display: flex; position: static; width: 100%; background: var(--paper); border-top: 1px solid var(--line); }
-  .app-nav .app-nav-button, .app-nav .app-settings-menu { flex: 1 1 0; min-width: 0; }
-  .app-nav .app-nav-button, .app-nav .app-settings-menu > summary { min-height: 56px; padding: 14px 8px; text-align: center; font-size: 16px; }
-  .app-nav .app-settings-menu > summary { justify-content: center; }
-  .app-nav .app-settings-items { position: absolute; right: 0; top: 100%; min-width: 260px; box-shadow: var(--shadow); }
+  .app-nav .app-nav-items { display: flex; position: static; flex: 1; width: auto; max-height: none; overflow: visible; background: var(--paper); }
+  .app-nav .app-nav-items > :is(.app-nav-button,.app-settings-menu) { flex: 1 1 auto; min-width: 0; }
+  .app-nav .app-nav-items > .app-nav-button, .app-nav .app-settings-menu > summary { min-height: 56px; padding: 10px clamp(6px, .8vw, 14px); text-align: center; font-size: clamp(14px, 1.15vw, 16px); }
+  .app-nav .app-settings-items { position: absolute; right: 0; top: 100%; min-width: 264px; max-height: calc(100dvh - 102px); overflow: auto; grid-template-columns: 1fr; box-shadow: var(--shadow); }
+  .app-nav .app-settings-items button { text-align: left; min-height: 46px; padding: 10px 16px; }
+}
+@media (max-width: 1039px) {
+  .app-nav { display: grid; grid-template-columns: minmax(0,1fr) auto; }
+  .app-nav .app-brand { min-height: 56px; font-size: clamp(16px, 4.6vw, 20px); padding: 8px 12px; }
+  .app-nav #appNavToggle { min-width: min(42vw, 170px); max-width: 45vw; padding: 7px 8px; }
+  #appNavToggle :is(span,small) { max-width: none; font-size: .875rem; white-space: normal; }
+  .app-nav .app-nav-items { display: none; grid-column: 1/-1; grid-template-columns: repeat(4,minmax(0,1fr)); max-height: min(70dvh, calc(100dvh - 110px)); overflow: auto; overscroll-behavior: contain; }
+  .app-nav[data-menu-open="true"] .app-nav-items { display: grid; }
+  .app-nav .app-nav-items > .app-nav-button { grid-column: auto; min-height: 46px; padding: 6px; }
+  .app-nav .app-settings-menu { display: block; grid-column: 1/-1; }
+  .app-nav .app-settings-menu > summary { min-height: 46px; padding: 8px; }
+  .app-nav .app-settings-items { position: static; min-width: 0; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .app-nav .app-settings-items .app-theme-control { grid-column: 1/-1; }
+}
+@media (max-width: 620px) {
+  .app-nav .app-nav-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app-nav .app-settings-items button { text-align: center; padding: 8px; min-height: 48px; }
+}
+@media (max-width: 410px) {
+  .app-nav .app-brand::before { display: none; }
+  .app-nav #appNavToggle { min-width: 0; width: 38vw; }
+  #appNavToggle :is(span,small) { font-size: .8125rem; }
 }
 #workbenchCreation .creation-section { padding: 0; margin: 0 0 3px; border: 0; }
 #workbenchCreation .creation-parameters { padding: 0; margin: 0; border: 0; border-top: 1px solid var(--line); }

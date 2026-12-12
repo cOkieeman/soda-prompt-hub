@@ -2,6 +2,33 @@ body[data-app-view="prompts"] #archiveWorkspace { grid-template-columns: 200px m
 body[data-app-view="prompts"] #archiveWorkspace > main { min-width: 0; }
 body[data-app-view="prompts"] #archiveWorkspace > aside { padding: 16px; }
 body[data-app-view="prompts"] #archiveNotice { display: none; }
+/* The native list keeps every source one tap away on a narrow screen. */
+body:not([data-app-view="prompts"]) #archiveWorkspace #source { display:none; }
+#archiveWorkspace #source {
+  display:block; width:100%; min-width:0; min-height:42px; padding:7px 9px;
+  margin-top:12px; border:1px solid var(--line); background:var(--field-bg);
+  color:var(--ink); font:600 .875rem/1.4 var(--font-ui); text-overflow:ellipsis;
+}
+body[data-app-view=prompts] #archiveWorkspace aside #sourceQuickFilters {
+  position:relative; display:grid; gap:2px; margin:8px 0 12px;
+  max-height:clamp(220px,38dvh,440px); overflow:auto; scrollbar-width:thin;
+  border-bottom:1px solid var(--line); padding-bottom:6px;
+}
+body[data-app-view=prompts] #archiveWorkspace aside #sourceQuickFilters button {
+  display:flex; justify-content:space-between; align-items:center; gap:6px;
+  padding:7px 8px; min-height:37px; font-size:.84375rem; line-height:1.35;
+  border:0; text-align:left; letter-spacing:normal; scroll-margin-top:0;
+}
+#sourceQuickFilters button span { overflow-wrap:anywhere; }
+#sourceQuickFilters button small { font:500 .78rem/1.4 var(--font-ui); font-variant-numeric:tabular-nums; }
+#sourceQuickFilters button:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }
+#sourceQuickFilters button:hover { text-decoration:underline; text-underline-offset:3px; }
+@media (min-width:1251px) {
+  body[data-app-view="prompts"] #archiveWorkspace { grid-template-columns:clamp(226px,17vw,276px) minmax(0,1fr) 300px; }
+}
+@media (max-width:1070px) {
+  body[data-app-view=prompts] #archiveWorkspace aside #sourceQuickFilters { display:none; }
+}
 body[data-app-view="prompts"] #results { grid-template-columns: repeat(auto-fill,minmax(145px,1fr)); gap: 12px; background: transparent; border: 0; align-items: start; }
 body[data-app-view="prompts"] #results[data-density="regular"] { grid-template-columns: repeat(auto-fill,minmax(185px,1fr)); }
 .library-toolbar,.library-tabs { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
@@ -68,3 +95,26 @@ body[data-app-view="prompts"] #results[data-density="regular"] { grid-template-c
 body:not([data-app-view="prompts"]) #archiveWorkspace :is(.library-tabs,.library-toolbar,.library-selection) { display:none; }
 @media(max-width:1250px) { body[data-app-view="prompts"] #archiveWorkspace { grid-template-columns: 170px minmax(0,1fr); } .library-selection { grid-column: 1/-1; position: static; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 18px; } .library-selection > h2,.library-selection > #librarySelectionList { grid-column: 1/-1; } }
 @media(max-width:680px) { body[data-app-view="prompts"] #archiveWorkspace { grid-template-columns: minmax(0,1fr); } body[data-app-view="prompts"] #results { grid-template-columns: repeat(auto-fill,minmax(120px,1fr)); } .library-selection { grid-template-columns: minmax(0,1fr); padding: 12px; } .library-card img,.library-card .library-no-image { height: 150px; } }
+@media (min-width:1071px) and (max-width:1250px) {
+  body[data-app-view=prompts] #archiveWorkspace { grid-template-columns:230px minmax(0,1fr); }
+}
+@media (max-width:680px) {
+  body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters[hidden]) {
+    gap:8px;
+    & > aside:first-child { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; padding:0; position:static; }
+    & #searchLabel { display:none; }
+    & .search-box { grid-column:1; grid-row:1; min-width:0; margin:0; }
+    & #searchButton { grid-column:2; grid-row:1; margin:0; width:auto; padding:6px 12px; }
+    & #source, & .advanced-filters { grid-column:1/-1; margin:0; }
+    & .shelf-filter { min-height:40px; margin:0; padding:6px 10px; font-size:13px; }
+    & main { padding:6px 0; min-height:0; }
+    & .library-tabs { flex-wrap:nowrap; gap:4px; overflow:auto; margin-bottom:8px; }
+    & .library-tabs button { padding:5px 10px; flex:none; }
+    & .library-toolbar { font-size:13px; margin-bottom:6px; }
+    & .results-head { padding:6px 0; margin:0; }
+    & #resultsTitle { font-size:19px; }
+    & #archivePagination { margin:8px 0; gap:6px; justify-content:space-between; font-size:13px; }
+    & #archivePagination button { min-height:38px; padding:5px 10px; }
+    & #results { margin-top:10px; }
+  }
+}

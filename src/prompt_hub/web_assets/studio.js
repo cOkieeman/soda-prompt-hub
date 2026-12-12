@@ -957,24 +957,77 @@
     const filters = $("#taggerImageFilters");
     filters.hidden = !taggerMode;
     const search = $("#taggerImageSearch").value.trim().toLowerCase();
-    const captioned = images.filter(image => Boolean(image.caption?.long || image.caption?.graph || image.caption?.tags?.length || image.caption?.regions?.length));
+    const captioned = new Set(images.filter(image => Boolean(image.caption?.long || image.caption?.graph || image.caption?.tags?.length || image.caption?.regions?.length)));
     $("#taggerAllCount").textContent = String(images.length);
-    $("#taggerCaptionedCount").textContent = String(captioned.length);
-    $("#taggerUncaptionedCount").textContent = String(images.length - captioned.length);
+    $("#taggerCaptionedCount").textContent = String(captioned.size);
+    $("#taggerUncaptionedCount").textContent = String(images.length - captioned.size);
     filters.querySelectorAll("[data-graph-filter]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.graphFilter === state.graphFilter)));
     const visible = images.filter(image => {
-      const hasCaption = captioned.includes(image);
+      const hasCaption = captioned.has(image);
       return (!taggerMode || (state.graphFilter === "all" || (state.graphFilter === "captioned") === hasCaption))
         && (!taggerMode || image.title.toLowerCase().includes(search));
     });
     $("#taggerImageCount").textContent = `${visible.length} / ${images.length}`;
+    $("#studioTaggerSelectVisible").disabled = !visible.some(canAutoCaption);
     $("#studioCaptionImages").innerHTML = visible.map(image => {
       const missing = image.availability === "missing";
-      const thumbnail = missing ? "" : `<img src="${escape(image.thumbnail_url)}" width="56" height="72" alt="">`;
+      const thumbnail = missing ? "" : `<img src="${escape(image.thumbnail_url)}" width="56" height="72" loading="lazy" alt="">`;
       const label = missing ? "<span>圖庫索引已移除</span>" : `<span data-i18n-ignore>${escape(image.title)}</span>`;
       const button = `<button type="button" data-caption-image="${escape(image.item_id)}" aria-pressed="${state.selectedImage === image.item_id}">${thumbnail}<span>${label}<br><span>${image.caption_confirmed ? "已確認" : "待審核"}</span></span></button>`;
       return taggerMode ? `<label class="studio-caption-select"><input type="checkbox" data-caption-select="${escape(image.item_id)}" aria-label="選擇此圖片"${state.captionSelection.has(image.item_id) ? " checked" : ""}${image.caption_confirmed || missing ? " disabled" : ""}>${button}</label>` : button;
     }).join("") || `<p class="studio-empty">${taggerMode ? "先導入圖片或從畫廊加入。" : "在挑圖頁採用圖片後開始標注。"}</p>`;
+  }
+
+  function reviewScope(images, filter, query) {
+    const search = query.trim().toLowerCase();
+    const counts = {all:0, pending:0, approved:0, excluded:0};
+    const visible = images.filter(image => {
+      if (image.kind !== "candidate" || !String(image.title || "").toLowerCase().includes(search)) return false;
+      counts.all++;
+      counts[image.review]++;
+      return filter === "all" || image.review === filter;
+    });
+    return {counts, visible, available:visible.filter(image => image.availability !== "missing")};
+  }
+  function currentReview() {
+    return reviewScope(state.images, $("#studioReviewFilter").value, $("#studioReviewSearch").value);
+  }
+  async function batchAction(button, callback, syncButton) {
+    if (button.disabled) return;
+    button.ariaBusy = "true";
+    try { await action(button, callback); }
+    finally {
+      button.ariaBusy = "false";
+      syncButton();
+    }
+  }
+  function updateApprovalButton(available = currentReview().available) {
+    const button = $("#studioApproveVisible");
+    button.disabled = button.ariaBusy === "true" || !available.some(image => image.review !== "approved");
+  }
+  function renderReview() {
+    const {counts, visible, available} = currentReview();
+    document.querySelectorAll("[data-review-filter]").forEach(button => {
+      const key = button.dataset.reviewFilter;
+      button.querySelector("b").textContent = counts[key];
+      button.setAttribute("aria-pressed", String(key === $("#studioReviewFilter").value));
+    });
+    updateApprovalButton(available);
+    $("#studioCandidates").innerHTML = visible.map(image => imageCard(image)).join("") || '<p class="studio-empty">目前沒有符合條件的圖片。</p>';
+  }
+  function captionBatchItems(images, taggerMode, selected) {
+    return images.filter(image => image.kind === "candidate"
+      && (taggerMode ? image.review !== "excluded" : image.review === "approved")
+      && canAutoCaption(image)
+      && (!taggerMode || !selected.size || selected.has(image.item_id)));
+  }
+  function renderBatchCount() {
+    const taggerMode = document.body.dataset.appView === "tagger";
+    const items = captionBatchItems(state.images, taggerMode, state.captionSelection);
+    $("#studioBatchCount b").textContent = String(items.length);
+    $("#studioTaggerClear").disabled = !state.captionSelection.size;
+    const button = $("#studioCaptionBatch");
+    button.disabled = button.ariaBusy === "true" || !items.length;
   }
 
   function renderImages() {
@@ -984,13 +1037,11 @@
     const captionImages = taggerMode ? candidates.filter(image => image.review !== "excluded") : approved;
     $("#studioReferences").innerHTML = state.images.filter(image => image.kind === "reference").map(image => imageCard(image, true)).join("") || '<p class="studio-empty">加入角色、服裝或畫風參考圖。</p>';
     $("#studioRecentImages").innerHTML = candidates.slice(-6).reverse().map(image => imageCard(image)).join("") || '<p class="studio-empty">生成圖片會出現在這裡。</p>';
-    const filter = $("#studioReviewFilter").value;
-    $("#studioCandidates").innerHTML = candidates.filter(image => filter === "all" || image.review === filter).map(image => imageCard(image)).join("") || '<p class="studio-empty">目前沒有符合條件的圖片。</p>';
+    renderReview();
     $("#studioImageCounts").textContent = `${candidates.length} 張圖片，${approved.length} 張已採用。`;
     renderTaggerImageList(captionImages, taggerMode);
-    const annotatable = captionImages.filter(canAutoCaption);
     $("#studioCaptionBatch").textContent = taggerMode ? "為可打標圖片生成草稿" : "為已採用圖片生成草稿";
-    $("#studioCaptionBatch").disabled = annotatable.length === 0;
+    renderBatchCount();
     const confirmed = approved.filter(image => image.caption_confirmed && image.caption.long?.trim()).length;
     $("#studioExportCounts").textContent = `已採用 ${approved.length} 張，其中 ${confirmed} 張標注已確認。`;
     $("#studioExportTarget").textContent = `訓練目標 ${targets[state.project.target_profile]}`;
@@ -1078,6 +1129,11 @@
     if (state.project?.project_id !== route.project) {
       await saveCurrent();
       state.captionSelection.clear();
+      $("#studioReviewSearch").value = "";
+      $("#studioReviewFilter").value = "all";
+      $("#taggerImageSearch").value = "";
+      state.graphFilter = "all";
+      $("#studioDuplicateResults").replaceChildren();
       const [result] = await Promise.all([api(`/projects/${encodeURIComponent(route.project)}`), bootstrap()]);
       if (window.PromptHubNavigation.current()?.project !== route.project) return;
       state.project = result.project;
@@ -1135,8 +1191,10 @@
     if (route.step === "caption") {
       const selectedId = state.selectedImage || sessionStorage.getItem("studio-selected-" + route.project);
       const taggerMode = document.body.dataset.appView === "tagger";
-      const selected = state.images.find(image => image.item_id === selectedId && image.kind === "candidate"
-        && (taggerMode ? image.review !== "excluded" : image.review === "approved"));
+      const eligible = image => image.kind === "candidate"
+        && (taggerMode ? image.review !== "excluded" : image.review === "approved");
+      const selected = state.images.find(image => image.item_id === selectedId && eligible(image))
+        || state.images.find(image => eligible(image) && image.availability !== "missing");
       if (selected) renderCaptionEditor(selected.item_id);
     }
     document.querySelectorAll("[data-studio-panel]").forEach(element => { element.hidden = element.dataset.studioPanel !== route.step; });
@@ -1670,6 +1728,7 @@
     $("#studioPage").addEventListener("input", event => {
       if (!state.project) return;
       const element = event.target;
+      if (element.id === "studioReviewSearch") renderReview();
       if (element.id === "taggerImageSearch") {
         const images = state.images.filter(image => image.kind === "candidate" && (document.body.dataset.appView === "tagger" ? image.review !== "excluded" : image.review === "approved"));
         renderTaggerImageList(images, document.body.dataset.appView === "tagger");
@@ -1902,10 +1961,11 @@
         element.value = "";
         importFiles(files, element.id === "studioReferenceFiles" ? "reference" : "candidate").catch(error => notice(error.message, true));
       }
-      if (element.id === "studioReviewFilter") renderImages();
+      if (element.id === "studioReviewFilter") renderReview();
       if (element.matches("[data-caption-select]")) {
         if (element.checked) state.captionSelection.add(element.dataset.captionSelect);
         else state.captionSelection.delete(element.dataset.captionSelect);
+        renderBatchCount();
       }
       if (element.matches("[data-image-role]")) {
         api(`/projects/${state.project.project_id}/images/${element.dataset.imageRole}`, {method:"PUT",body:{role:element.value}}).then(refreshImages).catch(error => notice(error.message,true));
@@ -2076,12 +2136,15 @@
       }
       if (button.id === "studioOpenWordlists") $("#studioWordlistDialog").showModal();
       if (button.id === "studioChooseMaterial") openMaterialPicker();
-      if (button.id === "studioApproveVisible") action(button, async () => {
-        const filter = $("#studioReviewFilter").value;
-        const images = state.images.filter(image => image.kind === "candidate" && image.availability !== "missing" && (filter === "all" || image.review === filter));
+      if (button.dataset.reviewFilter) {
+        $("#studioReviewFilter").value = button.dataset.reviewFilter;
+        renderReview();
+      }
+      if (button.id === "studioApproveVisible") batchAction(button, async () => {
+        const images = currentReview().available.filter(image => image.review !== "approved");
         for (const image of images) await api(`/projects/${state.project.project_id}/images/${image.item_id}`, {method:"PUT",body:{review:"approved"}});
         await refreshImages();
-      });
+      }, updateApprovalButton);
       if (button.id === "studioApplyCaptionJson") {
         try {
           const form = $("#studioCaptionForm");
@@ -2091,9 +2154,9 @@
           persistCaptionDraft();
         } catch { notice("標注 JSON 格式有誤，請檢查括號與引號。", true); }
       }
-      if (button.id === "studioCaptionBatch") action(button, async () => {
+      if (button.id === "studioCaptionBatch") batchAction(button, async () => {
         const taggerMode = document.body.dataset.appView === "tagger";
-        const items = state.images.filter(image => image.kind === "candidate" && (taggerMode ? image.review !== "excluded" : image.review === "approved") && canAutoCaption(image) && (!taggerMode || !state.captionSelection.size || state.captionSelection.has(image.item_id))).map(image => image.item_id);
+        const items = captionBatchItems(state.images, taggerMode, state.captionSelection).map(image => image.item_id);
         if (!items.length) return notice("目前沒有可打標的圖片。", true);
         if (window.ensureCaptionModels && !await window.ensureCaptionModels($("#studioCaptionMethod").value)) return;
         for (let index=0; index<items.length; index+=200) {
@@ -2101,7 +2164,12 @@
         }
         notice("標注任務已加入佇列。");
         await refreshImages();
-      });
+      }, renderBatchCount);
+      if (button.id === "studioTaggerSelectVisible") {
+        const inputs = document.querySelectorAll("#studioCaptionImages [data-caption-select]:enabled");
+        state.captionSelection = new Set(Array.from(inputs, input => input.dataset.captionSelect));
+        renderImages();
+      }
       if (button.id === "studioTaggerSelectAll") {
         state.captionSelection = new Set(state.images.filter(image => image.kind === "candidate" && image.review !== "excluded" && canAutoCaption(image)).map(image => image.item_id));
         renderImages();

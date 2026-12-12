@@ -185,40 +185,7 @@
     }
 
     function characterCard(item, index) {
-      const traits = [item.gender, item.age ? `${item.age}岁` : '', item.race, item.identity].filter(Boolean);
-      const initial = Array.from(item.name || '?')[0] || '?';
-      return `<article class="card character-card" data-character-index="${index}" style="animation-delay:${Math.min(index * 25, 250)}ms">
-        <div class="character-mark" data-initial="${escapeHtml(initial)}"><span>OC Manager 本地副本</span><span>${escapeHtml(item.sheet_role === 'npc' ? '非玩家角色' : item.sheet_role === 'pc' ? '玩家角色' : item.sheet_role || '角色')}</span></div>
-        <div class="card-meta">
-          <span class="badge signal">角色</span>
-          ${item.world ? `<span class="badge">${escapeHtml(item.world)}</span>` : ''}
-          ${item.faction ? `<span class="badge soft">${escapeHtml(item.faction)}</span>` : ''}
-        </div>
-        <h3>${escapeHtml(item.name)}</h3>
-        <p class="content">${escapeHtml(item.story_excerpt || '暂无故事简介')}</p>
-        <div class="character-meta">
-          <span><strong>角色资料</strong> ${escapeHtml(traits.join(' / ') || '未填写')}</span>
-          <span><strong>提示词</strong> ${formatNumber(item.prompt_count)}</span>
-          <span><strong>图片</strong> ${formatNumber(item.gallery_count)}</span>
-          <span><strong>更新时间</strong> ${escapeHtml((item.source_updated_at || item.imported_at || '').slice(0, 10))}</span>
-        </div>
-        <div class="character-actions"><button class="character-create-button" data-character-create>以此角色开始创作</button><button class="detail-button" data-character-action="details" aria-expanded="false">展开角色资料 ↘</button></div>
-        <div class="character-detail" hidden></div>
-      </article>`;
-    }
-
-    function characterDetailMarkup(item) {
-      const profile = item.profile || {};
-      const prompts = item.prompts || [];
-      const modules = Array.isArray(profile.modules) ? profile.modules : [];
-      const timeline = Array.isArray(profile.timeline) ? profile.timeline : [];
-      const relationships = Array.isArray(profile.relationships) ? profile.relationships : [];
-      const gallery = Array.isArray(profile.gallery) ? profile.gallery : [];
-      const promptMarkup = prompts.length ? prompts.map(prompt => `<div class="prompt-record"><strong>${escapeHtml(prompt.label || '未命名提示词')}</strong><p>${escapeHtml(prompt.text)}</p></div>`).join('') : '<p>这个角色还没有保存提示词。</p>';
-      return `<h4>角色资料</h4>
-        <p>${escapeHtml(item.story || '暂无故事内容')}</p>
-        <div class="detail-counts"><span>${modules.length} 个模块</span><span>${timeline.length} 条时间线</span><span>${relationships.length} 组关系</span><span>${gallery.length} 张图片</span></div>
-        <h4>角色提示词</h4>${promptMarkup}`;
+      return window.SodaCharacters.card(item, index);
     }
 
     async function loadStats() {
@@ -238,27 +205,31 @@
       $('#homeProgramVersion').textContent = `${product.version || '无法识别'} · ${product.release_channel_label || '版本未知'}`;
       $('#homeReleaseIdentity').textContent = `Soda Prompt Hub ${product.version || ''}（${product.release_channel_label || '版本未知'}）：`;
       const recipes = sources.filter(item => isNaiSource(item.source_id));
-      const choices = recipes.length > 1
-        ? [{source_id:'nai-recipes', name:'全部 NAI 配方'}, ...recipes, ...sources.filter(item => !isNaiSource(item.source_id))]
-        : sources;
+      const localGroups = sources.filter(item => item.source_id.startsWith('neons-local-'));
+      const choices = [
+        ...(recipes.length > 1 ? [{source_id:'nai-recipes', name:'全部 NAI 配方',
+          entry_count:recipes.reduce((sum,item) => sum + item.entry_count, 0)}] : []),
+        ...recipes,
+        ...sources.filter(item => item.source_id === 'soda-wildcards'),
+        ...localGroups,
+        ...sources.filter(item => !isNaiSource(item.source_id) && item.source_id !== 'soda-wildcards' && !localGroups.includes(item)),
+      ];
       $('#source').innerHTML = '<option value="">全部来源</option>' + choices.map(s => `<option value="${escapeHtml(s.source_id)}">${escapeHtml(s.name)}</option>`).join('');
       if ([...$('#source').options].some(option => option.value === selectedSource)) $('#source').value = selectedSource;
-      renderSourceQuickFilters(choices);
+      renderSourceQuickFilters(choices, stats.entries);
       sourceSyncUi.indexed = sources;
       if(sourceSyncUi.sources.length) renderSourceRows();
       $('#sourceList').innerHTML = '<p class="section-label">资料来源</p>' + sources.map(s => `<div class="source-row"><span>${escapeHtml(s.name)}</span><span>${formatNumber(s.entry_count)}</span></div>`).join('');
     }
 
-    function renderSourceQuickFilters(sources) {
-      if (currentMode === 'characters') {
-        $('#sourceQuickFilters').innerHTML = '';
-        return;
-      }
+    function renderSourceQuickFilters(sources, total) {
+      // The character view hides this shared sidebar. Populate it even if the
+      // initial stats arrive while that view is active.
       const selected = $('#source').value;
       $('#sourceQuickFilters').innerHTML = [
-        {source_id:'', name:'全部来源'},
+        {source_id:'', name:'全部来源', entry_count:total},
         ...sources,
-      ].map(item => `<button type="button" class="source-quick-filter" data-source-quick="${escapeHtml(item.source_id)}" aria-pressed="${String(selected === item.source_id)}">${escapeHtml(item.name)}</button>`).join('');
+      ].map(item => `<button type="button" class="source-quick-filter" data-source-quick="${escapeHtml(item.source_id)}" aria-pressed="${String(selected === item.source_id)}"><span>${escapeHtml(item.name)}</span><small data-i18n-ignore>${formatNumber(item.entry_count)}</small></button>`).join('');
       $('#sourceQuickFilters').querySelectorAll('[data-source-quick]').forEach(button => button.addEventListener('click', async () => {
         $('#source').value = button.dataset.sourceQuick;
         await handleSourceChange();
@@ -300,7 +271,18 @@
         $('#animadexHair').value = '';
         $('#animadexEyes').value = '';
       }
-      document.querySelectorAll('[data-source-quick]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sourceQuick === source)));
+      document.querySelectorAll('[data-source-quick]').forEach(button => {
+        const active = button.dataset.sourceQuick === source;
+        button.setAttribute('aria-pressed', String(active));
+        if (active && button.offsetHeight) {
+          const list = button.parentElement;
+          const top = button.offsetTop - list.scrollTop;
+          if (top < 0 || top + button.offsetHeight > list.clientHeight) list.scrollTop = button.offsetTop;
+        }
+      });
+      if (resetPage && globalThis.PromptHubNavigation?.current()?.view === 'prompts') {
+        globalThis.PromptHubNavigation.commit({view:'prompts', source}, 'replace', {preserveScroll:true});
+      }
       if (isSoda || isAnimadex) {
         // The catalog can still be searched when only its list of filter choices is offline.
         const facets = await fetchJsonWithTimeout('/api/sources/' + source + '/facets').catch(() => null);
@@ -400,6 +382,31 @@
       lockSourceActions();
     }
 
+    function matchesSourceScope(item, scope) {
+      if (scope === 'local') return item.local_only;
+      if (scope === 'ready') return item.status === 'ready';
+      if (scope === 'attention') return !['local','ready'].includes(item.status);
+      return true;
+    }
+
+    function filterSourceRows(scope) {
+      const sources = sourceSyncUi.sources;
+      const buttons = $('#sourceScope').querySelectorAll('button');
+      const active = scope || $('#sourceScope [aria-pressed="true"]').dataset.scope;
+      buttons.forEach(button => {
+        const key = button.dataset.scope;
+        button.setAttribute('aria-pressed', String(key === active));
+        button.querySelector('b').textContent = formatNumber(sources.filter(item => matchesSourceScope(item, key)).length);
+      });
+      const rows = $('#sourceSyncList').querySelectorAll('.source-sync-row');
+      let shown = 0;
+      rows.forEach((row, index) => {
+        row.hidden = !matchesSourceScope(sources[index], active);
+        if (!row.hidden) shown++;
+      });
+      $('#sourceScopeEmpty').hidden = shown !== 0;
+    }
+
     function renderSourceRows() {
       const labels = {local:'本地只读映射',ready:'可检查更新（尚未联网）',dirty:'本地有修改，禁止覆盖',no_upstream:'没有上游',missing:'尚未安装',not_git:'不是 Git 仓库',failed:'本地检查失败'};
       const history = new Map();
@@ -413,10 +420,11 @@
           : !item.local_only && item.status === 'missing' ? `<button class="source-sync-fetch" data-clone-source="${escapeHtml(item.source_id)}">下载资料库</button>` : !item.local_only && item.status === 'ready' ? `<button class="source-sync-fetch" data-update-source="${escapeHtml(item.source_id)}">检查更新</button>` : '';
         const mapping = `<button class="source-sync-fetch" data-map-source="${escapeHtml(item.source_id)}">选择来源</button>`;
         const label = item.local_only && item.status === 'missing' ? '映射目录未连接' : labels[item.status] || item.status;
-        const time = indexed?.updated_at ? `最近读取：${new Date(indexed.updated_at).toLocaleString()}` : '尚未建立索引';
+        const time = indexed?.updated_at ? `<span>最近读取</span> ${escapeHtml(new Date(indexed.updated_at).toLocaleString())}` : '<span>尚未建立索引</span>';
         const link = item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">来源 ↗</a>` : '';
-        return `<article class="source-sync-row"><div><strong>${escapeHtml(item.name)}</strong><small>${formatNumber(indexed?.entry_count || 0)} 条资料 · ${escapeHtml(time)}</small></div><span class="source-sync-status"><span class="source-sync-state ${escapeHtml(item.status)}">${escapeHtml(label)}</span>${mapping}${action}${link}</span><details class="source-row-details"><summary>路径与详情</summary><code>${escapeHtml(item.path)}</code>${item.data_path?`<code>${escapeHtml(item.data_path)}</code>`:''}<p>${escapeHtml(item.message)}</p>${last?`<small>上次操作：${escapeHtml(resultLabels[last.status]||last.status)}</small>`:''}</details></article>`;
+        return `<article class="source-sync-row"><div><strong>${escapeHtml(item.name)}</strong><small>${formatNumber(indexed?.entry_count || 0)} <span>条资料</span> · ${time}</small></div><span class="source-sync-status"><span class="source-sync-state ${escapeHtml(item.status)}">${escapeHtml(label)}</span>${mapping}${action}${link}</span><details class="source-row-details"><summary>路径与详情</summary><code>${escapeHtml(item.path)}</code>${item.data_path?`<code>${escapeHtml(item.data_path)}</code>`:''}<p>${escapeHtml(item.message)}</p>${last?`<small>上次操作：${escapeHtml(resultLabels[last.status]||last.status)}</small>`:''}</details></article>`;
       }).join('');
+      filterSourceRows();
       $('#sourceSyncButton').hidden = sourceSyncUi.sources.length > 0 && sourceSyncUi.sources.every(item=>item.local_only);
       const mappingSelect = $('#sourceMappingSource'), oldSelection = mappingSelect.value;
       mappingSelect.innerHTML = sourceSyncUi.sources.map(item=>`<option value="${escapeHtml(item.source_id)}">${escapeHtml(item.name)}</option>`).join('');
@@ -466,8 +474,7 @@
         sourceSyncUi.sources = sources; sourceSyncUi.jobs = jobs;
         renderHomeSourceSetup(sources);
         renderSourceRows();
-        const count = status => sources.filter(item => item.status === status).length;
-        $('#sourceSyncSummary').textContent = `本地映射 ${sources.filter(item=>item.local_only).length} 个 · 可检查更新 ${count('ready')} 个 · 未连接或未安装 ${count('missing')} 个${count('failed')?` · 异常 ${count('failed')} 个`:''}`;
+        $('#sourceSyncSummary').textContent = '';
         if(!sourceSyncUi.busy && !sourceSyncUi.rebuilding && !sourceSyncUi.localMessage) {
           sourceSyncUi.job = jobs.find(sourceJobActive) || jobs[0] || null;
           renderSourceJob(sourceSyncUi.job);
@@ -483,8 +490,8 @@
 
     async function loadOcWorlds() {
       const selectedWorld = $('#ocWorld').value;
-      const worlds = await fetch('/api/oc-manager/worlds').then(r => r.json());
-      $('#ocWorld').innerHTML = '<option value="">全部世界</option>' + worlds.map(world => `<option value="${escapeHtml(world.world_name)}">${escapeHtml(world.world_name)} · ${formatNumber(world.character_count)}</option>`).join('');
+      const worlds = await fetchJsonWithTimeout('/api/oc-manager/worlds');
+      $('#ocWorld').innerHTML = '<option value="">全部世界</option>' + worlds.map(world => `<option data-i18n-ignore value="${escapeHtml(world.world_name)}">${escapeHtml(world.world_name)} · ${formatNumber(world.character_count)}</option>`).join('');
       if ([...$('#ocWorld').options].some(option => option.value === selectedWorld)) $('#ocWorld').value = selectedWorld;
     }
 
@@ -557,27 +564,39 @@
     }
 
     async function searchCharacters() {
+      if (currentMode !== 'characters') return;
       const run = ++archiveSearchRun;
       $('#status').textContent = '正在查找角色…';
       $('#results').classList.add('character-results');
-      const params = new URLSearchParams({query: $('#query').value, world: $('#ocWorld').value, limit: '30'});
-      const data = await fetchJsonWithTimeout('/api/oc-manager/characters?' + params);
+      $('#archivePagination').hidden = true;
+      const params = new URLSearchParams({query: $('#query').value, world: $('#ocWorld').value, limit: '50'});
+      let data;
+      try {
+        data = await fetchJsonWithTimeout('/api/oc-manager/characters?' + params);
+      } catch (error) {
+        if (run === archiveSearchRun && currentMode === 'characters') {
+          $('#status').textContent = error.message;
+          $('#results').innerHTML = '';
+          currentCharacters = [];
+        }
+        return;
+      }
       if (run !== archiveSearchRun || currentMode !== 'characters') return;
       currentCharacters = data.results;
-      $('#archivePagination').hidden = true;
-      $('#status').textContent = `找到 ${data.count} 个角色`;
+      $('#status').textContent = data.count === 50 ? '仅显示前 50 个角色，请缩小查找范围。' : `找到 ${data.count} 个角色`;
       if (!data.results.length) {
         $('#results').innerHTML = '<div class="empty"><strong>还没有找到角色</strong><span>可以换一个关键词，或选择 OC Manager 导出的 JSON 文件进行导入。</span></div>';
         return;
       }
       $('#results').innerHTML = data.results.map(characterCard).join('');
+      window.SodaCharacters.attach($('#results'), data.results);
     }
 
     function runSearch() {
       return currentMode === 'characters' ? searchCharacters() : searchPrompts();
     }
 
-    async function setMode(mode) {
+    async function setMode(mode, requestedSource) {
       const run = navigationRun;
       currentMode = mode;
       const characterMode = mode === 'characters';
@@ -602,12 +621,24 @@
         if (run !== navigationRun || sourceRun !== sourceChangeRun) return;
         let saved = {};
         try { saved = JSON.parse(sessionStorage.getItem('soda-prompt-filters') || '{}') || {}; } catch {}
+        if (requestedSource !== undefined && requestedSource !== saved.source) {
+          const available = [...$('#source').options].some(option => option.value === requestedSource);
+          saved = {source:available ? requestedSource : '', query:'', kind:'', safety:saved.safety || '',
+            favorite:'false', visual:'false', naiArtist:'', naiLowStep:false, sodaLine:'',
+            animadexCopyright:'', animadexHair:'', animadexEyes:''};
+        }
         for (const id of ['query','kind','safety','source']) if (saved[id] !== undefined) $('#'+id).value = saved[id];
         for (const [id,key] of [['favoritesOnly','favorite'],['onlyWithVisuals','visual']]) if (saved[key] !== undefined) $('#'+id).setAttribute('aria-pressed',saved[key]);
         archivePage = Number.isInteger(saved.page) && saved.page > 0 ? saved.page : 1;
         await handleSourceChange(false, saved);
       }
-      if (characterMode) await loadOcWorlds();
+      if (characterMode) {
+        window.SodaCharacters.prepare();
+        $('#results').innerHTML = '';
+        $('#archivePagination').hidden = true;
+        $('#status').textContent = '正在查找角色…';
+        await loadOcWorlds();
+      }
       if (run !== navigationRun) return;
       if (characterMode) await runSearch();
     }
@@ -693,6 +724,7 @@
 
     async function setView(view, options = {}) {
       const run = ++navigationRun;
+      if (document.body.dataset.appView === 'characters') window.SodaCharacters?.leave();
       if (window.SodaWorkbench?.handles(view)) { currentMode=view; return window.SodaWorkbench.open(view, options); }
       if (document.body.dataset.appView === 'tagger') {
         if (!await window.SodaWorkbench.saveBeforeNavigation() || run !== navigationRun) return;
@@ -728,7 +760,7 @@
         }
       });
       if (archiveMode) {
-        await setMode(view);
+        await setMode(view, route.source);
         if (run === navigationRun) $('#query').focus({preventScroll: true});
       } else if (view === 'projects' && window.ensureStudioHome) {
         currentMode = view;
@@ -1045,9 +1077,20 @@
     $('#archivePreviousPage').addEventListener('click', () => turnArchivePage(-1));
     $('#archiveNextPage').addEventListener('click', () => turnArchivePage(1));
     $('#appNavToggle').addEventListener('click', event => setNavMenu(event.currentTarget.getAttribute('aria-expanded') !== 'true'));
-    document.addEventListener('keydown', event => { if (event.key === 'Escape') setNavMenu(false); });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !$('#languageSettings').hidden || $('#appSettingsMenu').open) return;
+      if ($('#appNavToggle').getAttribute('aria-expanded') === 'true') {
+        setNavMenu(false);
+        $('#appNavToggle').focus();
+      }
+    });
+    $('#sourceScope').querySelectorAll('button').forEach(button =>
+      button.addEventListener('click', () => filterSourceRows(button.dataset.scope)));
     document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.view).catch(showNavigationError)));
-    document.querySelectorAll('[data-start]').forEach(button => button.addEventListener('click', () => setView(button.dataset.start).catch(showNavigationError)));
+    document.querySelectorAll('[data-start]').forEach(button => button.addEventListener('click', () => {
+      const {start: view, startEngine: engine} = button.dataset;
+      setView(view, engine ? {route: {view, engine}} : {}).catch(showNavigationError);
+    }));
     $('#exampleButton').addEventListener('click', openExample);
     $('#ocFile').addEventListener('change', event => {
       const file = event.target.files[0];
@@ -1089,30 +1132,7 @@
       if (characterButton) {
         const card = characterButton.closest('.character-card');
         const item = currentCharacters[Number(card.dataset.characterIndex)];
-        const detail = card.querySelector('.character-detail');
-        const expanded = characterButton.getAttribute('aria-expanded') === 'true';
-        if (expanded) {
-          detail.hidden = true;
-          characterButton.setAttribute('aria-expanded', 'false');
-          characterButton.textContent = '展开角色资料 ↘';
-          return;
-        }
-        characterButton.disabled = true;
-        characterButton.textContent = '正在读取…';
-        try {
-          const response = await fetch('/api/oc-manager/characters/' + encodeURIComponent(item.character_id));
-          if (!response.ok) throw new Error(`读取失败: ${response.status}`);
-          detail.innerHTML = characterDetailMarkup(await response.json());
-          detail.hidden = false;
-          characterButton.setAttribute('aria-expanded', 'true');
-          characterButton.textContent = '收起角色资料 ↗';
-        } catch (error) {
-          detail.textContent = error.message;
-          detail.hidden = false;
-          characterButton.textContent = '重新读取角色资料';
-        } finally {
-          characterButton.disabled = false;
-        }
+        if (currentMode === 'characters' && item) window.SodaCharacters.open(item, card);
         return;
       }
       const actionButton = event.target.closest('[data-personal-action]');

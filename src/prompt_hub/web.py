@@ -55,10 +55,7 @@ INDEX_HTML = INDEX_HTML.replace(
     1,
 )
 INDEX_HTML = INDEX_HTML.replace(
-    '<button class="home-secondary" data-start="lora">',
-    '<button type="button" class="home-secondary" data-start="projects">生成與整理訓練集</button>'
-    '<button class="home-secondary" data-start="lora">',
-    1,
+    "__PROMPT_HUB_LANDSCAPE__", read_web_asset("home_landscape.html"), 1
 )
 
 INDEX_HTML = INDEX_HTML.replace(
@@ -160,6 +157,9 @@ INDEX_HTML = INDEX_HTML.replace(
         f"<style>{read_web_asset(name)}</style>"
         for name in (
             "approved_layout.css",
+            "hub_shell.css",
+            "character_browser.css",
+            "dataset_layout.css",
             "nai_browser.css",
             "nai_compare.css",
             "nai_history.css",
@@ -170,7 +170,10 @@ INDEX_HTML = INDEX_HTML.replace(
     1,
 )
 INDEX_HTML = INDEX_HTML.replace(
-    "</body>", f"<script>{read_web_asset('approved_layout.js')}</script></body>", 1
+    "</body>",
+    f"<script>{read_web_asset('approved_layout.js')}</script>"
+    f"<script>{read_web_asset('character_browser.js')}</script></body>",
+    1,
 )
 INDEX_HTML = INDEX_HTML.replace(
     "</head>", f"<style>{read_web_asset('novelai_characters.css')}</style></head>", 1

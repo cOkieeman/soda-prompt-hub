@@ -238,6 +238,12 @@ def test_local_styles_sync_preserves_marks_and_uses_complete_ordered_previews(se
         assert client.post("/api/local-styles/sync").json()["entries"] == 1
         entry = client.get("/api/search?source_id=neons-local-krea2").json()["results"][0]
         assert len(entry["visuals"]) == 2
+        filtered = client.get("/api/search?source_id=neons-local-krea2&has_visual=true").json()
+        assert filtered["total"] == 1
+        sources = client.get("/api/sources").json()
+        assert (
+            next(s["visual_count"] for s in sources if s["source_id"] == "neons-local-krea2") == 1
+        )
         assert entry["visuals"][0]["original_url"].endswith("two.jpg")
         assert client.get(entry["visuals"][0]["original_url"]).status_code == 200
         client.put(

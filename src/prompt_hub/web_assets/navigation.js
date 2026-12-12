@@ -12,6 +12,7 @@
 
   function normalize(value) {
     const route = {view: views.has(value.view) ? value.view : "home"};
+    if (route.view === "prompts" && typeof value.source === "string") route.source = value.source;
     if (route.view === "remote" && ["tasks", "loras", "models", "endpoints"].includes(value.tab)) {
       route.tab = value.tab;
     }
@@ -28,6 +29,7 @@
 
   function key(route) {
     const base = [route.view, route.project || "", route.step || "", route.engine || "", route.tab || "", route.asset || ""].join("/");
+    if (route.view === "prompts" && route.source) return base + "/" + route.source;
     return route.kind ? base + "/" + route.kind : base;
   }
 
@@ -53,7 +55,7 @@
     current = route;
     restoring = true;
     const url = new URL(window.location.href);
-    ["view", "project", "step", "engine", "tab", "asset", "kind"].forEach(name => url.searchParams.delete(name));
+    ["view", "project", "step", "engine", "tab", "asset", "kind", "source"].forEach(name => url.searchParams.delete(name));
     Object.entries(route).forEach(([name, item]) => url.searchParams.set(name, item));
     url.hash = "";
     if (mode !== "none" && (changed || mode === "replace")) {

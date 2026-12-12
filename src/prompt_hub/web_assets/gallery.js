@@ -121,7 +121,7 @@
     } else if (state.filtered) {
       grid.innerHTML = '<div class="gallery-empty"><h2>没有符合筛选条件的图片</h2></div>';
     } else {
-      grid.innerHTML = '<div class="gallery-empty"><h2>把值得留下的画面放在一起</h2><p>这里可以整理自己的作品与收集参考。展开“添加图片与目录”，映射已有图库或选择图片。</p></div>';
+      grid.innerHTML = '<div class="gallery-empty"><h2>把值得留下的画面放在一起</h2><p>这里可以整理自己的作品与收集参考。展开“添加图片与目录”，映射已有图库或选择图片。</p><button type="button" data-gallery-add>添加图片与目录</button></div>';
     }
     layoutWall();
     const from=state.total?state.renderedOffset+1:0,to=Math.min(state.renderedOffset+state.items.length,state.total);
@@ -186,7 +186,9 @@
     const grid = q('#galleryGrid');
     if (!grid.clientWidth) return;
     const style = getComputedStyle(grid);
-    const widths = window.SodaGalleryWallLayout(state.items, grid.clientWidth,
+    // clientWidth rounds up fractional track widths. Keep the fraction until
+    // layout rounds down or the final image can wrap onto a separate line.
+    const widths = window.SodaGalleryWallLayout(state.items, parseFloat(style.width) || grid.clientWidth,
       parseFloat(style.columnGap), Number(style.getPropertyValue('--wall-height')),
       state.renderedKind === 'work' && !state.managing ? 0 : 144);
     widths.forEach((width, index) => { grid.children[index].style.width = width + 'px'; });
@@ -552,6 +554,13 @@
     image.replaceWith(placeholder);
   }, true);
   q('#galleryGrid').addEventListener('click',async event=>{
+    if (event.target.closest('[data-gallery-add]')) {
+      const panel = q('#galleryImportPanel');
+      panel.open = true;
+      panel.querySelector('summary').focus({preventScroll: true});
+      panel.scrollIntoView({block: 'start'});
+      return;
+    }
     const remove=event.target.closest('[data-gallery-delete]'); if(remove) { const asset=state.items.find(item=>item.asset_id===remove.dataset.galleryDelete); if(asset) requestDelete(asset,remove); return; }
     const open=event.target.closest('[data-gallery-open]');
     if (open) {

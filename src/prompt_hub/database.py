@@ -656,6 +656,7 @@ class PromptDatabase(DatabaseOCMixin):
                            WHEN json_extract(e.metadata_json, '$.visual_path') != '' THEN 1
                            WHEN json_extract(e.metadata_json, '$.cached_media_path') != '' THEN 1
                            WHEN json_array_length(e.metadata_json, '$.image_paths') > 0 THEN 1
+                           WHEN json_extract(e.metadata_json, '$.image_refs[0].path') != '' THEN 1
                            ELSE 0
                        END) AS visual_count
                 FROM sources s
@@ -794,6 +795,7 @@ class PromptDatabase(DatabaseOCMixin):
                            WHEN json_extract(e.metadata_json, '$.visual_path') != '' THEN 1
                            WHEN json_extract(e.metadata_json, '$.cached_media_path') != '' THEN 1
                            WHEN json_array_length(e.metadata_json, '$.image_paths') > 0 THEN 1
+                           WHEN json_extract(e.metadata_json, '$.image_refs[0].path') != '' THEN 1
                            ELSE 0
                        END) AS visual_count
                 FROM sources s
