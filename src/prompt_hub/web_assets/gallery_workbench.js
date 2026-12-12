@@ -3,7 +3,12 @@
   const $=selector=>document.querySelector(selector);
   const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const page=$("#galleryPage"), heading=page.querySelector("header");
-  heading.querySelector("h1").textContent="畫廊";
+  heading.querySelector("h1").innerHTML='<span class="gallery-default-title">畫廊</span><span class="gallery-work-title">我的作品</span>';
+  const workCount=document.createElement("span");
+  workCount.id="galleryWorkCount";
+  workCount.setAttribute("role","status");
+  workCount.innerHTML='<span class="sr-only">图片数量</span><span data-work-count></span>';
+  heading.querySelector("h1").after(workCount);
   heading.querySelector(".eyebrow")?.remove();
   heading.querySelector("p").textContent="整理作品與參考，查看提示詞，選入資料集。";
   const local=document.createElement("div");local.id="galleryLocalHost";
@@ -119,6 +124,7 @@
   bulk.innerHTML='<label><input type="checkbox" id="gallerySelectPage">選取本頁</label><span id="gallerySelectionCount"></span><button type="button" id="galleryAddSelected">加入資料集</button><button type="button" id="galleryClearSelection">清除選取</button>';
   $("#galleryGrid").before(bulk);
   function renderSelection(){
+    bulk.dataset.hasSelection=String(selected.size>0);
     $("#gallerySelectionCount").textContent=(window.t?.("已選取")||"已選取")+" "+selected.size;
     $("#galleryAddSelected").disabled=!selected.size;
     document.querySelectorAll("[data-gallery-select]").forEach(input=>{input.checked=selected.has(input.dataset.gallerySelect);});
@@ -127,13 +133,23 @@
     $("#gallerySelectPage").indeterminate=ids.some(id=>selected.has(id))&&!ids.every(id=>selected.has(id));
     sessionStorage.setItem("soda-gallery-selection",JSON.stringify([...selected]));
   }
+  window.addEventListener("soda-gallery-deleted", event => {
+    if (selected.delete(event.detail.assetId)) renderSelection();
+  });
   window.addEventListener("soda-gallery-rendered",event=>{
+    const navigation=window.PromptHubNavigation, route=navigation?.current();
+    const kind=event.detail.kind;
+    if (route?.view==="gallery" && (!route.tab || route.tab==="local") && (route.kind || "all")!==kind) {
+      navigation.commit({...route,kind},"replace",{preserveScroll:true});
+    }
+    if(local.dataset.workView==="wall"){renderSelection();return;}
     document.querySelectorAll("#galleryGrid .gallery-card").forEach((card,index)=>{
-      const label=document.createElement("label");label.className="workbench-gallery-select";
-      label.innerHTML='<input type="checkbox" data-gallery-select="'+esc(event.detail.items[index].asset_id)+'">選取';
-      card.appendChild(label);
       const item=event.detail.items[index];
-      if(item.hub_generation){const source=document.createElement('small');source.textContent=item.hub_generation.recipe?.creation_origin==='agent'?'Agent':item.hub_generation.backend;card.querySelector('.gallery-card-body').prepend(source);}
+      const label=document.createElement("label");label.className="workbench-gallery-select";
+      label.title=window.t?.("選取")||"選取";
+      label.innerHTML=`<input type="checkbox" data-gallery-select="${esc(item.asset_id)}" aria-describedby="gallery-caption-${esc(item.asset_id)}"><span class="sr-only">選取</span>`;
+      card.querySelector('.gallery-card-body').prepend(label);
+      if(item.hub_generation){const source=document.createElement('small');source.textContent=item.hub_generation.recipe?.creation_origin==='agent'?'Agent':item.hub_generation.backend;card.querySelector('.gallery-card-meta').prepend(source);}
     });renderSelection();
   });
   $("#galleryGrid").addEventListener("change",event=>{const id=event.target.dataset.gallerySelect;if(!id)return;event.target.checked?selected.add(id):selected.delete(id);renderSelection();});
@@ -180,7 +196,18 @@
     if (status) status.textContent = "已用畫廊提示詞替換目前內容。";
   });
   const filterIds=["galleryQuery","galleryAlbum","galleryModelFilter","galleryLoraFilter","galleryFavoriteOnly","galleryBackend"];
-  try{const saved=JSON.parse(sessionStorage.getItem("soda-gallery-filters")||"{}");filterIds.forEach(id=>{if(saved[id]!==undefined){if($("#"+id).type==="checkbox")$("#"+id).checked=saved[id];else $("#"+id).value=saved[id];}});}catch{}
+  try {
+    const saved=JSON.parse(sessionStorage.getItem("soda-gallery-filters") || "{}");
+    for (const id of filterIds) {
+      if (saved[id]===undefined) continue;
+      const control=$("#"+id);
+      if (control.type==="checkbox") control.checked=saved[id];
+      else {
+        control.value=saved[id];
+        if (control.tagName==="SELECT" && saved[id] && !control.value) control.dataset.restoreValue=saved[id];
+      }
+    }
+  } catch {}
   $("#gallerySearchForm").addEventListener("change",saveFilters);$("#gallerySearchForm").addEventListener("submit",saveFilters);
   function saveFilters(){sessionStorage.setItem("soda-gallery-filters",JSON.stringify(Object.fromEntries(filterIds.map(id=>[id,$("#"+id).type==="checkbox"?$("#"+id).checked:$("#"+id).value]))));}
 })();

@@ -868,6 +868,16 @@ test("online gallery tab is restored from its explicit URL", () => {
   assert.equal(app.nav.read().view,"gallery");
 });
 
+test("a local gallery category can be bookmarked and stays local when switching tabs", () => {
+  const app = navigation("http://localhost/?view=gallery&tab=local&kind=work");
+  assert.equal(app.nav.read().kind, "work");
+  app.nav.commit({...app.nav.read(), kind:"reference"}, "replace");
+  assert.equal(navigation(app.window.location.href).nav.read().kind, "reference");
+  app.nav.commit({...app.nav.read(), tab:"online"});
+  assert.equal(app.window.location.searchParams.has("kind"), false);
+  assert.equal(navigation("http://localhost/?view=gallery&kind=unknown").nav.read().kind, undefined);
+});
+
 test("Soda gallery cards show both source previews and the selected compiled edition", () => {
   const source = fs.readFileSync(path.join(assets, "gallery_workbench.js"), "utf8");
   const available = [
@@ -2384,3 +2394,278 @@ test("Soda expansion errors keep the pool key visible in the current Studio lang
   assert.equal(translate("Impact 多選數量範圍有誤", "en"), "Invalid Impact draw count range.");
   assert.equal(translate("詞庫循環引用或巢狀層數過多", "zh-CN"), "词库存在循环引用或嵌套层数过多");
 });
+
+function galleryWallLayout() {
+  const context = {window:{}};
+  vm.runInNewContext(fs.readFileSync(path.join(assets, "gallery_wall_layout.js"), "utf8"), context);
+  return context.window.SodaGalleryWallLayout;
+}
+
+test("gallery wall fits mixed aspect ratios in order and leaves breathing room on the last row", () => {
+  const items = [1, 0.5, 2, 1, 0.5].map(ratio => ({width: ratio * 100, height: 100}));
+  const layout = galleryWallLayout();
+  const widths = Array.from(layout(items, 720, 12, 245));
+  assert.deepEqual(widths, [199, 99, 398, 245, 123]);
+  assert.equal(widths[0] + widths[1] + widths[2] + 24, 720);
+  assert.deepEqual(Array.from(layout([items[1]], 720, 12, 245)), [123]);
+});
+
+test("gallery wall fits narrow screens, bounds extreme frames and tolerates missing dimensions", () => {
+  const layout = galleryWallLayout();
+  const items = [{width: 1000, height: 1}, {width: 1, height: 1000}, {}, {width: 1, height: 0}];
+  assert.deepEqual(items.map(layout.aspectRatio), [4, 0.25, 1, 1]);
+  assert.deepEqual(Array.from(layout(items.slice(0, 1), 320, 8, 180)), [320]);
+  const squares = [{width: 1024, height: 1024}, {width: 1024, height: 1024}, {width: 1024, height: 1024}];
+  assert.deepEqual(Array.from(layout(squares, 374.75, 9.5, 190)), [182, 182, 190]);
+  assert.deepEqual(Array.from(layout(items, 1, 8, 180)), [1, 1, 1, 1]);
+  assert.deepEqual(Array.from(layout(items, 0, 8, 180)), [0, 0, 0, 0]);
+  assert.deepEqual(Array.from(layout([], 320, 8, 180)), []);
+});
+
+test("management rows keep reference portraits usable at mobile and desktop widths", () => {
+  const layout = galleryWallLayout();
+  const items = [{width:967, height:2160}, {width:1920, height:1920}, {width:3072, height:2048}];
+  const desktop = Array.from(layout(items, 1024, 9.5, 232, 144));
+  assert.equal(desktop[0], 144);
+  assert.ok(desktop.reduce((sum, width) => sum + width, 19) <= 1024);
+  const heights = desktop.map((width, i) => width / layout.aspectRatio(items[i]));
+  assert.ok(Math.max(...heights) - Math.min(...heights) < 2);
+  for (const available of [97, 144, 320, 374.75, 560, 720, 1600]) {
+    const widths = layout(items, available, 9.5, 148, 144);
+    assert.ok(widths.every(width => width >= Math.min(144, available) && width <= available));
+  }
+  const strip = {width:1, height:4}, wide = {width:4, height:1};
+  assert.deepEqual(Array.from(layout([strip, wide], 1600, 9, 232, 144)), [144, 928]);
+  assert.deepEqual(Array.from(layout([strip, strip, strip, wide], 1600, 9, 232, 144)), [144, 144, 144, 928]);
+});
+
+function galleryWallBrowser() {
+  const elements = new Map();
+  function element(selector) {
+    if (!elements.has(selector)) {
+      elements.set(selector, Object.assign(new EventTarget(), {
+        dataset: {}, value: "", setAttribute(key, value) { this[key] = value; },
+        focus() { context.document.activeElement = this; }, scrollIntoView() { this.scrolled = true; },
+      }));
+    }
+    return elements.get(selector);
+  }
+  const tabs = ["all", "work", "reference"].map(kind => {
+    const tab = element(kind);
+    tab.dataset.galleryKind = kind;
+    return tab;
+  });
+  const requests = [];
+  const context = {
+    document: {querySelector: element, querySelectorAll: () => tabs},
+    window: {dispatchEvent() {}, SodaGalleryWallLayout: galleryWallLayout()},
+    ResizeObserver: class { observe() {} }, URLSearchParams, CustomEvent,
+    fetch: (url, options) => new Promise((resolve, reject) => requests.push({url, options, resolve, reject})),
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(assets, "gallery.js"), "utf8"), context);
+
+  function clickTab(kind) {
+    element(kind).dispatchEvent(new Event("click"));
+    const request = requests.shift();
+    assert.equal(new URL(request.url, "http://localhost").searchParams.get("kind"), kind);
+    return request;
+  }
+  const settled = () => new Promise(resolve => setImmediate(resolve));
+  return {element, requests, context, clickTab, settled};
+}
+
+test("only management and reference cards reserve space for their controls", async () => {
+  const {context, clickTab, element, settled} = galleryWallBrowser();
+  const grid = element("#galleryGrid");
+  grid.clientWidth = 1024;
+  grid.children = [{style:{}}];
+  context.getComputedStyle = () => ({columnGap:"12px", getPropertyValue: () => "148"});
+  async function openTab(kind) {
+    const item = {asset_id:"portrait", width:1, height:4, kind};
+    clickTab(kind).resolve({ok:true, json:async () => ({items:[item], total:1})});
+    await settled();
+  }
+  await openTab("work");
+  assert.equal(grid.children[0].style.width, "37px");
+  element("#galleryManage").dispatchEvent(new Event("click"));
+  assert.equal(grid.children[0].style.width, "144px");
+  await openTab("reference");
+  assert.equal(grid.children[0].style.width, "144px");
+  await openTab("work");
+  assert.equal(grid.children[0].style.width, "37px");
+});
+
+test("only loaded works enter the wall and a failed category switch preserves the displayed works", async () => {
+  const {element, requests, clickTab, settled} = galleryWallBrowser();
+  async function respond(request, kind) {
+    const item = {asset_id: kind + "-id", kind, title: '雪樱 <花影> & "特写"', width: 768, height: 1024};
+    request.resolve({ok: true, status: 200, json: async () => ({items: [item], total: 1})});
+    await settled();
+  }
+  const host = element("#galleryLocalHost"), grid = element("#galleryGrid"), manage = element("#galleryManage");
+  await respond(clickTab("work"), "work");
+  assert.equal(host.dataset.workView, "wall");
+  assert.match(grid.innerHTML, /data-gallery-open="work-id"/);
+  assert.doesNotMatch(grid.innerHTML, /<details\b|data-gallery-delete/);
+  manage.dispatchEvent(new Event("click"));
+  assert.equal(host.dataset.workView, "manage");
+  const panel = grid.innerHTML.match(/<details\b([^>]*)>\s*<summary\b[^>]*>(.*?)<\/summary>(.*?)<\/details>/s);
+  assert.ok(panel, "management fields belong in a native disclosure");
+  const [, attributes, summary, contents] = panel;
+  assert.doesNotMatch(attributes, /\bopen\b/);
+  assert.match(summary, />\s*雪樱 &lt;花影&gt; &amp; &quot;特写&quot;\s*</);
+  assert.doesNotMatch(grid.innerHTML, /<花影>/);
+  assert.match(contents, /768\s*×\s*1024/);
+  assert.match(contents, /data-gallery-favorite="work-id"/);
+  assert.match(contents, /data-gallery-delete="work-id"/);
+  const outside = grid.innerHTML.replace(panel[0], "");
+  assert.match(outside, /<button\b[^>]*data-gallery-open="work-id"/);
+  assert.doesNotMatch(outside + summary, /768\s*×\s*1024|data-gallery-(?:favorite|delete)/);
+
+  const stale = clickTab("all");
+  clickTab("reference").reject(new Error("source unavailable"));
+  await settled();
+  await respond(stale, "reference");
+  assert.equal(element("work")["aria-pressed"], "true");
+  assert.equal(host.dataset.workView, "manage");
+  assert.match(grid.innerHTML, /data-gallery-open="work-id"/);
+  assert.equal(element("#galleryStatus").textContent, "source unavailable");
+  element("#galleryFavoriteOnly").dispatchEvent(new Event("change"));
+  const retry = requests.shift();
+  assert.equal(new URL(retry.url, "http://localhost").searchParams.get("kind"), "work");
+  await respond(retry, "work");
+
+  await respond(clickTab("reference"), "reference");
+  assert.equal(manage.hidden, true);
+  assert.match(grid.innerHTML, /data-gallery-favorite="reference-id"/);
+  await respond(clickTab("work"), "work");
+  assert.equal(manage.hidden, false);
+  assert.equal(host.dataset.workView, "wall");
+});
+
+test("exhibition captions preserve edited titles and keep export specifications in the original name", () => {
+  const {context} = galleryWallBrowser();
+  const label = context.window.SodaGallery.artworkTitle;
+  const filename = "14_画集_花影特写_4K静态桌面壁纸_3840x2160.png";
+  const imported = {filename, title:filename.slice(0, -4), albums:["画集"]};
+  assert.equal(label(imported), "画集 · 花影特写");
+  assert.equal(label({...imported, title:"作者_自题_4K"}), "作者_自题_4K");
+  assert.equal(label({...imported, albums:[]}), imported.title);
+  assert.equal(label({filename:"系列__10_city_rain.png"}), "系列 · 10 city rain");
+  assert.notEqual(label({filename:"系列__10_city_rain.png"}), label({filename:"系列__11_city_rain.png"}));
+  assert.equal(label({filename:"系列__2026-10-01-213045_seed.png"}), "系列 · 2026-10-01 21:30:45");
+});
+
+function artworkViewer() {
+  const nodes = new Map();
+  const cards = new Map();
+  const details = [];
+  function node(id) {
+    if (!nodes.has(id)) nodes.set(id, {
+      handlers: {}, textContent: "",
+      addEventListener(name, fn) { this.handlers[name] = fn; },
+      focus() { document.activeElement = this; },
+      showModal() { this.open = true; }, close() { this.open = false; },
+    });
+    return nodes.get(id);
+  }
+  const mount = node("galleryViewerImageMount");
+  mount.children = [];
+  mount.replaceChildren = () => { mount.children = []; };
+  mount.append = child => { mount.children.push(child); };
+  mount.contains = child => mount.children.includes(child);
+  Object.defineProperty(mount, "image", {get: () => mount.children.find(child => child.tagName === "img") || null});
+  const document = {
+    getElementById: node,
+    createElement: tagName => ({
+      tagName, setAttribute(key, value) { this[key] = value; },
+      getContext() { return {drawImage: source => { this.drawn = source; }}; },
+      remove() { mount.children = mount.children.filter(child => child !== this); },
+    }),
+    querySelector: selector => selector.endsWith(" img") ? cards.get(selector.slice(0, -4))?.thumbnail : cards.get(selector),
+  };
+  const window = node("window");
+  window.SodaGallery = {open: (id, target) => details.push({id, target})};
+  vm.runInNewContext(fs.readFileSync(path.join(assets, "gallery_viewer.js"), "utf8"),
+    {window, document, CSS: {escape: String}, AbortController});
+  const renderCards = items => {
+    cards.clear();
+    items.forEach(item => cards.set('#galleryGrid [data-gallery-open="' + item.asset_id + '"]', node(item.asset_id)));
+  };
+  const open = (items, index = 0, collection) => {
+    renderCards(items);
+    window.SodaGalleryViewer.open(items, items[index].asset_id, node(items[index].asset_id), collection);
+  };
+  return {node, document, mount, open, details, renderCards};
+}
+
+test("artwork viewer falls back to the thumbnail and ignores late callbacks from the preceding artwork", () => {
+  const {node, mount, open} = artworkViewer();
+  open([
+    {asset_id: "first", title: "First", original_url: "/original", thumbnail_url: "/preview"},
+    {asset_id: "second", title: "Second", original_url: "/second"},
+  ]);
+  const first = mount.image;
+  assert.equal(first.src, "/original");
+  first.onerror();
+  assert.equal(first.src, "/preview");
+  first.onload();
+  assert.equal(first.hidden, false);
+  assert.match(node("galleryViewerNote").textContent, /缩略图/);
+  node("galleryViewerNext").handlers.click();
+  const second = mount.image;
+  first.onload();
+  first.onerror();
+  assert.equal(mount.image, second);
+  assert.equal(node("galleryViewerTitle").textContent, "Second");
+  assert.match(node("galleryViewerMessage").textContent, /载入/);
+  assert.equal(node("galleryViewerNote").textContent, "");
+  second.onload();
+  assert.equal(node("galleryViewerMessage").textContent, "");
+  assert.equal(second.hidden, false);
+});
+
+test("artwork viewer uses only the offline thumbnail and handles missing media and a single item", () => {
+  const {node, mount, open} = artworkViewer();
+  open([{asset_id: "offline", availability: "offline", original_url: "/absent", thumbnail_url: "/cached"}]);
+  assert.equal(mount.image.src, "/cached");
+  assert.equal(node("galleryViewerNav").hidden, true);
+  mount.image.onload();
+  assert.match(node("galleryViewerNote").textContent, /原图离线/);
+  mount.image.onerror();
+  assert.equal(mount.image, null);
+  assert.match(node("galleryViewerMessage").textContent, /暂无预览/);
+  open([{asset_id: "missing"}]);
+  assert.equal(mount.image, null);
+  assert.match(node("galleryViewerMessage").textContent, /暂无可用图像/);
+});
+
+test("artwork viewer returns focus and opens details on the current card after keyboard navigation", async () => {
+  const {node, open, document, details} = artworkViewer();
+  const items = [{asset_id: "first"}, {asset_id: "second"}];
+  const dialog = node("galleryViewerDialog");
+  open(items);
+  assert.equal(dialog.open, true);
+  assert.equal(node("galleryViewerPrevious").disabled, true);
+  dialog.handlers.keydown({key: "ArrowRight", preventDefault() {}});
+  assert.equal(node("galleryViewerCount").textContent, "2 / 2");
+  assert.equal(node("galleryViewerNext").disabled, true);
+  dialog.handlers.cancel({preventDefault() {}});
+  assert.equal(dialog.open, false);
+  assert.equal(document.activeElement, node("second"));
+  open(items, 1);
+  dialog.handlers.keydown({key: "ArrowLeft", preventDefault() {}});
+  await node("galleryViewerDetails").handlers.click();
+  assert.equal(dialog.open, false);
+  assert.deepEqual(details, [{id: "first", target: node("first")}]);
+  open(items);
+  document.querySelector = () => null;
+  node("galleryManage").hidden = false;
+  node("galleryViewerClose").handlers.click();
+  assert.equal(document.activeElement, node("galleryManage"));
+  open(items);
+  node("window").handlers.popstate();
+  assert.equal(dialog.open, false);
+});
+
+require("./frontend-gallery-navigation.test.cjs")(artworkViewer, galleryWallBrowser);

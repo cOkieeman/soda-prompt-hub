@@ -36,6 +36,25 @@ REFERENCE_PURPOSES = {"style", "composition", "action", "lighting", "scene", "al
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_ANALYSIS_BYTES = 100_000
 SCAN_PROGRESS_INTERVAL = 0.2
+# The local gallery grid needs only display fields and the recorded resources for its badges.
+CARD_COLUMNS = """
+    asset_id, kind, title, favorite, albums_json,
+    json_extract(image_json, '$.filename') AS filename,
+    json_extract(image_json, '$.width') AS width,
+    json_extract(image_json, '$.height') AS height,
+    json_extract(image_json, '$.hub_generation.backend') AS backend,
+    json_extract(image_json, '$.hub_generation.recipe.creation_origin') AS creation_origin,
+    json_extract(image_json, '$.metadata.generation_evidence.extractor_version') AS version,
+    json_extract(image_json, '$.metadata.generation_evidence.final_generation.status') AS status,
+    json_extract(image_json, '$.metadata.generation_evidence.final_generation.models',
+                 '$.metadata.generation_evidence.final_generation.loras') AS resources,
+    json_extract(image_json, '$.metadata.generation_evidence.final_generation.lora_source.kind')
+        AS lora_source_kind,
+    json_extract(image_json, '$.metadata.generation_evidence.final_generation.lora_source.status')
+        AS lora_source_status,
+    EXISTS(SELECT 1 FROM gallery_origins o
+           WHERE o.asset_id = gallery_assets.asset_id AND o.missing = 0) AS online
+"""
 GALLERY_SCHEMA = """
 CREATE TABLE IF NOT EXISTS gallery_roots (
     root_id TEXT PRIMARY KEY,
@@ -207,8 +226,8 @@ class GalleryStore:
         backend: str = "",
         offset: int = 0,
         limit: int = 48,
+        card_view: bool = False,
     ) -> dict[str, Any]:
-        self._refresh_generation_evidence()
         conditions = ["1 = 1"]
         values: list[Any] = []
         if backend:
@@ -232,10 +251,11 @@ class GalleryStore:
         if q.strip():
             conditions.append(
                 "(title LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\' "
-                "OR author LIKE ? ESCAPE '\\' OR tags_json LIKE ? ESCAPE '\\')"
+                "OR author LIKE ? ESCAPE '\\' OR tags_json LIKE ? ESCAPE '\\' "
+                "OR EXISTS (SELECT 1 FROM json_each(albums_json) WHERE value LIKE ? ESCAPE '\\'))"
             )
             escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            values.extend([f"%{escaped}%"] * 4)
+            values.extend([f"%{escaped}%"] * 5)
         if album:
             conditions.append("EXISTS (SELECT 1 FROM json_each(albums_json) WHERE value = ?)")
             values.append(album)
@@ -260,26 +280,33 @@ class GalleryStore:
             values.append(lora)
         clause = " AND ".join(conditions)
         offset, limit = max(0, offset), min(200, max(1, limit))
+        page = (
+            f"FROM gallery_assets WHERE {clause} "
+            "ORDER BY updated_at DESC, rowid DESC LIMIT ? OFFSET ?"
+        )
+        page_values = [*values, limit, offset]
+        # Model/LoRA predicates depend on upgraded evidence for the entire result set.
+        # Browsing by album, kind, text or favorite only needs the evidence on this page.
+        scope = (
+            (f"SELECT asset_id {page}", page_values) if card_view and not (model or lora) else None
+        )
+        self._refresh_generation_evidence(page=scope)
         with self.connect() as connection:
             connection.execute("BEGIN")
             total = connection.execute(
                 f"SELECT COUNT(*) FROM gallery_assets WHERE {clause}", values
             ).fetchone()[0]
-            rows = connection.execute(
-                f"SELECT * FROM gallery_assets WHERE {clause} "
-                "ORDER BY updated_at DESC, rowid DESC LIMIT ? OFFSET ?",
-                [*values, limit, offset],
-            ).fetchall()
-            origins_by_asset = self._origins_by_asset(connection, [row["asset_id"] for row in rows])
-        return {
-            "items": [
-                self._decorate(row, origins_by_asset.get(row["asset_id"], []), include_raw=False)
-                for row in rows
-            ],
-            "total": total,
-            "offset": offset,
-            "limit": limit,
-        }
+            columns = CARD_COLUMNS if card_view else "*"
+            rows = connection.execute(f"SELECT {columns} {page}", page_values).fetchall()
+            if card_view:
+                items = [_card_from_row(row) for row in rows]
+            else:
+                origins = self._origins_by_asset(connection, [row["asset_id"] for row in rows])
+                items = [
+                    self._decorate(row, origins.get(row["asset_id"], []), include_raw=False)
+                    for row in rows
+                ]
+        return {"items": items, "total": total, "offset": offset, "limit": limit}
 
     def list_albums(self) -> list[str]:
         with self.connect() as connection:
@@ -343,7 +370,9 @@ class GalleryStore:
             connection.commit()
         return {"asset_id": asset_id, "deleted": True, "source_files_deleted": False}
 
-    def _refresh_generation_evidence(self, asset_id: str = "") -> None:
+    def _refresh_generation_evidence(
+        self, asset_id: str = "", *, page: tuple[str, list[Any]] | None = None
+    ) -> None:
         """Upgrade cached summaries without touching originals or personal records."""
         condition = (
             "CAST(COALESCE(json_extract(image_json, "
@@ -353,6 +382,10 @@ class GalleryStore:
         if asset_id:
             condition += " AND asset_id = ?"
             values.append(asset_id)
+        elif page is not None:
+            query, parameters = page
+            condition += f" AND asset_id IN ({query})"
+            values.extend(parameters)
         with self._evidence_lock:
             while True:
                 with self.connect() as connection:
@@ -1065,6 +1098,35 @@ def _root_from_row(row: sqlite3.Row) -> dict[str, Any]:
     data["recursive"] = bool(data["recursive"])
     data["availability"] = "online" if _safe_root(Path(data["path"])) else "offline"
     return data
+
+
+def _card_from_row(row: sqlite3.Row) -> dict[str, Any]:
+    asset_id = row["asset_id"]
+    models, loras = json.loads(row["resources"])
+    evidence = {
+        "extractor_version": row["version"],
+        "final_generation": {
+            "status": row["status"],
+            "models": models or [],
+            "loras": loras or [],
+            "lora_source": {"kind": row["lora_source_kind"], "status": row["lora_source_status"]},
+        },
+    }
+    return {
+        **{key: row[key] for key in ("asset_id", "kind", "title", "filename", "width", "height")},
+        "favorite": bool(row["favorite"]),
+        "albums": json.loads(row["albums_json"]),
+        "metadata": {"generation_evidence": evidence},
+        "hub_generation": {
+            "backend": row["backend"],
+            "recipe": {"creation_origin": row["creation_origin"]},
+        }
+        if row["backend"] or row["creation_origin"]
+        else None,
+        "availability": "online" if row["online"] else "offline",
+        "original_url": f"/api/gallery/assets/{asset_id}/media/original",
+        "thumbnail_url": f"/api/gallery/assets/{asset_id}/media/thumbnail",
+    }
 
 
 class _PngPixels(NamedTuple):

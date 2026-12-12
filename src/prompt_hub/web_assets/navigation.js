@@ -20,13 +20,15 @@
       if (route.view === "studio" || route.view === "datasets") route.step = steps.has(value.step) ? value.step : "review";
       if (value.engine) route.engine = ["comfyui", "novelai", "agent"].includes(value.engine) ? value.engine : "comfyui";
       if (value.tab) route.tab = String(value.tab);
+      if (route.view === "gallery" && (!route.tab || route.tab === "local") && ["work", "reference"].includes(value.kind)) route.kind = value.kind;
       if (value.asset) route.asset = String(value.asset);
     }
     return route;
   }
 
   function key(route) {
-    return [route.view, route.project || "", route.step || "", route.engine || "", route.tab || "", route.asset || ""].join("/");
+    const base = [route.view, route.project || "", route.step || "", route.engine || "", route.tab || "", route.asset || ""].join("/");
+    return route.kind ? base + "/" + route.kind : base;
   }
 
   function capture() {
@@ -51,7 +53,7 @@
     current = route;
     restoring = true;
     const url = new URL(window.location.href);
-    ["view", "project", "step", "engine", "tab", "asset"].forEach(name => url.searchParams.delete(name));
+    ["view", "project", "step", "engine", "tab", "asset", "kind"].forEach(name => url.searchParams.delete(name));
     Object.entries(route).forEach(([name, item]) => url.searchParams.set(name, item));
     url.hash = "";
     if (mode !== "none" && (changed || mode === "replace")) {

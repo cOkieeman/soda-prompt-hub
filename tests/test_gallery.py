@@ -432,6 +432,72 @@ def test_upload_metadata_pagination_and_manual_fields(gallery):
     assert gallery.resolve_asset_path(first["asset_id"], "invalid") is None
 
 
+def test_gallery_search_matches_album_names_as_literal_text_without_duplicates(gallery):
+    first = gallery.import_bytes(_image(), filename="001.png", kind="work")["asset_id"]
+    gallery.update_asset(first, {"albums": ["苏连雁", "苏连雁_100%"], "favorite": True})
+    second = gallery.import_bytes(_image(color="blue"), filename="002.png", kind="reference")
+    gallery.update_asset(second["asset_id"], {"albums": ["苏连雁A100X"]})
+
+    for card_view in (True, False):
+        page = gallery.list_assets(q="连雁", limit=1, card_view=card_view)
+        assert page["total"] == 2
+        assert len(page["items"]) == 1
+        filtered = gallery.list_assets(
+            q="连雁", album="苏连雁", kind="work", favorite=True, card_view=card_view
+        )
+        assert [item["asset_id"] for item in filtered["items"]] == [first]
+        assert gallery.list_assets(q="_100%", card_view=card_view)["total"] == 1
+        assert (
+            gallery.list_assets(q="连雁", kind="reference", favorite=True, card_view=card_view)[
+                "total"
+            ]
+            == 0
+        )
+
+
+def test_gallery_card_api_keeps_display_fields_and_serves_full_detail_on_demand(
+    gallery_client, gallery
+):
+    client, _, _ = gallery_client
+    long_text = "gallery-prompt-" * 300
+    prompt = {"1": {"class_type": "CLIPTextEncode", "inputs": {"text": long_text}}}
+    asset = gallery.import_bytes(_image(prompt=prompt), filename="photo.png", kind="work")
+    asset_id = asset["asset_id"]
+    gallery.update_asset(asset_id, {"albums": ["Portfolio"], "favorite": True, "note": long_text})
+    params = {"kind": "work", "album": "Portfolio", "limit": 1}
+    summary = client.get("/api/gallery/assets", params=params).json()["items"][0]
+    response = client.get("/api/gallery/assets", params={**params, "view": "card"})
+    assert response.status_code == 200
+    page = response.json()
+    assert (page["total"], page["offset"], page["limit"]) == (1, 0, 1)
+    card = page["items"][0]
+    display_fields = (
+        "asset_id",
+        "kind",
+        "title",
+        "filename",
+        "width",
+        "height",
+        "favorite",
+        "albums",
+        "availability",
+        "thumbnail_url",
+        "original_url",
+    )
+    for key in display_fields:
+        assert card[key] == summary[key]
+    assert card["availability"] == "online"
+    assert long_text not in response.text
+    assert summary["note"] == long_text
+    detail = client.get(f"/api/gallery/assets/{asset_id}").json()
+    assert detail["metadata"]["prompt"] == prompt
+    assert detail["note"] == long_text
+    with gallery.connect() as connection:
+        connection.execute("UPDATE gallery_origins SET missing = 1 WHERE asset_id = ?", (asset_id,))
+        connection.commit()
+    assert gallery.list_assets(card_view=True)["items"][0]["availability"] == "offline"
+
+
 def test_favorite_write_preserves_note_saved_just_before_it(gallery, monkeypatch):
     asset_id = gallery.import_bytes(_image(), filename="image.png")["asset_id"]
     timestamp = "2026-01-01T00:00:00+00:00"
