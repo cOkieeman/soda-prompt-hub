@@ -16,33 +16,45 @@ async function conversation(reply, existing = {}, revision = "a614a51") {
   const packages = [];
   function $(selector) {
     return elements[selector] ||= {
-      value: "",
+      value: selector === "#agentModel" ? "chat" : "",
       addEventListener(name, handler) { this[name] = handler; },
+      dispatchEvent(event) { this[event.type](event); },
+      setSelectionRange(start, end) { this.caret = [start, end]; },
+      focus() { this.focused = true; },
       querySelectorAll(query) {
         if (query === "input:checked") return packages.filter(p => p.checked);
         if (query === "[data-prompt-studio]") return packages.filter(p => p.studio);
         return packages;
       },
       querySelector() { return packages.find(p => p.studio && p.checked); },
-      click() {},
+      click() { this.clicked = true; },
     };
   }
   const recipe = {characters: [], ...existing};
   const routes = [];
   const requests = [];
-  const chat = {id: "conversation", messages: [{role: "assistant", content: reply}]};
+  const chat = {id: "conversation", messages: reply ? [{role: "assistant", content: reply}] : []};
+  const storage = new Map([["soda-agent-chat", chat.id]]);
+  const reviews = [];
   const context = {
-    $, document: {querySelector: $}, crypto: {randomUUID: () => "new-id"},
-    localStorage: {getItem: key => key === "soda-agent-chat" ? chat.id : null, setItem() {}, removeItem() {}},
+    $, Event, document: {querySelector: $}, crypto: {randomUUID: () => "new-id"},
+    localStorage: {
+      getItem: key => storage.get(key), setItem: (key,value) => storage.set(key,value),
+      removeItem: key => storage.delete(key),
+    },
+    state:{serial:0}, api:async () => ({studio:recipe}),
     async open(view, {route}) { routes.push(route.engine); recipe.backend = route.engine; return true; },
     window: {SodaStudio: {
       current: () => ({project: {studio: recipe}}),
       setFields: fields => Object.assign(recipe, fields),
       async save() {},
+    }, SodaPromptReview: {
+      changes: (engine, before, after) => ({engine, before, after}),
+      confirm: async (_engine, change) => { reviews.push(change); return false; },
     }},
     async fetch(url, request) {
       if (url === "/api/agent/bootstrap") return {ok: true, json: async () => ({
-        models: [], providers: [], chats: [chat],
+        models: [{id:"chat", name:"Chat"}], providers: [], chats: [chat],
         catalog: [{id: "image-prompt-studio", title: "Image Prompt Studio", revision: "a614a51"}],
         packages: [{id: "full", title: "Image Prompt Studio · Full", status: "ready", kind: "skill",
           prompt_studio: "full", catalog_id: "image-prompt-studio", revision}],
@@ -58,8 +70,10 @@ async function conversation(reply, existing = {}, revision = "a614a51") {
   vm.runInContext(agent, context);
   await context.window.SodaAgent.open();
   const messages = $("#agentMessages");
-  const apply = engine => messages.click({target: {closest: () => ({dataset: {agentApply: "0", agentEngine: engine}})}});
-  return {$, apply, html: messages.innerHTML, recipe, routes, requests, packages, agent: context.window.SodaAgent};
+  const click = dataset => messages.click({target: {closest: () => ({dataset})}});
+  const apply = engine => click({agentApply: "0", agentEngine: engine});
+  return {$, apply, click, html: messages.innerHTML, recipe, routes, requests, packages, storage, reviews,
+    context, chat, agent: context.window.SodaAgent};
 }
 
 test("Hub headings replace individual ComfyUI fields, leaving Markdown and suggestions outside", async () => {
@@ -128,6 +142,102 @@ test("ordinary Agent output keeps the existing append behavior", async () => {
   await apply("novelai");
   assert.equal(recipe.body, "first\nplain answer");
   assert.deepEqual(routes, ["novelai"]);
+});
+
+test("structured messages can be reviewed and cancelled without changing the draft", async () => {
+  const {html, click, recipe, routes, reviews} = await conversation(block("正文","new"), {body:"old"});
+  assert.match(html, /data-agent-review/);
+  await click({agentApply:"0", agentEngine:"comfyui", agentReview:""});
+  assert.equal(reviews[0].after.body, "new");
+  assert.deepEqual(routes, []);
+  assert.equal(recipe.body, "old");
+});
+
+test("empty conversation shortcuts append editable starters or open the file picker only", async () => {
+  const {$, click, html, requests, storage} = await conversation("");
+  const input = $("#agentInput");
+  input.value = "Anima";
+  for (const key of ["ideas", "lighting", "camera"]) {
+    assert.ok(html.includes('data-agent-starter="' + key + '"'));
+    const before = input.value;
+    await click({agentStarter:key});
+    assert.ok(input.value.startsWith(before + "\n"));
+    assert.equal(storage.get("soda-agent-input-conversation"), input.value);
+  }
+  const draft = input.value;
+  await click({agentStarter:"image"});
+  assert.equal($("#agentAttachmentFile").clicked, true);
+  assert.equal(input.value, draft);
+  assert.deepEqual(requests, []);
+});
+
+test("draftRecipe appends without selecting packages, sending, or overwriting conflicting drafts", async () => {
+  const {$, agent, storage, requests, packages} = await conversation("");
+  const input = $("#agentInput");
+  packages.push({value:"chosen", checked:true});
+  input.value = "existing";
+  $("#agentModel").value = "";
+  assert.equal(await agent.draftRecipe("recipe"), true);
+  assert.equal(input.value, "existing\nrecipe");
+  assert.equal(storage.get("soda-agent-input-conversation"), input.value);
+  assert.deepEqual(input.caret, [input.value.length, input.value.length]);
+  assert.equal(input.focused, true);
+  $("#agentComposer").submit({preventDefault() {}});
+  assert.match($("#agentStatus").textContent, /接入聊天模型/);
+  assert.equal(packages[0].checked, true);
+  assert.deepEqual(requests, []);
+  await assert.rejects(agent.draftRecipe("x".repeat(32000)), /32000/);
+  await assert.rejects(agent.draftRecipe(""), /沒有可加入/);
+  $("#workbenchAgentHost").hidden = true;
+  await assert.rejects(agent.draftRecipe("stale"), /載入/);
+  assert.equal(input.value, "existing\nrecipe");
+});
+
+test("only the designated three ideas turn into draft choices, never application actions", async () => {
+  const list = "1. cool <light>\n2. golden\n3. mist";
+  const {$, click, html, requests} = await conversation("### 画面提案\n" + list + "\n要用哪个模型？");
+  assert.equal((html.match(/data-agent-idea=/g) || []).length, 3);
+  assert.match(html, /&lt;light&gt;/);
+  assert.doesNotMatch(html, /data-agent-apply/);
+  $("#agentInput").value = "NAI5";
+  await click({agentIdea:"0:2"});
+  assert.equal($("#agentInput").value, "NAI5\n2");
+  assert.deepEqual(requests, []);
+  for (const text of [list, "### 画面提案\n" + list + "\n4. other", "### 画面提案\n1. A\n2. B\n2. C"]) {
+    const ordinary = await conversation(text);
+    assert.doesNotMatch(ordinary.html, /data-agent-idea/);
+    assert.match(ordinary.html, /data-agent-apply/);
+  }
+});
+
+test("a slow reply removes submitted attachments but keeps newly typed text and added images", async () => {
+  const {$, agent, requests, storage} = await conversation("");
+  await agent.draftRecipe("first");
+  agent.attach({asset_id:"first"});
+  $("#agentComposer").submit({preventDefault() {}});
+  const input = $("#agentInput");
+  input.value = "next";
+  input.dispatchEvent(new Event("input"));
+  agent.attach({asset_id:"next"});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests[0].text, "first");
+  assert.deepEqual(requests[0].assets, ["first"]);
+  assert.equal(input.value, "next");
+  assert.equal(storage.get("soda-agent-input-conversation"), "next");
+  assert.deepEqual(JSON.parse(storage.get("soda-agent-input-conversation-assets")), [{asset_id:"next"}]);
+});
+
+test("retry replays the earlier assets, leaving the current draft and references alone", async () => {
+  const {$, agent, chat, requests, storage} = await conversation("");
+  chat.messages.push({role:"user", content:"failed", assets:["earlier"]});
+  await agent.draftRecipe("next");
+  agent.attach({asset_id:"next"});
+  await $("#agentRetry").click();
+  assert.equal(requests[0].text, "failed");
+  assert.deepEqual(requests[0].assets, ["earlier"]);
+  assert.equal(requests[0].retry, true);
+  assert.equal($("#agentInput").value, "next");
+  assert.deepEqual(JSON.parse(storage.get("soda-agent-input-conversation-assets")), [{asset_id:"next"}]);
 });
 
 test("the catalog offers upgrades only when its pinned version differs", async () => {

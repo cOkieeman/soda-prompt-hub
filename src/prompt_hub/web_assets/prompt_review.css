@@ -1,0 +1,20 @@
+.prompt-review {
+  width:min(960px,96vw); padding:0; background:var(--paper);color:var(--ink);
+  border:1px solid var(--line); border-radius:8px;
+}
+.prompt-review[open] { display:flex;flex-direction:column;max-height:90dvh; }
+.prompt-review::backdrop { background:#090a0bb8; }
+.prompt-review header, .prompt-review form {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px 20px;}
+.prompt-review h2 {margin:0;font-size:1.15rem;}
+.prompt-review header span, .prompt-review small {font-size:.8125rem;color:var(--muted);}
+.prompt-review-body {overflow:auto;overscroll-behavior:contain;padding:0 20px 12px;}
+.prompt-review section {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;padding:14px 0;border-top:1px solid var(--line);}
+.prompt-review h3 {grid-column:1/-1;font-size:.95rem;margin:0;}
+.prompt-review pre {margin:4px 0 0;background:var(--field-bg);font:.9rem/1.65 var(--font-ui);padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;}
+.prompt-review mark {background:color-mix(in srgb,var(--signal) 22%,transparent);color:inherit;text-decoration:line-through;}
+.prompt-review section div:last-child mark {background:color-mix(in srgb,var(--acid) 27%,transparent);text-decoration:none;}
+.prompt-review form {justify-content:flex-end;border-top:1px solid var(--line);}
+.prompt-review button {padding:10px 18px;background:transparent;color:var(--ink);border:1px solid var(--line);cursor:pointer;}
+.prompt-review button[value=apply] {background:var(--signal-fill);color:var(--on-signal);}
+.prompt-review button:disabled {opacity:.45;cursor:default;}
+@media(max-width:640px){.prompt-review section{grid-template-columns:minmax(0,1fr);}}

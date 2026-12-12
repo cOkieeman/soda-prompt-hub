@@ -1,0 +1,147 @@
+body:is([data-app-view=prompts],[data-app-view=creative]) .app-nav .app-brand span {display:none}
+body:is([data-app-view=prompts],[data-app-view=creative]) .app-nav .app-brand {font-size:22px;min-height:55px; padding:10px 18px; white-space:nowrap}
+@media(min-width:1100px){
+body:is([data-app-view=prompts],[data-app-view=creative]) .app-nav {flex-direction:row;align-items:stretch}
+body:is([data-app-view=prompts],[data-app-view=creative]) .app-nav .app-brand{width:245px;flex:0 0 245px}
+body:is([data-app-view=prompts],[data-app-view=creative]) .app-nav .app-nav-items {flex:1;width:auto;border-top:0}
+}
+body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden])) {
+ display:grid; grid-template-columns:212px minmax(0,1fr);gap:24px;align-items:start;
+ & > aside:first-child {padding:12px 4px 20px; box-shadow:none; background:transparent}
+ & #searchLabel {font-size:15px; margin-bottom:8px; color:var(--ink)}
+ & #query {font-size:14px}
+ & #sourceQuickFilters {display:grid;gap:3px;margin:15px 0}
+ & #sourceQuickFilters button{text-align:left;font-size:14px;border:0;min-height:40px;padding:8px 12px;}
+ & .advanced-filters {margin-top:14px}
+ & .shelf-filter {font-size:14px}
+ & > main {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:14px; padding:4px 0 20px;min-height:0;align-items:center;box-shadow:none; background:transparent;}
+ & .library-tabs {display:none}
+ & .results-head {grid-area:1/1;display:flex;align-items:baseline;gap:14px;justify-content:flex-start;padding:0;border:none}
+ & #resultsTitle {font-size:26px;font-family:var(--font-ui);font-weight:650;letter-spacing:.04em}
+ & #archivePagination {grid-area:1/2;justify-content:flex-end;margin:0;font-size:13px}
+ & #archivePagination button{font-size:13px;min-height:35px;padding:5px 11px}
+ & #naiRecipeFilters {grid-area:2/1;scroll-margin-top:110px;padding:0; margin:0;gap:12px 20px;background:transparent;border:0;}
+ & #naiRecipeFilters p {display:none}
+ & #naiRecipeFilters label:first-child{flex:1 1 218px;max-width:370px;min-width:0;}
+ & #naiArtist {padding:6px 10px; border:1px solid var(--line); min-height:40px}
+ & #naiRecipeFilters label {font-size:14px}
+ & main>.library-toolbar {grid-area:2/2;justify-content:flex-end;margin:0;gap:12px;font-size:13px;}
+ & main>.library-toolbar select {min-height:38px;}
+ & #libraryRefreshLocal {display:none}
+ & #results {grid-column:1/-1;grid-template-columns:repeat(auto-fill,minmax(192px,1fr));gap:18px 14px;margin-top:3px}
+ & #results[data-density=regular]{grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
+ & .library-card {position:relative;display:grid;grid-template-columns:36% 1fr;grid-template-rows:auto 32px auto auto;background:var(--paper);border-color:var(--line);border-radius:6px}
+ & .library-card:hover {border-color:var(--muted)}
+ & .library-card-select {grid-area:1/1/2/3;}
+ & .library-card-select img, & .library-card .library-no-image {height:auto;aspect-ratio:832/1216;object-fit:contain;}
+ & .library-card-select small {display:none}
+ & .library-card-select strong {font-size:14px;line-height:1.45;min-height:34px;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;width:100%;padding:10px 10px 1px}
+ & .library-card .nai-badges {grid-column:1/-1;grid-row:3;padding:1px 10px 10px;text-align:left;min-height:30px;font-size:13px}
+ & .library-card .nai-badges b{color:var(--acid);font-weight:500}
+ & .library-inspect {grid-row:4;min-height:40px;font-size:13px}
+ & .library-nai-send {border-left:1px solid var(--line);color:var(--ink);background:var(--paper-deep)}
+ & .library-inspect:hover {background:var(--acid); color:var(--on-acid)}
+ & > .library-selection {display:none;}
+ & .library-selection #libraryDetail {border-top:0;margin:0;padding:8px 0 0;gap:10px}
+ & #libraryDetail h3 {font-size:17px;margin:0 0 4px;overflow-wrap:anywhere}
+ & #libraryDetail>img {height:min(30dvh,310px)}
+ & #libraryDetail>p {display:none}
+ & .library-nai>fieldset {padding:12px;gap:10px}
+ & .library-nai>.library-apply {font-weight:600;min-height:46px}
+ & .library-nai fieldset details pre {max-height:135px;font-size:13px;}
+ & .library-nai fieldset details {font-size:13px;color:var(--muted);padding-left:22px}
+ & #libraryDetail [data-library-enlarge] {padding:3px 6px;min-height:34px;font-size:13px}
+ & #naiOpenFilters {display:none}
+}
+@media (max-width:1070px){
+body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden])){
+ grid-template-columns:minmax(0,1fr);gap:10px;margin-top:8px;
+ & > aside:first-child {position:static;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:2px 0 0;}
+ & #sourceQuickFilters {grid-area:1/1;display:flex;flex-wrap:nowrap;overflow:auto;min-width:0;margin:0;scrollbar-width:none}
+ & #sourceQuickFilters button{font-size:13px;white-space:nowrap;min-height:38px;padding:6px 9px;flex:none}
+ & #naiOpenFilters {display:block;grid-area:1/2;border:1px solid var(--line); color:var(--ink);background:none;font-size:13px;padding:5px 11px;min-height:40px}
+ & > aside:first-child:not(.nai-extra) > :not(#sourceQuickFilters,#naiOpenFilters), & #searchLabel {display:none}
+ & > aside:first-child.nai-extra > :is(.search-box,.advanced-filters,.shelf-filter,#searchButton,#naiHistory){grid-column:1/-1;margin:0;}
+ & #results {grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:12px}
+}
+}
+@media(max-width:750px){
+body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden])){
+ & >main{grid-template-columns:minmax(0,1fr) auto; gap:10px}
+ & #sourceQuickFilters button {padding:5px 7px;font-size:12px;flex:1 1 auto}
+ & >aside:first-child {gap:6px}
+ & #naiRecipeFilters {grid-area:1/1/2/3;flex-wrap:nowrap;gap:10px;}
+ & #naiRecipeFilters label:first-child{min-width:0;flex:1 1 auto;gap:6px}
+ & #naiRecipeFilters label {font-size:12px;white-space:nowrap}
+ & #naiArtist{width:100%;max-width:100%;font-size:14px;padding:6px}
+ & #archivePagination {grid-column:1/-1;grid-row:4;justify-content:center;}
+ & .results-head {grid-area:2/1;gap:7px}
+ & #resultsTitle {font-size:17px}
+ & #status {font-size:12px;overflow-wrap:anywhere}
+ & main>.library-toolbar{grid-area:2/2}
+ & main>.library-toolbar label{display:none}
+ & #results, & #results[data-density=regular]{grid-row:3;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+ & .library-card-select strong {font-size:13px;padding:8px 7px 1px}
+ & .library-card .nai-badges {font-size:12px;padding:0 7px 7px}
+}
+body:is([data-app-view=prompts],[data-app-view=creative]) .app-nav .app-brand{font-size:18px;padding:8px 12px}
+}
+#archiveWorkspace:has(#naiRecipeFilters:not([hidden])) .nai-check {flex-wrap:nowrap;flex-shrink:0}
+@media(max-width:750px){
+body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden])) {
+ & .library-card{grid-template-columns:37% 1fr;}
+ & .library-inspect {font-size:12px;padding:1px;letter-spacing:0}
+ & #naiRecipeFilters .nai-check {flex-shrink:0}
+}
+body:is([data-app-view=prompts],[data-app-view=creative]) #appNavToggle {min-width:142px;}
+}
+
+@media(max-width:750px){
+body:is([data-app-view=prompts],[data-app-view=creative]) #appNavToggle span {font-size:12px;max-width:none}
+body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden])) .library-card .library-inspect{min-height:44px}
+}
+/* The native drawer traps keyboard focus and restores it to the initiating card. */
+body:has(.nai-drawer[open]) {overflow:hidden}
+.nai-drawer {
+  position:fixed; inset:0 0 0 auto; margin:0; padding:0 22px 20px;
+  height:100dvh; max-height:100dvh; width:min(450px,100vw); max-width:100vw;
+  background:var(--paper); color:var(--ink); border:0; border-left:1px solid var(--line);
+  overscroll-behavior:contain; box-shadow:-12px 0 50px #0004;
+}
+.nai-drawer::backdrop {background:#080a0999}
+.nai-drawer header {position:sticky;top:0;z-index:2;background:var(--paper);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0 10px;}
+.nai-drawer header strong {font-size:14px; color:var(--muted);}
+.nai-drawer #naiBack {background:none;border:0;color:var(--ink);font-size:14px;min-height:42px;cursor:pointer}
+.nai-drawer > .library-selection {display:block;position:static; padding:10px 0;border:none;max-height:none;overflow:visible}
+.nai-drawer[data-panel=detail] .library-selection > :is(h2, #librarySelectionList, .library-compose),
+.nai-drawer[data-panel=mix] #libraryDetail {display:none}
+.nai-detail-actions, .nai-artists,.nai-browser-tools {display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+.nai-detail-actions button {flex:1; min-width:94px; font-size:14px;}
+.nai-artists:empty,.nai-browser-status:empty {display:none}
+.nai-artists button,.library-card .nai-artists button {color:var(--ink);background:var(--paper-deep);border:1px solid var(--line);padding:4px 7px;max-width:100%;min-height:26px;font:13px/1.25 var(--font-ui);border-radius:4px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;}
+.library-card .nai-artists {grid-area:2/1/3/3;flex-wrap:nowrap;padding:0 9px 6px;overflow:hidden;}
+.nai-artists button:hover,.library-card .nai-artists button:hover {text-decoration:underline}
+.library-card {position:relative}
+.library-card .nai-compare-toggle {position:absolute;right:7px;top:7px;padding:5px 9px;min-height:30px;background:#161917cb;color:#fff;border:1px solid #ffffff4a;border-radius:4px;font-size:13px}
+.nai-browser-tools button {font-size:14px;border:1px solid var(--line);min-height:40px;padding:5px 12px;background:var(--paper);color:var(--ink);cursor:pointer;}
+.nai-browser-tools button b {font-variant-numeric:tabular-nums;}
+.library-card .nai-compare-toggle[aria-pressed=true], .nai-detail-actions [aria-pressed=true], .nai-browser-tools [data-ready=true] {background:var(--acid);color:var(--on-acid);}
+.nai-browser-status,.nai-drawer #libraryStatus:not(:empty) {position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:15;background:var(--ink);color:var(--paper);padding:12px 20px;margin:0;border-radius:5px;max-width:min(90vw,600px);width:max-content;pointer-events:none;}
+.nai-drawer #libraryStatus:not(:empty){position:sticky;left:0;transform:none;max-width:100%}
+.library-selection [data-library-weight][aria-invalid=true] {outline:2px solid var(--signal);}
+.nai-browser-tools {display:none}
+body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden])) .nai-browser-tools,
+body[data-app-view=prompts] #archiveWorkspace:has(.nai-compare-toggle) .nai-browser-tools {display:flex}
+body[data-app-view=prompts] #archiveWorkspace:not(:has(#naiRecipeFilters:not([hidden]))) #naiMix {display:none}
+#archiveWorkspace #results .empty {grid-column:1/-1;}
+@media(max-width:750px) {
+  .nai-browser-tools button {font-size:13px;min-height:38px;padding:4px 9px;}
+  .nai-drawer {padding:0 14px 24px;}
+  .library-card .nai-artists {padding-inline:6px;}
+  .library-card .nai-artists button {font-size:12px;padding:4px 5px;}
+  .library-card .nai-compare-toggle {min-height:34px;}
+}
+@media(max-width:370px) {
+  body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden])) #resultsTitle {display:none}
+  body[data-app-view=prompts] #archiveWorkspace:has(#naiRecipeFilters:not([hidden])) #naiRecipeFilters {flex-wrap:wrap}
+}

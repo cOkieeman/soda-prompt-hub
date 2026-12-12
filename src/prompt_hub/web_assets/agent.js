@@ -9,12 +9,13 @@
       <div id="agentChats"></div>
       <details open>
         <summary>預設與插件</summary>
+        <div id="agentPackages"></div>
         <label class="studio-upload-button">安裝預設／Skill<input type="file" id="agentPackageFile" accept=".zip,.md,.txt,.json,.js,.mjs"></label>
         <details>
           <summary>推薦預設</summary>
           <div id="agentCatalog"></div>
         </details>
-        <div id="agentPackages"></div><div id="agentPluginStates"></div>
+        <div id="agentPluginStates"></div>
         <p class="agent-help">勾選預設後，Agent 可讀取指南並調用附帶工具。</p>
       </details>
     </aside>
@@ -42,10 +43,47 @@
       <p id="agentStatus" role="status"></p>
     </section>
   </div>`;
-  const state={bootstrap:null,chat:null,busy:false,loading:false,run:0,assets:[],polls:new Map()};
+  const state={bootstrap:null,chat:null,busy:false,loading:false,run:0,edits:0,assets:[],polls:new Map()};
   async function api(path,body,method="POST",raw=false){const response=await fetch(path,{method:body===undefined?"GET":method,headers:raw?{"Content-Type":"application/octet-stream"}:{"Content-Type":"application/json"},body:body===undefined?undefined:raw?body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:"請求失敗");return data;}
   function status(value){$("#agentStatus").textContent=value;}
   function draftKey(){return "soda-agent-input-"+(state.chat?.id||"new");}
+  const t = value => window.promptHubI18n?.t(value) || value;
+  const starters = {
+    ideas: "請給我三個畫面、光色與機位都不同的方案，讓我選一個。",
+    lighting: "請保留主體和畫風，給我三種光色方案。",
+    camera: "請保留主體和畫風，給我三個不同的機位和構圖方案。",
+  };
+  function emptyChat() {
+    return `<div class="agent-empty">
+      <h2>從一句想法開始</h2>
+      <p>寫提示詞、看圖反推，或調用生圖工具。</p>
+      <div class="agent-starters">
+        <button type="button" data-agent-starter="ideas">給我三個方案</button>
+        <button type="button" data-agent-starter="lighting">調整光色</button>
+        <button type="button" data-agent-starter="camera">換個機位</button>
+        <button type="button" data-agent-starter="image">從圖片反推</button>
+      </div>
+    </div>`;
+  }
+  async function draftRecipe(text) {
+    const input = $("#agentInput");
+    const draft = input.value;
+    const value = draft + (draft && !draft.endsWith("\n") ? "\n" : "") + text;
+    let error = "";
+    if (state.loading || !state.chat || host.hidden) error = "請等待對話載入完畢再試。";
+    else if (typeof text !== "string" || !text.trim()) error = "沒有可加入的文字。";
+    else if (value.length > 32000) error = "草稿不能超過 32000 字。";
+    if (error) {
+      status(t(error));
+      throw Error(t(error));
+    }
+    input.value = value;
+    input.dispatchEvent(new Event("input", {bubbles:true}));
+    input.focus();
+    input.setSelectionRange(value.length, value.length);
+    status(t($("#agentModel").value ? "已加入草稿，確認後再發送。" : "請先接入聊天模型"));
+    return true;
+  }
   // Only a standalone label followed by a closed code fence can replace a field.
   // Do not include advice or interpret headings inside an example as new slots.
   function promptHeading(line) {
@@ -139,7 +177,9 @@
       if (!group) return button;
       const labels = group.labels.map(label => '<span>' + esc(label) + '</span>').join(' · ');
       const uc = engine === "novelai" && group.fields.negative ? '<span>同時關閉原 UC 預設。</span>' : '';
-      return '<div class="agent-apply-group">' + button + '<small class="agent-help"><span>只替換列出的欄位</span> · '
+      const compare = '<button type="button" data-agent-review data-agent-apply="' + index
+        + '" data-agent-engine="' + engine + '">對照</button>';
+      return '<div class="agent-apply-group">' + button + compare + '<small class="agent-help"><span>只替換列出的欄位</span> · '
         + labels + ' ' + uc + '</small></div>';
     }).join("");
   }
@@ -154,7 +194,7 @@
     }
     return {...group.fields, characters};
   }
-  async function applyMessage(content, engine) {
+  async function applyMessage(content, engine, review = false) {
     const groups = promptGroups(content);
     if (!Object.keys(groups).length) {
       await window.SodaWorkbench.applySlots({body:content}, {engine});
@@ -163,6 +203,7 @@
     const group = groups[engine];
     if (!group || group.invalid) return;
     await window.SodaWorkbench.applyPromptFields(engine, recipe => promptUpdates(recipe, group), {
+      review,
       notice: "已套用 Agent 分欄，其他提示詞欄位保持不變。",
     });
   }
@@ -175,11 +216,31 @@
       + (queued ? '' : ' hidden') + '><progress max="100" aria-label="生成進度"></progress>'
       + '<span class="agent-job-progress-message"></span></div></section>';
   }
+  // Use a specific heading and ordered list. Ordinary numbered replies stay plain text.
+  function sceneIdeas(content) {
+    const lines = String(content ?? "").trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    if (!/^###\s+[画畫]面提案$/.test(lines[0]) || ![4,5].includes(lines.length)) return null;
+    if (lines[4] && (!/[？?]$/.test(lines[4]) || /^\d+[.、)]/.test(lines[4]))) return null;
+    const choices = [];
+    for (let i=1; i<=3; i++) {
+      const match = /^([123])[.、)]\s*(.+)$/.exec(lines[i]);
+      if (!match || Number(match[1]) !== i) return null;
+      choices.push(match[2]);
+    }
+    return {choices, question:lines[4]};
+  }
+  function renderIdeas(ideas, index) {
+    const cards = ideas.choices.map((text, i) => `<button type="button" data-agent-idea="${index}:${i+1}"
+      aria-controls="agentInput"><strong>${i+1}</strong><span data-i18n-ignore>${esc(text)}</span></button>`).join("");
+    return '<div class="agent-ideas"><p class="agent-help">點選方案填入草稿，確認後再發送。</p>' + cards
+      + (ideas.question ? '<p data-i18n-ignore>' + esc(ideas.question) + '</p>' : '') + '</div>';
+  }
   function renderMessage(message, index) {
     const blocks = [];
-    const groups = message.role === "assistant" ? promptGroups(message.content, blocks) : {};
+    const ideas = message.role === "assistant" && sceneIdeas(message.content);
+    const groups = message.role === "assistant" && !ideas ? promptGroups(message.content, blocks) : {};
     const actionButtons = message.role === "assistant"
-      ? '<div class="workbench-actions">' + promptActions(groups, index)
+      ? '<div class="workbench-actions">' + (ideas ? "" : promptActions(groups, index))
         + '<button type="button" data-agent-copy="' + index + '">複製</button>'
         + '<button type="button" data-agent-save="' + index
         + '">保存至詞庫</button></div>'
@@ -194,15 +255,17 @@
       : "";
     const proposals = (message.proposals || []).map((proposal, proposalIndex) =>
       renderProposal(proposal, index, proposalIndex)).join("");
+    const body = ideas ? renderIdeas(ideas, index) : '<div class="agent-message-text" data-i18n-ignore>'
+      + formattedReply(message.content, groups, blocks) + '</div>';
     return '<article class="agent-message agent-message-' + message.role + '"><strong>'
-      + (message.role === "user" ? "你" : "Agent") + '</strong><div class="agent-message-text" data-i18n-ignore>'
-      + formattedReply(message.content, groups, blocks) + '</div>' + attachments + actionButtons + tools + proposals + '</article>';
+      + (message.role === "user" ? "你" : "Agent") + '</strong>' + body
+      + attachments + actionButtons + tools + proposals + '</article>';
   }
   function render(){
     const messages = state.chat?.messages || [];
     $("#agentMessages").innerHTML = messages.length
       ? messages.map(renderMessage).join("")
-      : '<div class="agent-empty"><h2>從一句想法開始</h2><p>寫提示詞、看圖反推，或調用生圖工具。</p></div>';
+      : emptyChat();
     $("#agentPluginStates").innerHTML = (state.chat?.plugin_states || []).map(plugin =>
       '<details class="agent-plugin-state"><summary data-i18n-ignore>' + esc(plugin.title) + '</summary><pre data-i18n-ignore>'
       + esc(JSON.stringify(plugin.projections || {error: plugin.error}, null, 2)) + '</pre></details>').join("");
@@ -312,16 +375,55 @@
   }
   async function send(retry=false) {
     if (state.busy || state.loading || !state.chat) return;
-    const text = retry ? state.chat.messages.filter(m => m.role === "user").at(-1)?.content : $("#agentInput").value.trim();
-    if (!text && (!state.assets.length || !studioSelected())) return;
-    state.busy=true;render();status("正在等待模型回覆…");
-    try{const chat=await api("/api/agent/chats/"+state.chat.id+"/messages",{text,model:$("#agentModel").value,packages:activePackages(),assets:state.assets.map(a=>a.asset_id),retry});state.chat=chat;$("#agentInput").value="";localStorage.removeItem(draftKey());state.assets=[];renderAttachments();await bootstrap();status("");}
-    catch(error){status(error.message);state.chat=await api("/api/agent/chats/"+state.chat.id).catch(()=>state.chat);}
-    finally{state.busy=false;render();}}
+    const model = $("#agentModel").value;
+    if (!model) {
+      status(t("請先接入聊天模型"));
+      $("#agentConnections").focus();
+      return;
+    }
+    const input = $("#agentInput");
+    const {edits, chat:{id}} = state;
+    const submitted = [...state.assets];
+    const previous = state.chat.messages.findLast(message => message.role === "user");
+    const text = retry ? previous?.content : input.value.trim();
+    const assets = retry ? previous?.assets || [] : submitted.map(asset => asset.asset_id);
+    if (!text && (!assets.length || !studioSelected())) return;
+    state.busy = true;
+    render();
+    status("正在等待模型回覆…");
+    try {
+      const chat = await api("/api/agent/chats/" + id + "/messages", {
+        text, model, packages:activePackages(), assets, retry,
+      });
+      if (state.chat?.id !== id) return;
+      state.chat = {...chat, packages: activePackages()};
+      // The composer stays editable while the model works. Retrying replays
+      // the failed turn, so none of the current draft belongs to that request.
+      if (!retry) {
+        if (edits === state.edits) {
+          input.value = "";
+          localStorage.removeItem(draftKey());
+        }
+        state.assets = state.assets.filter(asset => !submitted.includes(asset));
+        renderAttachments();
+      }
+      await bootstrap();
+      status("");
+    } catch (error) {
+      status(error.message);
+      state.chat = await api("/api/agent/chats/" + id).catch(() => state.chat);
+    } finally {
+      state.busy = false;
+      render();
+    }
+  }
   function renderAttachments(){localStorage.setItem(draftKey()+"-assets",JSON.stringify(state.assets));$("#agentAttachments").innerHTML=state.assets.map((asset,index)=>'<span><img class="agent-attachment-preview" src="'+esc(asset.thumbnail_url)+'" alt=""><button type="button" data-agent-remove="'+index+'">移除</button></span>').join("");}
   $("#agentComposer").addEventListener("submit",event=>{event.preventDefault();send();});$("#agentRetry").addEventListener("click",()=>send(true));
   $("#agentInput").addEventListener("keydown",event=>{if(event.key!=="Enter"||event.shiftKey||event.isComposing||event.keyCode===229)return;event.preventDefault();$("#agentComposer").requestSubmit();});
-  $("#agentInput").addEventListener("input",()=>localStorage.setItem(draftKey(),$("#agentInput").value));
+  $("#agentInput").addEventListener("input", () => {
+    state.edits++;
+    localStorage.setItem(draftKey(), $("#agentInput").value);
+  });
   $("#agentNewChat").addEventListener("click",async()=>{
     if(state.busy||state.loading)return;
     state.loading=true;render();
@@ -350,11 +452,26 @@
   $("#agentMessages").addEventListener("click",async event=>{const button=event.target.closest("button");if(!button)return;
     const chatId = state.chat?.id;
     try{
+      if (button.dataset.agentStarter) {
+        const key = button.dataset.agentStarter;
+        if (key === "image") $("#agentAttachmentFile").click();
+        else await draftRecipe(t(starters[key]));
+        return;
+      }
+      if (button.dataset.agentIdea) {
+        const [index, number] = button.dataset.agentIdea.split(":").map(Number);
+        const choice = sceneIdeas(state.chat.messages[index]?.content)?.choices[number - 1];
+        if (choice) {
+          const latest = index === state.chat.messages.length - 1;
+          await draftRecipe(latest ? String(number) : number + ". " + choice);
+        }
+        return;
+      }
       if(button.dataset.agentCopy!==undefined)await navigator.clipboard.writeText(state.chat.messages[Number(button.dataset.agentCopy)].content);
       if (button.dataset.agentApply !== undefined) {
         const content = state.chat.messages[Number(button.dataset.agentApply)].content;
         button.disabled = true;
-        try { await applyMessage(content, button.dataset.agentEngine); }
+        try { await applyMessage(content, button.dataset.agentEngine, button.dataset.agentReview !== undefined); }
         finally { button.disabled = false; }
       }
       if (button.dataset.agentSave !== undefined) {
@@ -418,5 +535,22 @@
     }
   }
   host.addEventListener("click",event=>{if(event.target.closest("[data-agent-gallery]"))window.setPromptHubView("gallery");});
-  window.SodaAgent={attach:asset=>{if(!state.assets.some(a=>a.asset_id===asset.asset_id))state.assets.push(asset);renderAttachments();},open:async()=>{await bootstrap();if(!state.chat){const id=localStorage.getItem("soda-agent-chat");if(id&&state.bootstrap.chats.some(c=>c.id===id))await openChat(id);else{const chat=await api("/api/agent/chats",{});await bootstrap();await openChat(chat.id);}}}};
+  window.SodaAgent = {
+    draftRecipe,
+    attach(asset) {
+      if (!state.assets.some(a => a.asset_id === asset.asset_id)) state.assets.push(asset);
+      renderAttachments();
+    },
+    async open() {
+      await bootstrap();
+      if (state.chat) return;
+      const id = localStorage.getItem("soda-agent-chat");
+      if (id && state.bootstrap.chats.some(c => c.id === id)) await openChat(id);
+      else {
+        const chat = await api("/api/agent/chats", {});
+        await bootstrap();
+        await openChat(chat.id);
+      }
+    },
+  };
 })();

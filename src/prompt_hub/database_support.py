@@ -69,6 +69,15 @@ CREATE TABLE IF NOT EXISTS user_marks (
 CREATE INDEX IF NOT EXISTS idx_user_marks_favorite ON user_marks(favorite);
 CREATE INDEX IF NOT EXISTS idx_user_marks_rating ON user_marks(rating);
 
+-- Stable identities survive an offline source or a full index rebuild, just like user_marks.
+CREATE TABLE IF NOT EXISTS nai_recipe_activity (
+    source_id TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    last_used TEXT,
+    group_name TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (source_id, external_id)
+);
+
 CREATE TABLE IF NOT EXISTS oc_imports (
     import_hash TEXT PRIMARY KEY,
     format_name TEXT NOT NULL,
@@ -226,18 +235,26 @@ def _to_fts_query(query: str) -> str:
 def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     result = dict(row)
     result["metadata"] = json.loads(result.pop("metadata_json") or "{}")
+    if result.get("source_id") not in NAI_RECIPE_SOURCES:
+        result.pop("nai_group", None)
     if "favorite" in result:
         result["favorite"] = bool(result["favorite"])
     return result
 
 
 def _recipe_filters(
-    source_id: str, artist: str, *, low_step_only: bool
+    source_id: str, artist: str, *, low_step_only: bool, nai_recent: bool, nai_group: str | None
 ) -> tuple[list[str], list[Any]]:
     filters: list[str] = []
     values: list[Any] = []
     artist = re.sub(r"^artist:\s*", "", artist.strip(), flags=re.IGNORECASE)
-    if source_id == NAI_ALL_RECIPES or artist or low_step_only:
+    if (
+        source_id == NAI_ALL_RECIPES
+        or artist
+        or low_step_only
+        or nai_recent
+        or nai_group is not None
+    ):
         filters.append("e.source_id IN (SELECT value FROM json_each(?))")
         values.append(json.dumps(list(NAI_RECIPE_SOURCES)))
     if artist:
@@ -249,6 +266,11 @@ def _recipe_filters(
         values.append(artist.replace("_", " "))
     if low_step_only:
         filters.append("json_extract(e.metadata_json, '$.is_low_step_style') = 1")
+    if nai_recent:
+        filters.append("na.last_used IS NOT NULL")
+    if nai_group is not None:
+        filters.append("um.favorite = 1 AND COALESCE(na.group_name, '') = ?")
+        values.append(nai_group)
     return filters, values
 
 
@@ -265,8 +287,12 @@ def _search_filters(
     eye_color: str = "",
     artist: str = "",
     low_step_only: bool = False,
+    nai_recent: bool = False,
+    nai_group: str | None = None,
 ) -> tuple[list[str], list[Any]]:
-    filters, values = _recipe_filters(source_id, artist, low_step_only=low_step_only)
+    filters, values = _recipe_filters(
+        source_id, artist, low_step_only=low_step_only, nai_recent=nai_recent, nai_group=nai_group
+    )
     for column, value in (
         ("e.kind", kind),
         ("e.source_id", "" if source_id == NAI_ALL_RECIPES else source_id),

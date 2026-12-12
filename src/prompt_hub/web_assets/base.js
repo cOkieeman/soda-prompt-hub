@@ -287,6 +287,9 @@
       const sourceKind = isRecipe ? 'style' : isSoda ? 'wildcard' : '';
       if (sourceKind && $('#kind').value !== sourceKind) $('#kind').value = '';
       $('#naiRecipeFilters').hidden = !isRecipe;
+      $('#resultsTitle').textContent = isRecipe ? '画风配方' : '提示词结果';
+      $('#query').placeholder = isRecipe ? '查编号、画风词或模型' : '例如：哥特连衣裙、兔耳、逆光';
+      globalThis.SodaPromptLibrary?.setRecipeMode(isRecipe ? source : '');
       $('#naiArtist').value = isRecipe ? saved.naiArtist ?? $('#naiArtist').value : '';
       $('#naiLowStep').checked = isRecipe && (saved.naiLowStep ?? $('#naiLowStep').checked);
       $('#sodaLineFilter').hidden = !isSoda;
@@ -529,6 +532,7 @@
       const params = new URLSearchParams({query: $('#query').value, kind: $('#kind').value, safety: $('#safety').value, source_id: $('#source').value, favorites_only: $('#favoritesOnly').getAttribute('aria-pressed'), has_visual: $('#onlyWithVisuals').getAttribute('aria-pressed'), category: $('#animadexCopyright').value, hair_color: $('#animadexHair').value, eye_color: $('#animadexEyes').value, limit: String(archivePageSize), offset: String((archivePage - 1) * archivePageSize)});
       if ($('#source').value === 'soda-wildcards') params.set('category', $('#sodaLine').value);
       if (!$('#naiRecipeFilters').hidden) {
+        globalThis.SodaPromptLibrary?.history.addParams(params);
         if ($('#naiArtist').value.trim()) params.set('artist', $('#naiArtist').value.trim());
         if ($('#naiLowStep').checked) params.set('low_step_only', 'true');
       }
@@ -578,6 +582,7 @@
       currentMode = mode;
       const characterMode = mode === 'characters';
       $('#promptFilters').hidden = characterMode;
+      if (characterMode) globalThis.SodaPromptLibrary?.setRecipeMode('');
       $('#naiRecipeFilters').hidden = true;
       $('#ocFilters').hidden = !characterMode;
       $('#favoritesOnly').hidden = characterMode;
@@ -1030,8 +1035,15 @@
     $('#source').addEventListener('change', () => handleSourceChange().catch(error => { $('#status').textContent = error.message; }));
     ['#animadexCopyright', '#animadexHair', '#animadexEyes', '#sodaLine'].forEach(selector => $(selector).addEventListener('change', searchPrompts));
     $('#ocWorld').addEventListener('change', searchCharacters);
-    $('#archivePreviousPage').addEventListener('click', async () => { if (archivePage <= 1) return; archivePage -= 1; await searchPrompts(false); $('#archivePagination').scrollIntoView({block:'nearest'}); });
-    $('#archiveNextPage').addEventListener('click', async () => { if (archivePage * archivePageSize >= archiveTotal) return; archivePage += 1; await searchPrompts(false); $('#archivePagination').scrollIntoView({block:'nearest'}); });
+    async function turnArchivePage(delta) {
+      if (archivePage + delta < 1 || (archivePage + delta - 1) * archivePageSize >= archiveTotal) return;
+      archivePage += delta;
+      await searchPrompts(false);
+      if (!$('#naiRecipeFilters').hidden) window.scrollTo({top:0, behavior:'instant'});
+      else $('#archivePagination').scrollIntoView({block:'nearest'});
+    }
+    $('#archivePreviousPage').addEventListener('click', () => turnArchivePage(-1));
+    $('#archiveNextPage').addEventListener('click', () => turnArchivePage(1));
     $('#appNavToggle').addEventListener('click', event => setNavMenu(event.currentTarget.getAttribute('aria-expanded') !== 'true'));
     document.addEventListener('keydown', event => { if (event.key === 'Escape') setNavMenu(false); });
     document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.view).catch(showNavigationError)));

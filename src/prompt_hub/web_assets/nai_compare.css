@@ -1,0 +1,98 @@
+dialog.nai-compare {
+  width: min(2100px, calc(100vw - 32px));
+  max-width: none;
+  max-height: 94dvh;
+  padding: 0;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  font: .875rem/1.45 var(--font-ui);
+}
+.nai-compare[open] { display: flex; flex-direction: column; overflow: hidden; }
+.nai-compare::backdrop { background: #090a08c9; }
+.nai-compare :is(button, summary) { cursor: pointer; }
+.nai-compare button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  background: var(--field-bg);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.nai-compare button:hover { background: var(--studio-hover); }
+.nai-compare :focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+.nai-compare-head, .nai-compare-title, .nai-compare-actions, .nai-compare-artists {
+  display: flex; gap: 8px; align-items: center;
+}
+.nai-compare-head { flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.nai-compare-head h2 { margin: 0; font: 650 1.125rem/1.3 var(--font-ui); }
+.nai-compare-head output { margin-right: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.nai-compare-head small { margin-right: auto; font-size: .8125rem; color: var(--muted); }
+.nai-compare[data-zoom="1"] .nai-compare-head small { visibility: hidden; }
+.nai-compare-zoom { display: flex; }
+.nai-compare-zoom button + button { border-left: 0; }
+.nai-compare-zoom button[aria-pressed="true"] { background: var(--acid); color: var(--on-acid); }
+.nai-compare-grid {
+  --compare-count: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--compare-count), minmax(min(252px, calc(50vw - 24px)), 1fr));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: x proximity;
+}
+.nai-compare-column {
+  display: grid;
+  grid-row: 1 / span 6;
+  grid-template-rows: subgrid;
+  min-width: 0;
+  scroll-snap-align: start;
+  overflow-wrap: anywhere;
+}
+.nai-compare-column + .nai-compare-column { border-left: 1px solid var(--line); }
+.nai-compare-column > :not(.nai-compare-photo) { min-width: 0; padding: 10px 14px; }
+.nai-compare-title { justify-content: space-between; }
+.nai-compare-title strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nai-compare-title button { flex: none; padding-inline: 8px; }
+.nai-compare-photo {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  min-width: 0;
+  height: clamp(210px, 54dvh, 900px);
+  overflow: hidden;
+  background: var(--studio-image-bg);
+  color: var(--muted);
+}
+.nai-compare-photo img { width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: contain; user-select: none; }
+.nai-compare:not([data-zoom="1"]) .nai-compare-photo[tabindex] { cursor: grab; touch-action: none; }
+.nai-compare:not([data-zoom="1"]) .nai-compare-photo[tabindex]:active { cursor: grabbing; }
+.nai-compare-actions { flex-wrap: wrap; align-content: start; }
+.nai-compare-actions button { flex: 1 0 auto; }
+.nai-compare .nai-compare-send { background: var(--signal-fill); color: var(--on-signal); }
+.nai-compare .nai-compare-send:hover { background: var(--signal-hover); }
+.nai-compare-settings, .nai-compare-artists, .nai-compare-prompt { border-top: 1px solid var(--line); }
+.nai-compare-settings b { margin-left: 8px; color: var(--signal); }
+.nai-compare-settings dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 8px 0 0; }
+.nai-compare-settings dt, .nai-compare-artists span { color: var(--muted); }
+.nai-compare-settings dd { margin: 0; text-align: right; font-family: var(--font-code); }
+.nai-compare-artists { flex-wrap: wrap; align-content: start; max-height: 9rem; overflow: auto; }
+.nai-compare-artists button { min-height: 30px; padding: 3px 7px; color: var(--signal); }
+.nai-compare-prompt pre {
+  white-space: pre-wrap; max-height: 14rem; overflow: auto; margin: 6px 0 12px;
+  font: .875rem/1.55 var(--font-code);
+}
+@media (max-width: 840px) {
+  .nai-compare-head small { display: none; }
+  .nai-compare-photo { height: clamp(160px, min(65vw, 46dvh), 490px); }
+}
+@media (max-width: 560px) {
+  dialog.nai-compare { width: calc(100vw - 8px); max-height: calc(100dvh - 8px); }
+  .nai-compare-grid { grid-template-columns: repeat(var(--compare-count), minmax(calc(50vw - 8px), 1fr)); }
+  .nai-compare-head, .nai-compare-column > :not(.nai-compare-photo) { gap: 5px; padding: 8px; }
+  .nai-compare-zoom { order: 1; width: 100%; }
+  .nai-compare-zoom button { flex: 1 0 auto; }
+  .nai-compare button { min-height: 40px; padding-inline: 7px; }
+  .nai-compare-settings dl { grid-template-columns: 1fr; gap: 0; }
+  .nai-compare-settings dd { margin: 0 0 6px; text-align: left; }
+}

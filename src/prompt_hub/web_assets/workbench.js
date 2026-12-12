@@ -107,6 +107,7 @@
   async function open(view,options={}) {
     const run=++state.serial;
     if (!await saveBeforeNavigation(run) || run!==state.serial) return;
+    window.SodaPromptLibrary?.closeDetail();
     const incoming=options.route || {view};
     const route={...incoming,view:["projects","studio"].includes(view)?"datasets":view==="comfy"?"gallery":view};
     if (view==="studio") route.step=incoming.step || "review";
@@ -226,7 +227,16 @@
   }
   // Resolve the target draft before merging prompts. In particular, Agent may be
   // open on top of a different engine's project or a dataset.
-  async function applyPromptFields(engine, buildUpdates, {manualBody = true, notice = ""} = {}) {
+  async function applyPromptFields(engine, buildUpdates, {manualBody = true, notice = "", review = false} = {}) {
+    let reviewed;
+    if (review) {
+      const serial = state.serial;
+      const draft = await api("/api/workbench/drafts/" + engine);
+      if (serial !== state.serial) return false;
+      const changes = window.SodaPromptReview.changes(engine, draft.studio, buildUpdates(draft.studio), manualBody);
+      if (!await window.SodaPromptReview.confirm(engine, changes) || serial !== state.serial) return false;
+      reviewed = JSON.stringify(changes);
+    }
     if (!await open("creative", {route:{view:"creative", engine}})) return false;
     const studio = window.SodaStudio;
     const {project, pendingDraft} = studio.current();
@@ -236,7 +246,13 @@
       }
       const patch = buildUpdates(project.studio);
       if (!patch) return false;
+        if (review && reviewed !== JSON.stringify(window.SodaPromptReview.changes(engine, project.studio, patch, manualBody))) {
+          throw new Error("草稿已更改，请重新对照后应用。");
+        }
       const updates = {...patch};
+        if (updates.characters?.some(role => role.prompt?.length > 32000)) {
+          throw new Error("单栏超过 32000 字，请精简后再应用。");
+        }
       const locked = {...project.studio.locked_values};
       for (const name of ["prefix","body","negative","suffix"]) {
         if (!Object.hasOwn(updates, name)) continue;

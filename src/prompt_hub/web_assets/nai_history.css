@@ -1,0 +1,15 @@
+#naiHistory:not([hidden]) { display:grid; gap:12px; min-width:0; }
+#naiHistory label, .nai-group-editor label {
+  display:grid; gap:6px; min-width:0; color:var(--ink); font-size:.875rem;
+}
+#naiHistory select {
+  box-sizing:border-box; width:100%; min-width:0; max-width:100%; padding:8px;
+  border:1px solid var(--line); background:var(--field-bg); color:var(--ink);
+  font:inherit; text-overflow:ellipsis;
+}
+.nai-group-editor {
+  display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px;
+  color:var(--muted); font-size:.8125rem;
+}
+.nai-group-editor label { flex:1 1 12rem; }
+.nai-group-editor button { min-height:38px; }

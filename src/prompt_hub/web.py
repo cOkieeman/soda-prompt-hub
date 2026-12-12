@@ -93,7 +93,13 @@ INDEX_HTML = INDEX_HTML.replace(
     "</head>", f"<style>{read_web_asset('library.css')}</style></head>", 1
 )
 INDEX_HTML = INDEX_HTML.replace(
-    "</body>", f"<script>{read_web_asset('library.js')}</script></body>", 1
+    "</body>",
+    "".join(
+        f"<script>{read_web_asset(name)}</script>"
+        for name in ("nai_compare.js", "nai_history.js", "nai_browser.js", "library.js")
+    )
+    + "</body>",
+    1,
 )
 INDEX_HTML = INDEX_HTML.replace(
     "</head>", f"<style>{read_web_asset('workbench.css')}</style></head>", 1
@@ -113,6 +119,7 @@ INDEX_HTML = INDEX_HTML.replace(
         for name in (
             "gallery_workbench.js",
             "online_gallery.js",
+            "prompt_review.js",
             "agent_clients.js",
             "agent.js",
             "novelai.js",
@@ -148,7 +155,19 @@ INDEX_HTML = INDEX_HTML.replace(
     "</body>", f"<script>{read_web_asset('online_gallery_viewer.js')}</script></body>", 1
 )
 INDEX_HTML = INDEX_HTML.replace(
-    "</head>", f"<style>{read_web_asset('approved_layout.css')}</style></head>", 1
+    "</head>",
+    "".join(
+        f"<style>{read_web_asset(name)}</style>"
+        for name in (
+            "approved_layout.css",
+            "nai_browser.css",
+            "nai_compare.css",
+            "nai_history.css",
+            "prompt_review.css",
+        )
+    )
+    + "</head>",
+    1,
 )
 INDEX_HTML = INDEX_HTML.replace(
     "</body>", f"<script>{read_web_asset('approved_layout.js')}</script></body>", 1

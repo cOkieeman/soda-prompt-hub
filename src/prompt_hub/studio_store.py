@@ -599,7 +599,7 @@ class StudioStore:
             project["last_step"] = project["generation"].get("studio_step", "generate")
         return projects
 
-    def generation_draft(self, backend: str) -> dict[str, Any]:
+    def generation_draft(self, backend: str, *, create: bool = True) -> dict[str, Any]:
         if backend not in {"comfyui", "novelai", "openai", "agent-openai", "agent-novelai"}:
             msg = "生圖後端有誤"
             raise StudioError(msg)
@@ -613,6 +613,8 @@ class StudioStore:
             recipe["backend"] = backend.removeprefix("agent-")
             if backend.startswith("agent-"):
                 recipe["creation_origin"] = "agent"
+            if not create:
+                return {"studio": normalize_recipe(recipe, migrate_sampling=True)}
             project = self.projects.create_project(
                 {
                     "title": {

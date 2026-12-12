@@ -149,6 +149,7 @@ __PROMPT_HUB_BASE_STYLES__  </style>
         <p class="section-label" id="searchLabel">查找提示词和视觉参考</p>
         <div class="search-box"><input id="query" type="search" aria-label="输入提示词关键词" placeholder="例如：哥特连衣裙、兔耳、逆光" autofocus></div>
         <div class="source-quick-filters" id="sourceQuickFilters" aria-label="资料来源快捷筛选"></div>
+        <button type="button" id="naiOpenFilters" aria-expanded="false" hidden>筛选</button>
         <details class="advanced-filters">
           <summary>展开高级筛选</summary>
           <div class="filters" id="promptFilters">
@@ -165,6 +166,7 @@ __PROMPT_HUB_BASE_STYLES__  </style>
         <button class="search-button" id="searchButton">查找提示词</button>
         <button class="shelf-filter" id="onlyWithVisuals" aria-pressed="false">▣ 只看有图片的资料</button>
         <button class="shelf-filter" id="favoritesOnly" aria-pressed="false">☆ 只看我的收藏</button>
+        <div id="naiHistory" hidden></div>
         <section class="oc-import-panel" id="ocImportPanel" hidden>
           <p class="section-label">从 OC Manager 导入</p>
           <input id="ocFile" type="file" accept="application/json,.json" hidden>

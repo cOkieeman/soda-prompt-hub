@@ -270,3 +270,72 @@ def test_keyword_matching_merges_fts_and_recipe_metadata_without_duplicates(sett
     assert total == 3
     assert {row["external_id"] for row in results} == {"W001", "W002", "recipe_1"}
     assert database.search("N00001", source_id="nai-recipes")[0]["external_id"] == "recipe_1"
+
+
+def test_recent_and_groups_preserve_legacy_marks_and_compose_before_paging(settings, collection):
+    database = PromptDatabase(settings.database_path)
+    service = SourceSyncService(settings, database)
+    for source_id in NAI_RECIPE_SOURCES:
+        service.map_local_source(source_id, collection)
+    assert not import_report(settings, database)["failed"]
+    white = {"source_id": WHITEBOARD, "external_id": "W001"}
+    korean_key = {"source_id": KOREAN, "external_id": "recipe_1"}
+    database.save_mark(**white, favorite=True, rating=4, note="keep")
+    group = "冷调 ' 雪"
+    with TestClient(create_app(settings)) as client:
+        endpoint = "/api/nai-recipes/"
+        assert client.get(endpoint + "groups").json() == [{"name": "", "count": 1}]
+        assert database.search(nai_group="")[0]["external_id"] == "W001"
+        assert client.put(endpoint + "group", json={**white, "group": " " + group}).json() == {
+            "nai_group": group,
+        }
+        assert not database.search(nai_recent=True)
+        for identity in (korean_key, white, korean_key):
+            assert client.post(endpoint + "use", json=identity).is_success
+        params = {"source_id": "nai-recipes", "nai_recent": True, "artist": "ink_cat", "limit": 1}
+        first = client.get("/api/search", params=params).json()
+        assert first["total"] == 2
+        assert first["results"][0]["external_id"] == "recipe_1"
+        assert not first["results"][0]["favorite"]
+        params.update(query="graphite", nai_group=group, low_step_only=True)
+        result = client.get("/api/search", params=params).json()["results"]
+        assert len(result) == 1
+        assert result[0]["nai_group"] == group
+        assert result[0]["user_rating"] == 4
+        assert result[0]["user_note"] == "keep"
+        assert client.get(endpoint + "groups", params={"source_id": KOREAN}).json() == []
+        assert client.get(endpoint + "groups").json() == [{"name": group, "count": 1}]
+        assert not database.search(nai_group="%' OR 1=1 --")
+        assert client.put(endpoint + "group", json={**white, "group": ""}).is_success
+        assert not database.search(nai_group=group)
+        assert database.search(nai_group="", nai_recent=True)
+
+
+def test_recipe_activity_survives_rebuild_and_rejects_unavailable_or_unmarked(settings, collection):
+    database = PromptDatabase(settings.database_path)
+    SourceSyncService(settings, database).map_local_source(WHITEBOARD, collection)
+    assert not import_report(settings, database)["failed"]
+    white = {"source_id": WHITEBOARD, "external_id": "W001"}
+    with TestClient(create_app(settings)) as client:
+        endpoint = "/api/nai-recipes/"
+        wrong = {**white, "source_id": "soda-wildcards"}
+        assert client.post(endpoint + "use", json=wrong).status_code == 422
+        for name in ("\n", "x" * 41):
+            assert client.put(endpoint + "group", json={**white, "group": name}).status_code == 422
+        assert client.put(endpoint + "group", json={**white, "group": "A"}).status_code == 409
+        database.save_mark(**white, favorite=True, rating=None, note="")
+        database.save_nai_activity(**white, group="A")
+        database.save_nai_activity(**white)
+        database.delete_source(WHITEBOARD)
+        assert client.post(endpoint + "use", json=white).status_code == 404
+        assert client.put(endpoint + "group", json={**white, "group": ""}).status_code == 404
+        assert not database.search(nai_recent=True)
+        assert not database.nai_groups("nai-recipes")
+        assert not import_report(settings, database)["failed"]
+        assert database.search(nai_recent=True, nai_group="A")[0]["external_id"] == "W001"
+        database.save_mark(**white, favorite=False, rating=None, note="")
+        assert not database.search(nai_group="A")
+        assert database.search(nai_recent=True)[0]["nai_group"] == ""
+        database.delete_entry(**white, purge_marks=True)
+        assert not import_report(settings, database)["failed"]
+        assert not database.search(nai_recent=True)

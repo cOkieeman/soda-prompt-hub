@@ -30,6 +30,10 @@ def create_workbench_router(  # noqa: C901, PLR0915 - FastAPI route registration
             json.loads(mapping_path.read_text(encoding="utf-8")) if mapping_path.is_file() else {}
         )
 
+    @router.get("/drafts/{backend}")
+    def preview_draft(backend: str) -> dict[str, Any]:
+        return {"studio": studio.generation_draft(backend, create=False)["studio"]}
+
     @router.post("/drafts/{backend}")
     def draft(backend: str) -> dict[str, Any]:
         return studio.generation_draft(backend)

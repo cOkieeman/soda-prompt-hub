@@ -263,6 +263,8 @@ class PromptDatabase(DatabaseOCMixin):
         eye_color: str = "",
         artist: str = "",
         low_step_only: bool = False,
+        nai_recent: bool = False,
+        nai_group: str | None = None,
         limit: int = 20,
     ) -> list[dict[str, Any]]:
         results, _total = self.search_page(
@@ -278,6 +280,8 @@ class PromptDatabase(DatabaseOCMixin):
             eye_color=eye_color,
             artist=artist,
             low_step_only=low_step_only,
+            nai_recent=nai_recent,
+            nai_group=nai_group,
             limit=limit,
         )
         return results
@@ -297,6 +301,8 @@ class PromptDatabase(DatabaseOCMixin):
         eye_color: str = "",
         artist: str = "",
         low_step_only: bool = False,
+        nai_recent: bool = False,
+        nai_group: str | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[dict[str, Any]], int]:
@@ -314,21 +320,30 @@ class PromptDatabase(DatabaseOCMixin):
             eye_color=eye_color,
             artist=artist,
             low_step_only=low_step_only,
+            nai_recent=nai_recent,
+            nai_group=nai_group,
         )
-        where = " AND ".join(filters)
-        if where:
-            where = " AND " + where
-
+        where = " AND " + " AND ".join(filters) if filters else ""
+        recipes = source_id == NAI_ALL_RECIPES or source_id in NAI_RECIPE_SOURCES
         joins = """
             JOIN sources s ON s.source_id = e.source_id
             LEFT JOIN user_marks um ON um.source_id = e.source_id AND um.external_id = e.external_id
         """
+        group_column = ""
+        if not source_id or recipes or nai_recent or nai_group is not None:
+            joins += """
+                LEFT JOIN nai_recipe_activity na
+                    ON na.source_id = e.source_id AND na.external_id = e.external_id
+            """
+            group_column = "COALESCE(na.group_name, '') AS nai_group,"
         with self.connect() as connection:
             # Keep existing FTS ranking and its substring fallback. Additional model versions
             # and catalog tags may match independently of the displayed prompt.
-            recipes = source_id == NAI_ALL_RECIPES or source_id in NAI_RECIPE_SOURCES
             extra_ids = _catalog_keyword_matches(
-                connection, source_id, query, include_soda=not (artist or low_step_only)
+                connection,
+                source_id,
+                query,
+                include_soda=not (artist or low_step_only or nai_recent or nai_group is not None),
             )
             source = "FROM entries e"
             condition = "1=1"
@@ -381,20 +396,82 @@ class PromptDatabase(DatabaseOCMixin):
             recipe_order = (
                 "json_extract(e.metadata_json, '$.rank'), e.external_id," if recipes else ""
             )
+            recent_order = "na.last_used DESC," if nai_recent else ""
             rows = connection.execute(
                 f"""
                 {prefix}
-                SELECT e.*, s.name AS source_name,
+                SELECT e.*, s.name AS source_name, {group_column}
                        COALESCE(um.favorite, 0) AS favorite, um.rating AS user_rating,
                        COALESCE(um.note, '') AS user_note, {relevance} AS relevance
                 {clause}
-                ORDER BY COALESCE(um.favorite, 0) DESC, um.rating DESC,
+                ORDER BY {recent_order} COALESCE(um.favorite, 0) DESC, um.rating DESC,
                          relevance, e.rating DESC, {recipe_order} e.id DESC
                 LIMIT ? OFFSET ?
                 """,
                 [*params, safe_limit, safe_offset],
             ).fetchall()
         return [_row_to_dict(row) for row in rows], total
+
+    def nai_groups(self, source_id: str) -> list[dict[str, Any]]:
+        sources = list(NAI_RECIPE_SOURCES) if source_id == NAI_ALL_RECIPES else [source_id]
+        if source_id != NAI_ALL_RECIPES and source_id not in NAI_RECIPE_SOURCES:
+            return []
+        with self.connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT COALESCE(na.group_name, '') AS name, COUNT(*) AS count
+                FROM user_marks um
+                JOIN entries e USING (source_id, external_id)
+                LEFT JOIN nai_recipe_activity na USING (source_id, external_id)
+                WHERE um.favorite = 1 AND um.source_id IN (SELECT value FROM json_each(?))
+                GROUP BY COALESCE(na.group_name, '') ORDER BY name COLLATE NOCASE, name
+                """,
+                (json.dumps(sources),),
+            )
+            return [dict(row) for row in rows]
+
+    def save_nai_activity(
+        self, source_id: str, external_id: str, *, group: str | None = None
+    ) -> None:
+        """Record an application, or edit only the group of an existing favorite."""
+        if source_id not in NAI_RECIPE_SOURCES:
+            raise KeyError(source_id)
+        with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            identity = (source_id, external_id)
+            entry = connection.execute(
+                """
+                SELECT um.favorite FROM entries e
+                LEFT JOIN user_marks um USING (source_id, external_id)
+                WHERE e.source_id = ? AND e.external_id = ?
+                """,
+                identity,
+            ).fetchone()
+            if entry is None:
+                raise KeyError(external_id)
+            if group is not None and not entry["favorite"]:
+                msg = "请先收藏再设置分组"
+                raise ValueError(msg)
+            record_schema_migration(connection, "nai_recipe_activity", 1, "NAI usage and groups")
+            if group is None:
+                connection.execute(
+                    """
+                    INSERT INTO nai_recipe_activity (source_id, external_id, last_used)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(source_id, external_id) DO UPDATE SET last_used=excluded.last_used
+                    """,
+                    (*identity, _now()),
+                )
+            else:
+                connection.execute(
+                    """
+                    INSERT INTO nai_recipe_activity (source_id, external_id, group_name)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(source_id, external_id) DO UPDATE SET group_name=excluded.group_name
+                    """,
+                    (*identity, group.strip()),
+                )
+            connection.commit()
 
     def source_facets(self, source_id: str) -> dict[str, list[str] | dict[str, str]]:
         with self.connect() as connection:
@@ -480,6 +557,12 @@ class PromptDatabase(DatabaseOCMixin):
             if exists is None:
                 msg = f"Unknown entry: {source_id}/{external_id}"
                 raise KeyError(msg)
+            if not favorite and source_id in NAI_RECIPE_SOURCES:
+                connection.execute(
+                    "UPDATE nai_recipe_activity SET group_name='' "
+                    "WHERE source_id=? AND external_id=?",
+                    (source_id, external_id),
+                )
             if not favorite and rating is None and not clean_note:
                 connection.execute(
                     "DELETE FROM user_marks WHERE source_id = ? AND external_id = ?",
@@ -611,6 +694,9 @@ class PromptDatabase(DatabaseOCMixin):
 
             if purge_marks:
                 connection.execute("DELETE FROM user_marks WHERE source_id = ?", (source_id,))
+                connection.execute(
+                    "DELETE FROM nai_recipe_activity WHERE source_id=?", (source_id,)
+                )
                 purged_marks = marks_count
                 retained_marks = 0
             else:
@@ -660,6 +746,10 @@ class PromptDatabase(DatabaseOCMixin):
             if purge_marks:
                 connection.execute(
                     "DELETE FROM user_marks WHERE source_id = ? AND external_id = ?",
+                    (source_id, external_id),
+                )
+                connection.execute(
+                    "DELETE FROM nai_recipe_activity WHERE source_id=? AND external_id=?",
                     (source_id, external_id),
                 )
                 purged_marks = marks_count

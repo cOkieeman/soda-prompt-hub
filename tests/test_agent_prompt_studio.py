@@ -136,10 +136,11 @@ def test_image_only_chat_receives_guidance_and_followup_keeps_choices(agent, tmp
     picture.write_bytes(b"stub")
     monkeypatch.setattr(agent.studio.gallery, "resolve_asset_path", lambda _asset: picture)
     requests = []
+    suggestions = "### 画面提案\n1. 前景逆光\n2. 低机位冷光\n3. 暖色俯视"
 
     def reply(request, **_kwargs):
         requests.append(json.loads(request.data)["messages"])
-        choices = [{"message": {"content": "1. A 2. B 3. C"}}]
+        choices = [{"message": {"content": suggestions}}]
         return io.BytesIO(json.dumps({"choices": choices}).encode())
 
     monkeypatch.setattr("prompt_hub.agent_workbench.urlopen", reply)
@@ -157,5 +158,26 @@ def test_image_only_chat_receives_guidance_and_followup_keeps_choices(agent, tmp
     assert "反推参考" in system
     assert "专项正文" not in system
     assert "零脑力" in requests[0][-1]["content"][0]["text"]
-    assert requests[1][-2]["content"] == "1. A 2. B 3. C"
+    assert "### 画面提案" in system
+    assert "每项只用一行" in system
+    assert requests[1][-2]["content"] == suggestions
     assert requests[1][-1]["content"] == "2, NAI5"
+
+
+@pytest.mark.parametrize("engine", ["comfyui", "novelai"])
+def test_review_is_read_only_before_confirming_first_draft(settings, engine):
+    path = f"/api/workbench/drafts/{engine}"
+    mapping = settings.library_root / "studio" / "generation-drafts.json"
+    projects = CreativeStore(settings.database_path)
+    with TestClient(create_app(settings)) as client:
+        before = projects.list_projects()
+        preview = client.get(path)
+        assert preview.status_code == 200
+        assert projects.list_projects() == before
+        assert not mapping.exists()
+        created = client.post(path, json={}).json()
+        assert created["studio"] == preview.json()["studio"]
+        assert mapping.is_file()
+        original = mapping.read_bytes()
+        assert client.get(path).json() == {"studio": created["studio"]}
+        assert mapping.read_bytes() == original

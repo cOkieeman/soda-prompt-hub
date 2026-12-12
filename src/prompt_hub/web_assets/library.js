@@ -24,7 +24,7 @@
   host.querySelector("main").prepend(tabs);
   const side = document.createElement("aside");
   side.className = "library-selection";
-  side.innerHTML = '<h2>当前组合 <span id="librarySelectionCount"></span></h2><div id="librarySelectionList"></div><section id="libraryDetail" class="library-detail" hidden></section><section class="library-compose"><h3>合并预览</h3><label>目标语法<select id="librarySyntax"><option value="plain">原文</option><option value="novelai">NovelAI 权重</option><option value="sd">SD 权重</option></select></label><textarea id="libraryCombined" rows="5" aria-label="组合提示词" readonly></textarea><label>插入字段<select id="librarySlot"><option value="prefix">主题／风格</option><option value="body">正文</option><option value="negative">负面</option><option value="suffix">后缀／署名</option></select></label><button type="button" id="libraryApply" class="library-apply">应用到创作台</button><p id="libraryStatus" role="status" aria-live="polite"></p></section>';
+  side.innerHTML = '<h2>当前组合 <span id="librarySelectionCount"></span></h2><div id="librarySelectionList"></div><section id="libraryDetail" class="library-detail" hidden></section><section class="library-compose"><h3>合并预览</h3><label>目标语法<select id="librarySyntax"><option value="plain">原文</option><option value="novelai">NovelAI 权重</option><option value="sd">SD 权重</option></select></label><textarea id="libraryCombined" rows="5" aria-label="组合提示词" readonly></textarea><label>插入字段<select id="librarySlot"><option value="prefix">主题／风格</option><option value="body">正文</option><option value="negative">负面</option><option value="suffix">后缀／署名</option></select></label><button type="button" id="libraryApply" class="library-apply">应用到创作台</button></section><p id="libraryStatus" role="status" aria-live="polite"></p>';
   host.appendChild(side);
   const dialog = document.createElement("dialog");
   dialog.className = "library-image-dialog";
@@ -32,13 +32,22 @@
   dialog.innerHTML = '<header><strong id="libraryImageTitle"></strong><button type="button" id="libraryImageClose">关闭</button></header><img id="libraryLargeImage" alt="">';
   document.body.appendChild(dialog);
   const find = selector => side.querySelector(selector);
-  const notice = text => { find("#libraryStatus").textContent = text; };
+  const notice = text => {
+    if (recipes.active) recipes.notify(text);
+    else find("#libraryStatus").textContent = text;
+  };
+  const recipes = window.SodaNaiBrowser.create({host, toolbar, side, inspect, sendRecipe, notice});
   function save() {
     try { localStorage.setItem("soda-library-selection-v1", JSON.stringify(selection)); }
     catch { notice("组合暂存空间已满，请先复制提示词。"); }
   }
   function combined() {
     const syntax = find("#librarySyntax").value;
+    if (selection.length && selection.every(item => item.model_family === "novelai" && isNaiSource(item.source_id))) {
+      const recipe = combineRecipes(selection, syntax);
+      return [recipe.content, ...recipe.metadata.character_artist_strings.map(
+        role => "Character " + role.slot + "\n" + role.artist_string)].filter(Boolean).join("\n\n");
+    }
     return selection.map(item => {
       const weight = Number(item.weight ?? 1);
       const content = editions(item).find(edition => edition.key === item.editionKey)?.text || item.content;
@@ -47,6 +56,13 @@
     }).join("\n\n");
   }
   function renderSelection() {
+    recipes.count(selection.length);
+    const novel = selection.length && selection.every(item => isNaiSource(item.source_id));
+    const syntax = find("#librarySyntax");
+    syntax.querySelector('option[value="sd"]').disabled = Boolean(novel);
+    if (novel && syntax.value === "sd") syntax.value = "novelai";
+    find("#librarySlot").closest("label").hidden = Boolean(novel);
+    find("#libraryApply").textContent = novel ? "只追加画风到 NovelAI" : "应用到创作台";
     find("#librarySelectionCount").textContent = String(selection.length);
     find("#librarySelectionList").innerHTML = selection.map((item,index) => '<div class="library-selection-row" data-selection-key="' + escape(key(item)) + '"><button type="button" class="library-drag" draggable="true" aria-label="拖动排序">⋮⋮</button><span>' + escape(item.title) + '</span><input type="number" min="0" max="20" step="0.05" value="' + Number(item.weight ?? 1) + '" data-library-weight aria-label="' + escape(item.title) + ' 权重"' + (find("#librarySyntax").value === "plain" ? ' disabled' : '') + '><button type="button" data-library-move="-1" aria-label="上移"' + (!index ? ' disabled' : '') + '>↑</button><button type="button" data-library-remove aria-label="移除">×</button></div>').join("") || "<p>点击素材卡片加入组合，可以选择多项。</p>";
     find("#libraryCombined").value = combined();
@@ -175,7 +191,34 @@
     }
     return updates;
   }
-  async function sendRecipe(item, button, detail) {
+  function combineRecipes(items, syntax) {
+    const styles = new Map();
+    function add(slot, text, weight) {
+      if (!text) return;
+      const style = syntax === "novelai" && weight !== 1 ? weight + "::" + text + "::" : text;
+      styles.set(slot, appendStyle(styles.get(slot), style));
+    }
+    for (const item of items) {
+      const weight = Number(item.weight ?? 1);
+      add(0, item.source_id === "nai-korean" ? item.metadata.artist_string : item.content, weight);
+      for (const role of item.metadata.character_artist_strings || []) add(role.slot, role.artist_string, weight);
+    }
+    const characters = Array.from(styles, ([slot, artist_string]) => ({slot, artist_string})).filter(role => role.slot);
+    return {content:styles.get(0) || "", metadata:{character_artist_strings:characters}};
+  }
+  async function applyRecipeMix(button) {
+    if (button.disabled) return;
+    const items = selection.slice();
+    const mix = combineRecipes(items,find("#librarySyntax").value);
+    button.disabled = true;
+    try {
+      const ok = await window.SodaWorkbench.applyPromptFields("novelai", recipe => recipeUpdates(recipe, mix, {}),
+        {manualBody:false, notice:"已追加画风组合，保留现有 UC 和参数。"});
+      if (ok) await Promise.all(items.map(item => recipes.history.record(item)));
+    } catch (error) { notice(error.message); }
+    finally { button.disabled = false; }
+  }
+  async function sendRecipe(item, button, detail, review = false) {
     if (button.disabled) return;
     button.disabled = true;
     try {
@@ -189,8 +232,9 @@
       const sample = item.source_id === "nai-korean" ? t("样图") + " " : "";
       const low = item.metadata.is_low_step_style ? ` · ${sample}${t("低步数")} ${item.metadata.steps} ${t("步")}` : "";
       const status = t("已应用画风") + low + " · " + t("质量词和 UC 会影响 NAI5 画风。未勾选的设置保持不变。");
-      await window.SodaWorkbench.applyPromptFields("novelai", recipe => recipeUpdates(recipe, item, parameters),
-        {manualBody:false, notice:status});
+      const applied = await window.SodaWorkbench.applyPromptFields("novelai", recipe => recipeUpdates(recipe, item, parameters),
+        {manualBody:false, notice:status, review});
+      if (applied) void window.SodaPromptLibrary?.history.record(item);
     } catch (error) { notice(error.message); }
     finally { button.disabled = false; }
   }
@@ -203,12 +247,13 @@
     const detail = find("#libraryDetail");
     detail.hidden = false;
     const visual = item.visuals?.[visualIndex];
-    detail.innerHTML = '<h3>' + escape(item.title) + '</h3>' + (visual ? '<img src="' + escape(visual.thumbnail_url) + '" alt="' + escape(item.title) + '"><button type="button" data-library-enlarge>查看大图</button>' : '<p>此条目暂未提供预览。</p>') + '<p>' + escape(item.source_name || item.source_id) + ' · ' + escape(item.model_family || "未标注模型") + '</p><pre>' + escape(item.content) + '</pre><details><summary>负面与来源记录</summary><pre>' + escape(item.negative_content || "") + '</pre><p>' + escape(item.category || "") + '</p>' + (item.source_url ? '<a href="' + escape(item.source_url) + '" target="_blank" rel="noreferrer">查看来源</a>' : '') + '</details><div class="library-toolbar"><button type="button" data-library-favorite>' + (item.favorite ? "已收藏" : "收藏") + '</button><button type="button" data-library-copy>复制原文</button></div><label>备注<textarea id="libraryNote" maxlength="1200" rows="3"></textarea></label><button type="button" data-library-note>保存备注</button>';
+    detail.innerHTML = '<h3>' + escape(item.title) + '</h3>' + (visual ? '<img src="' + escape(visual.thumbnail_url) + '" alt="' + escape(item.title) + '"><button type="button" data-library-enlarge>查看大图</button>' : '<p>此条目暂未提供预览。</p>') + '<p>' + escape(item.source_name || item.source_id) + ' · ' + escape(item.model_family || "未标注模型") + '</p><pre>' + escape(item.content) + '</pre><details data-library-negative><summary>负面与来源记录</summary><pre>' + escape(item.negative_content || "") + '</pre><p>' + escape(item.category || "") + '</p>' + (item.source_url ? '<a href="' + escape(item.source_url) + '" target="_blank" rel="noreferrer">查看来源</a>' : '') + '</details><div class="library-toolbar"><button type="button" data-library-favorite>' + (item.favorite ? "已收藏" : "收藏") + '</button><button type="button" data-library-copy>复制原文</button></div><label>备注<textarea id="libraryNote" maxlength="1200" rows="3"></textarea></label><button type="button" data-library-note>保存备注</button>';
     find("#libraryNote").value = noteDrafts.get(key(item)) ?? item.user_note ?? "";
     updateMarkButtons();
     if (item.model_family === "novelai" && isNaiSource(item.source_id)) {
       const prompt = detail.querySelector("pre");
       prompt.insertAdjacentHTML("beforebegin", recipeControls(item));
+      recipes.setupDetail(item, detail);
       if (item.metadata.raw_prompt) {
         prompt.insertAdjacentHTML("afterend", '<details><summary>原始提示词</summary><pre data-i18n-ignore>' + escape(item.metadata.raw_prompt) + '</pre></details>');
       }
@@ -262,6 +307,7 @@
   }
   function render(items) {
     results = items;
+    recipes.reconcile(items);
     selection = selection.map(selected => ({...selected,...(items.find(item => key(item) === key(selected)) || {})}));
     grid.innerHTML = items.map((item,index) => {
       const visual = item.visuals?.[0];
@@ -271,6 +317,23 @@
         : edition ? `<button type="button" class="library-inspect" data-library-send="${index}"><span>用作创作台正文</span> · <span data-library-edition-name>${escape(edition.name)}</span></button>` : "";
       return '<article class="library-card" data-library-key="' + escape(key(item)) + '" aria-pressed="' + selection.some(selected => key(selected) === key(item)) + '"><button type="button" class="library-card-select" data-library-index="' + index + '">' + (visual ? '<img src="' + escape(visual.thumbnail_url) + '" alt="' + escape(item.title) + '" loading="lazy" decoding="async">' : '<span class="library-no-image">暂无预览</span>') + '<strong>' + escape(item.title) + '</strong><small>' + escape(item.model_family || item.kind) + ' · ' + escape(item.source_name || item.source_id) + '</small></button><button type="button" class="library-inspect" data-library-inspect="' + index + '">查看详情</button>' + send + '</article>';
     }).join("");
+    for (const card of grid.querySelectorAll("[data-library-key]")) {
+      const item = items[Number(card.querySelector("[data-library-index]").dataset.libraryIndex)];
+      if (!isNaiSource(item.source_id)) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "nai-compare-toggle";
+      recipes.compareToggle(item, button);
+      card.appendChild(button);
+      if (recipes.active && item.metadata.artists?.length) {
+        const artists = document.createElement("div");
+        artists.className = "nai-artists";
+        const title = card.querySelector("strong");
+        title.textContent = item.title.split(" · ")[0];
+        recipes.artists(item, artists, 2);
+        card.querySelector(".library-card-select").after(artists);
+      }
+    }
     tabs.querySelectorAll("[data-library-kind]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.libraryKind === document.querySelector("#kind").value)));
     renderSelection();
   }
@@ -285,7 +348,13 @@
     const button = event.target.closest("[data-library-index],[data-library-inspect]");
     if (!button) return;
     const item = results[Number(button.dataset.libraryIndex ?? button.dataset.libraryInspect)];
-    inspect(item);
+    if (item.model_family === "novelai" && recipes.active) {
+      if (button.hasAttribute("data-library-inspect")) {
+        inspect(item);
+        recipes.open("detail", button);
+        return;
+      }
+    } else inspect(item);
     if (button.hasAttribute("data-library-inspect")) {
       const heading = find("#libraryDetail h3");
       heading.tabIndex = -1;
@@ -312,6 +381,18 @@
     find("[data-library-note]").disabled = busy;
   }
   side.addEventListener("input", event => {
+    if (event.target.matches?.("[data-library-weight]")) {
+      const input = event.target;
+      const invalid = !input.validity.valid || input.value === "";
+      input.setAttribute("aria-invalid",String(invalid));
+      find("#libraryApply").disabled = Boolean(find('[data-library-weight][aria-invalid="true"]'));
+      if (!invalid) {
+        const row = input.closest("[data-selection-key]");
+        selection.find(item => key(item) === row.dataset.selectionKey).weight = Number(input.value);
+        find("#libraryCombined").value = combined();
+        save();
+      }
+    }
     if (event.target.id === "libraryNote" && inspected) {
       const id = key(inspected);
       if (!pendingMarks.has(id) && event.target.value === (inspected.user_note || "")) noteDrafts.delete(id);
@@ -334,6 +415,15 @@
       const mark = {favorite:result.favorite, user_note:result.user_note, user_rating:result.user_rating};
       for (const entry of [item, inspected, ...results, ...selection]) {
         if (entry && key(entry) === id) Object.assign(entry, mark);
+      }
+      if (!saveNote && item.model_family === "novelai" && isNaiSource(item.source_id)) {
+        if (!mark.favorite) {
+          for (const entry of [item, inspected, ...results, ...selection]) {
+            if (entry && key(entry) === id) entry.nai_group = "";
+          }
+        }
+        if (inspected && key(inspected) === id) recipes.history.mountGroup(find(".nai-group-editor"), inspected);
+        recipes.history.refresh();
       }
       if (saveNote && noteDrafts.get(id) === note) noteDrafts.delete(id);
       if (inspected && key(inspected) === id) {
@@ -363,12 +453,6 @@
       }
     }
     if (event.target.id === "librarySyntax") renderSelection();
-    if (event.target.matches("[data-library-weight]") && event.target.validity.valid) {
-      const item = selection.find(item => key(item) === event.target.closest("[data-selection-key]").dataset.selectionKey);
-      item.weight = Number(event.target.value);
-      find("#libraryCombined").value = combined();
-      save();
-    }
   });
   side.addEventListener("click", async event => {
     const button = event.target.closest("button");
@@ -399,6 +483,14 @@
       await saveInspectedMark(button.hasAttribute("data-library-note"));
     }
     if (button.id === "libraryApply") {
+      if (selection.length && selection.every(item => item.model_family === "novelai" && isNaiSource(item.source_id))) {
+        await applyRecipeMix(button);
+        return;
+      }
+      if (selection.some(item => item.metadata?.character_artist_strings?.length)) {
+        notice("含角色画师的配方请单独与 NovelAI 画风组合，以保留角色栏。");
+        return;
+      }
       const slot = find("#librarySlot").value;
       const manualBody = slot === "body" && selection.some(item => item.source_id === "soda-wildcards");
       if (window.SodaWorkbench) await window.SodaWorkbench.applySlots({[slot]:combined()}, {manualBody});
@@ -433,5 +525,6 @@
     finally { button.disabled = false; }
   });
   renderSelection();
-  window.SodaPromptLibrary = {render, editions, defaultEdition, sendEdition, fillSodaLines};
+  window.SodaPromptLibrary = {render, editions, defaultEdition, sendEdition, fillSodaLines,
+    history:recipes.history, setRecipeMode:recipes.setRecipeMode, closeDetail:recipes.close};
 })();

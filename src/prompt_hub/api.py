@@ -117,6 +117,15 @@ class MarkUpdate(BaseModel):
     note: str = Field(default="", max_length=1200)
 
 
+class NaiRecipeKey(BaseModel):
+    source_id: Literal["nai-korean", "nai-whiteboard"]
+    external_id: str = Field(min_length=1, max_length=600)
+
+
+class NaiRecipeGroup(NaiRecipeKey):
+    group: str = Field(max_length=40, pattern=r"^[^\x00-\x1f\x7f]*$")
+
+
 class CreativeProjectInput(BaseModel):
     title: str = Field(default="未命名绘图项目", max_length=160)
     brief_zh: str = Field(default="", max_length=6000)
@@ -591,6 +600,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         eye_color: str = "",
         artist: Annotated[str, Query(max_length=200)] = "",
         low_step_only: bool = False,
+        nai_recent: bool = False,
+        nai_group: Annotated[str | None, Query(max_length=40)] = None,
         limit: Annotated[int, Query(ge=1, le=50)] = 20,
         offset: Annotated[int, Query(ge=0)] = 0,
     ) -> dict[str, Any]:
@@ -607,6 +618,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             eye_color=eye_color,
             artist=artist,
             low_step_only=low_step_only,
+            nai_recent=nai_recent,
+            nai_group=nai_group,
             limit=limit,
             offset=offset,
         )
@@ -622,6 +635,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.put("/api/marks")
     def save_mark(update: MarkUpdate) -> dict[str, Any]:
         return _save_mark(database, update)
+
+    @application.get("/api/nai-recipes/groups")
+    def nai_groups(
+        source_id: Literal["nai-recipes", "nai-korean", "nai-whiteboard"] = "nai-recipes",
+    ) -> list[dict[str, Any]]:
+        return database.nai_groups(source_id)
+
+    @application.post("/api/nai-recipes/use")
+    def record_nai_use(item: NaiRecipeKey) -> dict[str, bool]:
+        try:
+            database.save_nai_activity(item.source_id, item.external_id)
+        except KeyError as error:
+            raise HTTPException(404, "配方不存在") from error
+        return {"recorded": True}
+
+    @application.put("/api/nai-recipes/group")
+    def save_nai_group(item: NaiRecipeGroup) -> dict[str, str]:
+        try:
+            database.save_nai_activity(item.source_id, item.external_id, group=item.group)
+        except KeyError as error:
+            raise HTTPException(404, "配方不存在") from error
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+        return {"nai_group": item.group.strip()}
 
     @application.get("/api/creative/projects")
     def list_creative_projects(
