@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import sys
 from dataclasses import replace
 from unittest.mock import Mock
 
@@ -366,6 +367,70 @@ def test_caption_download_fills_defaults_and_preserves_existing_worker(tiny_inst
     assert worker["python"] == "custom/python.exe"
     assert worker["device"] == "cuda"
     assert worker["detector_model"] == "custom/sam3"
+
+
+def test_caption_settings_get_only_exposes_worker_fields(settings, monkeypatch):
+    monkeypatch.setattr("prompt_hub.background_jobs.BackgroundJobRunner.start", lambda _self: None)
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/api/studio/settings").json() == {"caption_worker": {}}
+        monkeypatch.setattr(
+            ImageProviderStore,
+            "public",
+            lambda _self: {
+                "providers": [{"id": "private-provider"}],
+                "caption_worker": {"python": sys.executable, "unexpected": "private"},
+            },
+        )
+        assert client.get("/api/studio/settings").json() == {
+            "caption_worker": {"python": sys.executable}
+        }
+
+
+def test_external_caption_directory_skips_download(tiny_installer, tmp_path, monkeypatch):
+    installer, tiny, requests, _ = tiny_installer
+    model = replace(tiny, caption_key="pixai_model")
+    monkeypatch.setattr("prompt_hub.optional_models.OPTIONAL_MODELS", (model,))
+    monkeypatch.setattr("prompt_hub.background_jobs.BackgroundJobRunner.start", lambda _self: None)
+    root = tmp_path / "shared"
+    root.mkdir()
+    for file in model.files:
+        (root / file.name).write_bytes(bytes(file.size))
+    worker = {"python": sys.executable, model.caption_key: str(root), "device": "cpu"}
+    with TestClient(create_app(installer.settings)) as client:
+        client.put("/api/studio/settings", json={"caption_worker": worker}).raise_for_status()
+        status = client.get("/api/optional-models").json()["models"][0]
+        assert status["state"] == "ready"
+        assert status["path"] == str(root)
+        assert "外部目录" in status["reason"]
+        response = client.post(f"/api/optional-models/{model.id}/install")
+        assert response.json() == {"already_installed": True, "job": None}
+    assert not installer.root(model).exists()
+    assert not (root / "optional-install.json").exists()
+    assert not installer.store.list_jobs()
+    assert requests == []
+
+
+def test_manual_caption_paths_do_not_bypass_managed_checks(tiny_installer, tmp_path):
+    installer, tiny, _, _ = tiny_installer
+    model = replace(tiny, caption_key="detector_model")
+    providers = ImageProviderStore(installer.settings.library_root)
+    root = tmp_path / "shared"
+    root.mkdir()
+    worker = {"python": sys.executable, model.caption_key: str(root)}
+    providers.save({"caption_worker": worker})
+    (root / model.files[0].name).write_bytes(bytes(model.files[0].size))
+    assert installer.model_status(model)["state"] == "missing"
+    (root / model.files[1].name).write_bytes(b"short")
+    assert installer.model_status(model)["state"] == "missing"
+    (root / model.files[1].name).write_bytes(bytes(model.files[1].size))
+    providers.save({"caption_worker": {**worker, "python": str(tmp_path / "missing")}})
+    assert installer.model_status(model)["state"] == "missing"
+    managed = installer.root(model)
+    managed.mkdir(parents=True)
+    for file in model.files:
+        (managed / file.name).write_bytes(bytes(file.size))
+    providers.save({"caption_worker": {**worker, model.caption_key: str(managed)}})
+    assert installer.model_status(model)["state"] == "unverified"
 
 
 def test_caption_model_structure_is_checked_without_inference(tmp_path):

@@ -6,6 +6,7 @@ import shutil
 import sys
 from dataclasses import dataclass
 from importlib.util import find_spec
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -33,7 +34,6 @@ from prompt_hub.web_resources import read_web_asset
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
     from prompt_hub.background_jobs import BackgroundJobStore, JobContext, JobHandler
     from prompt_hub.config import Settings
@@ -189,6 +189,26 @@ class OptionalModelInstaller:
         write_json(self.settings.library_root / "private" / "model-onboarding.json", value)
         return value
 
+    def _external_caption_root(self, model: OptionalModel, managed: Path) -> Path | None:
+        if not model.caption_key:
+            return None
+        try:
+            worker = ImageProviderStore(self.settings.library_root).public()["caption_worker"]
+            if not isinstance(worker, dict):
+                return None
+            root = Path(worker.get(model.caption_key, ""))
+            python = Path(worker.get("python", ""))
+            if (
+                not root.is_absolute()
+                or not python.is_file()
+                or root.resolve() == managed.resolve()
+            ):
+                return None
+            # External files are read-only. Never create or trust an install receipt here.
+            return root if _file_stamps(root, model) else None
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return None
+
     def model_status(self, model: OptionalModel) -> dict[str, Any]:
         state, reason = "missing", "未安装，用到时再装即可"
         root = self.settings.models_root / model.directory
@@ -215,6 +235,10 @@ class OptionalModelInstaller:
                 state, reason = "partial", "模型文件不完整，可继续安装；不会覆盖不同版本的已有文件"
         except (OSError, VisualModelError):
             state, reason = "blocked", "模型目录不可访问或含符号链接，请检查路径与权限"
+        external = self._external_caption_root(model, root)
+        if external is not None:
+            root = external
+            state, reason = "ready", "打标工作器使用外部目录，所需文件齐全且大小匹配"
         jobs = self.store.list_jobs(job_type=model.job_type, limit=1)
         job = jobs[0] if jobs else None
         return {

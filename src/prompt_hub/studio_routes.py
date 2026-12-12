@@ -334,6 +334,18 @@ def create_studio_router(  # noqa: C901, PLR0915 - FastAPI route registration ag
             model_family=target,
         )
 
+    @router.get("/settings")
+    def caption_settings() -> dict[str, dict[str, str]]:
+        worker = service.providers.public().get("caption_worker")
+        fields = ("python", "pixai_model", "detector_model", "embedder_model", "device")
+        return {
+            "caption_worker": {
+                key: worker[key]
+                for key in fields
+                if isinstance(worker, dict) and isinstance(worker.get(key), str)
+            }
+        }
+
     @router.put("/settings")
     def save_settings(values: dict[str, Any]) -> dict[str, Any]:
         return service.providers.save(values)
