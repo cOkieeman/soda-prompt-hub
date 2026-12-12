@@ -48,6 +48,7 @@ from prompt_hub.local_model import (
     organize_slots,
     revise_caption_with_model,
 )
+from prompt_hub.local_sources import NAI_RECIPE_SOURCES
 from prompt_hub.local_style_library import LocalStyleLibrary, create_local_style_router
 from prompt_hub.local_visual import (
     LocalVisualEncoder,
@@ -58,7 +59,7 @@ from prompt_hub.lora_projects import LoraProjectStore
 from prompt_hub.lora_routes import create_lora_router
 from prompt_hub.maintenance import BackupManager
 from prompt_hub.maintenance_routes import backup_job, create_maintenance_router
-from prompt_hub.media import media_type_for, resolve_media_path
+from prompt_hub.media import media_type_for, nai_thumbnail, resolve_media_path
 from prompt_hub.model_connections import MODEL_REF_PATTERN, ModelConnectionStore
 from prompt_hub.model_routes import create_model_router
 from prompt_hub.oc_manager import archive_import, build_oc_creative_seed, parse_oc_manager_json
@@ -588,6 +589,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         category: str = "",
         hair_color: str = "",
         eye_color: str = "",
+        artist: Annotated[str, Query(max_length=200)] = "",
+        low_step_only: bool = False,
         limit: Annotated[int, Query(ge=1, le=50)] = 20,
         offset: Annotated[int, Query(ge=0)] = 0,
     ) -> dict[str, Any]:
@@ -602,6 +605,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             category=category,
             hair_color=hair_color,
             eye_color=eye_color,
+            artist=artist,
+            low_step_only=low_step_only,
             limit=limit,
             offset=offset,
         )
@@ -933,7 +938,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response_class=FileResponse,
         include_in_schema=False,
     )
-    def media(source_id: str, variant: str, relative_path: str) -> FileResponse:
+    def media(source_id: str, variant: str, relative_path: str) -> Response:
         return _media_response(active_settings, source_id, variant, relative_path)
 
     @application.get(
@@ -1084,10 +1089,17 @@ def _media_response(
     source_id: str,
     variant: str,
     relative_path: str,
-) -> FileResponse:
+) -> Response:
     path = resolve_media_path(settings, source_id, variant, relative_path)
     if path is None:
         raise HTTPException(status_code=404, detail="Media not found")
+    if source_id in NAI_RECIPE_SOURCES and variant == "thumbnail":
+        data = nai_thumbnail(path)
+        if data is None:
+            raise HTTPException(status_code=404, detail="Preview unavailable")
+        return Response(
+            data, media_type="image/webp", headers={"Cache-Control": "private, no-store"}
+        )
     return FileResponse(path, media_type=media_type_for(path))
 
 

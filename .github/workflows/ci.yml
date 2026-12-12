@@ -51,7 +51,7 @@ jobs:
         run: uv run --extra moss pytest
 
       - name: Test frontend behavior
-        run: node --test tests/frontend-studio.test.cjs
+        run: node --test tests/frontend*.test.cjs
 
       - name: Build package
         run: uv build --no-sources

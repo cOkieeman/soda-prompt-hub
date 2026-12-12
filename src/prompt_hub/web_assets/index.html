@@ -176,6 +176,11 @@ __PROMPT_HUB_BASE_STYLES__  </style>
       </aside>
 
       <main>
+        <section id="naiRecipeFilters" class="nai-recipe-filters" aria-label="NovelAI 画风配方" hidden>
+          <label>画师名<input id="naiArtist" type="search" placeholder="支持部分名称" maxlength="200"></label>
+          <label class="nai-check"><input id="naiLowStep" type="checkbox">仅低步数（≤ 22 步）</label>
+          <p>质量词和 UC 都会影响 NAI5 画风。卡片只追加画风，详情中可选同步 UC 和参数。</p>
+        </section>
         <p class="archive-notice" id="archiveNotice"><strong>提示词与视觉资料库：</strong>输入服装、动作、构图、场景或画风关键词。找到合适内容后可以收藏并记录实测备注。</p>
         <div class="results-head"><h2 id="resultsTitle">提示词结果</h2><span id="status">可以开始</span></div>
         <nav class="archive-pagination" id="archivePagination" aria-label="提示词结果分页" hidden><button id="archivePreviousPage" type="button">上一页</button><span id="archivePageStatus">第 1 / 1 页</span><button id="archiveNextPage" type="button">下一页</button></nav>

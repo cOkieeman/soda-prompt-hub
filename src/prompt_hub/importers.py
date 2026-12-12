@@ -18,6 +18,7 @@ from prompt_hub import import_identities
 from prompt_hub.config import Settings
 from prompt_hub.database import EntryInput, PromptDatabase
 from prompt_hub.local_sources import (
+    NAI_RECIPE_SOURCES,
     SODA_WILDCARDS_CATALOG,
     SODA_WILDCARDS_ID,
     local_source_mapping,
@@ -26,6 +27,7 @@ from prompt_hub.local_sources import (
     soda_wildcards_root,
 )
 from prompt_hub.media import build_kisega_thumbnails
+from prompt_hub.nai_recipes import load_nai_catalog
 from prompt_hub.soda_wildcards import load_soda_catalog
 from prompt_hub.style_explorers import discover_style_explorers, load_style_entries
 
@@ -202,6 +204,20 @@ def discover_sources(
         for source in discover_style_explorers(settings)
     )
     mappings, error = local_source_mapping(settings)
+    sources.extend(
+        SourceSpec(
+            source_id=source_id,
+            name=name,
+            url="",
+            path=root / source_id,
+            license_name="Local materials",
+            notes=f"NovelAI 本地画风。读取 {filename} 和原图引用。",
+            importer="nai-recipes",
+            local_only=True,
+        )
+        for source_id, (name, filename) in NAI_RECIPE_SOURCES.items()
+        if include_unconfigured_local or source_id in mappings
+    )
     soda_root = soda_wildcards_root(settings)
     if (
         include_unconfigured_local
@@ -325,23 +341,25 @@ def import_report(
     }
 
 
-def _soda_index_state(connection: sqlite3.Connection) -> tuple[int, str, str, str]:
+def _catalog_index_state(
+    connection: sqlite3.Connection, source_id: str
+) -> tuple[int, str, str, str]:
     row = connection.execute(
         """
         SELECT (SELECT COUNT(*) FROM entries WHERE source_id = s.source_id),
                commit_hash, local_path, updated_at
         FROM sources s WHERE source_id = ?
         """,
-        (SODA_WILDCARDS_ID,),
+        (source_id,),
     ).fetchone()
     return (row[0], row[1], row[2], row[3]) if row is not None else (0, "", "", "")
 
 
 def _import_one(spec: SourceSpec, database: PromptDatabase, previous_count: int) -> dict[str, Any]:
     state = None
-    if spec.importer == SODA_WILDCARDS_ID:
+    if spec.importer in {SODA_WILDCARDS_ID, "nai-recipes"}:
         with database.connect() as connection:
-            state = _soda_index_state(connection)
+            state = _catalog_index_state(connection, spec.source_id)
         previous_count = state[0]
     outcome = {
         "source_id": spec.source_id,
@@ -357,6 +375,8 @@ def _import_one(spec: SourceSpec, database: PromptDatabase, previous_count: int)
     try:
         if spec.importer == SODA_WILDCARDS_ID:
             commit_hash, entries = load_soda_catalog(spec.path)
+        elif spec.importer == "nai-recipes":
+            commit_hash, entries = load_nai_catalog(spec.path, spec.source_id)
         else:
             commit_hash = _local_revision(spec) if spec.local_only else _git_commit(spec.path)
             entries = _load_entries(spec, commit_hash)
@@ -378,7 +398,7 @@ def _import_one(spec: SourceSpec, database: PromptDatabase, previous_count: int)
     with database.connect() as connection:
         if state is not None:
             connection.execute("BEGIN IMMEDIATE")
-            if _soda_index_state(connection) != state:
+            if _catalog_index_state(connection, spec.source_id) != state:
                 return {
                     **outcome,
                     "status": "concurrent",
@@ -396,9 +416,7 @@ def _import_one(spec: SourceSpec, database: PromptDatabase, previous_count: int)
             connection=connection,
         )
         write_entries = (
-            database.sync_source_entries
-            if spec.importer == SODA_WILDCARDS_ID
-            else database.replace_source_entries
+            database.sync_source_entries if state is not None else database.replace_source_entries
         )
         count = write_entries(spec.source_id, entries, connection=connection)
         connection.commit()

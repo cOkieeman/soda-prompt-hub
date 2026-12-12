@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from prompt_hub.local_sources import SODA_WILDCARDS_ID
+from prompt_hub.local_sources import NAI_RECIPE_SOURCES, SODA_WILDCARDS_ID
+
+NAI_ALL_RECIPES = "nai-recipes"
 
 SCHEMA = """
 PRAGMA journal_mode = WAL;
@@ -229,6 +231,27 @@ def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     return result
 
 
+def _recipe_filters(
+    source_id: str, artist: str, *, low_step_only: bool
+) -> tuple[list[str], list[Any]]:
+    filters: list[str] = []
+    values: list[Any] = []
+    artist = re.sub(r"^artist:\s*", "", artist.strip(), flags=re.IGNORECASE)
+    if source_id == NAI_ALL_RECIPES or artist or low_step_only:
+        filters.append("e.source_id IN (SELECT value FROM json_each(?))")
+        values.append(json.dumps(list(NAI_RECIPE_SOURCES)))
+    if artist:
+        # Match a single artist, never a mention in UC, a filename or unrelated tags.
+        filters.append(
+            "EXISTS (SELECT 1 FROM json_each(e.metadata_json, '$.artists') AS a "
+            "WHERE instr(lower(replace(a.value, '_', ' ')), lower(?)) > 0)"
+        )
+        values.append(artist.replace("_", " "))
+    if low_step_only:
+        filters.append("json_extract(e.metadata_json, '$.is_low_step_style') = 1")
+    return filters, values
+
+
 def _search_filters(
     *,
     kind: str,
@@ -240,12 +263,13 @@ def _search_filters(
     category: str = "",
     hair_color: str = "",
     eye_color: str = "",
+    artist: str = "",
+    low_step_only: bool = False,
 ) -> tuple[list[str], list[Any]]:
-    filters: list[str] = []
-    values: list[Any] = []
+    filters, values = _recipe_filters(source_id, artist, low_step_only=low_step_only)
     for column, value in (
         ("e.kind", kind),
-        ("e.source_id", source_id),
+        ("e.source_id", "" if source_id == NAI_ALL_RECIPES else source_id),
         ("e.safety", safety),
     ):
         if value:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import mimetypes
 import tomllib
 from pathlib import Path, PurePosixPath
@@ -9,9 +10,11 @@ from PIL import Image, ImageOps
 
 from prompt_hub.database import PromptDatabase
 from prompt_hub.local_sources import (
+    NAI_RECIPE_SOURCES,
     SODA_WILDCARDS_ID,
     mapped_catalogue_path,
     mapped_source_path,
+    nai_media_root,
 )
 from prompt_hub.style_explorers import style_media_root
 
@@ -22,6 +25,7 @@ _KISEGA_SOURCE_ID = "kisegaeningyou"
 _CLIO_SOURCE_ID = "clio-style-preview"
 _ANIMADEX_SOURCE_ID = "animadex"
 _THUMBNAIL_SIZE = (640, 640)
+_NAI_PREVIEW_PIXELS = 24_000_000
 
 # Formats this project produces must have a fixed media type. CPython's built-in MIME
 # table has no entry for .webp, so `mimetypes` only resolves it through the system
@@ -99,6 +103,43 @@ def resolve_media_path(
     return candidate
 
 
+def nai_thumbnail(path: Path) -> bytes | None:
+    """Decode only when requested. Strip embedded source metadata and never write a cache."""
+    try:
+        with Image.open(path, formats=["PNG", "WEBP", "JPEG"]) as image:
+            if image.width * image.height > _NAI_PREVIEW_PIXELS:
+                return None
+            image.thumbnail((384, 384), Image.Resampling.LANCZOS)
+            preview = ImageOps.exif_transpose(image)
+            preview.info.clear()
+            output = io.BytesIO()
+            preview.save(output, "WEBP", quality=84, method=3)
+            return output.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None
+
+
+def _nai_media_request(
+    settings: Settings, source_id: str, relative: PurePosixPath
+) -> tuple[Path, Path, str] | None:
+    # A recipe URL names an indexed row, never an arbitrary file below the library.
+    if len(relative.parts) != 1 or not settings.database_path.is_file():
+        return None
+    with PromptDatabase(settings.database_path).connect() as connection:
+        row = connection.execute(
+            """
+            SELECT s.local_path, json_extract(e.metadata_json, '$.image_paths[0]')
+            FROM entries e JOIN sources s ON s.source_id = e.source_id
+            WHERE e.source_id = ? AND e.external_id = ?
+              AND json_extract(e.metadata_json, '$.image_refs[0].path') = ?
+            """,
+            (source_id, relative.stem, relative.name),
+        ).fetchone()
+    if not row or not row[1] or relative.suffix not in {".png", ".webp", ".jpg", ".jpeg"}:
+        return None
+    return nai_media_root(Path(row[0]).resolve()), Path(row[1]), relative.suffix
+
+
 def _media_request(
     settings: Settings,
     source_id: str,
@@ -120,6 +161,8 @@ def _media_request(
             ".webp",
         )
     if variant in {"original", "thumbnail"}:
+        if source_id in NAI_RECIPE_SOURCES:
+            return _nai_media_request(settings, source_id, relative)
         return _preview_media_request(settings, source_id, relative)
     return None
 

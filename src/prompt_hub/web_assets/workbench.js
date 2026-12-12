@@ -224,6 +224,44 @@
     window.SodaStudio.setFields(updates);
     await window.SodaStudio.save();
   }
+  // Resolve the target draft before merging prompts. In particular, Agent may be
+  // open on top of a different engine's project or a dataset.
+  async function applyPromptFields(engine, buildUpdates, {manualBody = true, notice = ""} = {}) {
+    if (!await open("creative", {route:{view:"creative", engine}})) return false;
+    const studio = window.SodaStudio;
+    const {project, pendingDraft} = studio.current();
+    try {
+      if (pendingDraft || project?.studio.backend !== engine) {
+        throw new Error("请先确认创作台的草稿版本，再重新应用。");
+      }
+      const patch = buildUpdates(project.studio);
+      if (!patch) return false;
+      const updates = {...patch};
+      const locked = {...project.studio.locked_values};
+      for (const name of ["prefix","body","negative","suffix"]) {
+        if (!Object.hasOwn(updates, name)) continue;
+        if (updates[name].length > 32000) throw new Error("单栏超过 32000 字，请精简后再应用。");
+        delete locked[name];
+      }
+      if ("prefix" in updates) updates.prefix_rows = [];
+      if (manualBody && "body" in updates) updates.text_mode = "manual";
+      if (engine === "novelai" && "negative" in updates) {
+        updates.nai_uc = "none";
+        updates.nai_uc_text = "";
+      }
+      studio.setFields({...updates, locked_values:locked});
+      if (engine === "novelai") {
+        if ("body" in updates) $("#creationPositiveTab").click();
+        if (updates.characters) $("#creationCharacters").open = true;
+      }
+      await studio.save();
+      if (notice && project === studio.current().project && state.engine === engine) message(notice);
+      return true;
+    } catch (error) {
+      message(error.message, true);
+      throw error;
+    }
+  }
   async function repair(assetId) {
     const asset=await api('/api/gallery/assets/'+encodeURIComponent(assetId));
     if(state.engine==='agent'){
@@ -313,5 +351,5 @@
   });
   $("#workbenchOpenAdded").addEventListener("click",async()=>{$("#workbenchDatasetDialog").close();const view=state.returnToTagger?"tagger":"datasets";state.returnToTagger=false;await open(view,{route:view==="tagger"?{view,project:state.dataset}:{view,project:state.dataset,step:"review"}});});
   new MutationObserver(updateCanvas).observe($("#studioRecentImages"),{childList:true});
-  window.SodaWorkbench={handles:view=>["creative","gallery","datasets","tagger","projects","studio","comfy"].includes(view),open,hide:()=>{state.serial++;root.hidden=true;},saveBeforeNavigation,applySlots,addToDataset,repair};
+  window.SodaWorkbench={handles:view=>["creative","gallery","datasets","tagger","projects","studio","comfy"].includes(view),open,hide:()=>{state.serial++;root.hidden=true;},saveBeforeNavigation,applySlots,applyPromptFields,addToDataset,repair};
 })();

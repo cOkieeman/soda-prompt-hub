@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from prompt_hub.importers import SourceSpec, discover_sources, import_report
 from prompt_hub.local_sources import (
+    NAI_RECIPE_SOURCES,
     SODA_WILDCARDS_CATALOG,
     SODA_WILDCARDS_ID,
     local_source_mapping,
+    nai_catalog_path,
     save_local_source_mapping,
 )
 
@@ -53,7 +55,9 @@ class SourceSyncService:
                 row["mapping_path"] = saved.get("path", "")
                 row["mapping_data_path"] = saved.get("data_path", "")
             row["source_mode"] = "local" if spec.local_only else "remote"
-            if spec.source_id == SODA_WILDCARDS_ID and not saved and row["status"] == "missing":
+            if spec.source_id in NAI_RECIPE_SOURCES and not saved:
+                row.update(path="", status="missing", message="请选择包含索引的本地目录。")
+            elif spec.source_id == SODA_WILDCARDS_ID and not saved and row["status"] == "missing":
                 row["path"] = ""
             rows.append(row)
         return rows
@@ -140,7 +144,12 @@ class SourceSyncService:
             "kisega": ("images*/*.desc.txt",),
             "animadex": ("samples/*.csv", "config.toml", "import/characters.csv"),
         }
-        if not any(
+        if spec.source_id in NAI_RECIPE_SOURCES:
+            catalog = nai_catalog_path(path, source_id)
+            if not catalog.is_file() or not catalog.resolve().is_relative_to(path.resolve()):
+                message = f"目录中没有找到可用的 {catalog.name}，请选择图库或索引目录"
+                raise ValueError(message)
+        elif not any(
             candidate.is_file()
             for pattern in patterns[spec.importer]
             for candidate in path.glob(pattern)
@@ -159,6 +168,9 @@ class SourceSyncService:
         return {"source_id": source_id, "path": str(path), "saved": True}
 
     def use_remote_source(self, source_id: str) -> dict[str, Any]:
+        if source_id in NAI_RECIPE_SOURCES:
+            message = "NovelAI 配方仅支持本地只读目录"
+            raise ValueError(message)
         if source_id == SODA_WILDCARDS_ID:
             message = "Soda-Wildcards 仅支持本地只读目录"
             raise ValueError(message)
@@ -185,6 +197,13 @@ class SourceSyncService:
                 available = (spec.path / SODA_WILDCARDS_CATALOG).is_file()
                 if not available:
                     message = "请选择包含 dist/review_catalog.json 的词库根目录。"
+            elif spec.source_id in NAI_RECIPE_SOURCES:
+                catalog = nai_catalog_path(spec.path, spec.source_id)
+                available = catalog.is_file() and catalog.resolve().is_relative_to(
+                    spec.path.resolve()
+                )
+                if not available:
+                    message = f"请选择包含 {catalog.name} 的图库或索引目录。"
             return _result(spec, "local" if available else "missing", message=message)
         if not spec.path.is_dir():
             return _result(spec, "missing", message="本地仓库不存在")

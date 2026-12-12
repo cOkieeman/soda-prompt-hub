@@ -16,6 +16,14 @@
 #agentChats { display:grid;gap:6px;margin-bottom:24px;max-height:250px;overflow:auto; }
 #agentChats button { text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .agent-help,.agent-package small { color:var(--muted);font-size:.8125rem;line-height:1.6; }
+#agentCatalog { display:grid;gap:8px; }
+#agentCatalog button { white-space:normal;overflow-wrap:anywhere; }
+#agentStudioTip strong { color:var(--ink);margin-right:.5em; }
+.agent-apply-group { display:flex;align-items:center;flex:1 0 100%;flex-wrap:wrap;gap:6px 12px; }
+.agent-apply-group small { flex:1 1 16em; }
+.agent-prompt-slot { margin:8px 0; padding:8px 12px; border-left:2px solid var(--signal); background:var(--paper-deep); }
+.agent-prompt-slot strong { display:block; color:var(--muted); font-size:.8125rem; }
+.agent-prompt-slot pre { margin:3px 0 0; color:var(--ink); font:.9375rem/1.55 var(--font-ui); user-select:all; }
 .agent-package { display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;overflow-wrap:anywhere; }
 .agent-package small { flex-basis:100%; }
 .agent-conversation { padding:0 24px 20px;min-width:0; }

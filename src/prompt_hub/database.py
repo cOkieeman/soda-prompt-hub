@@ -11,6 +11,7 @@ from typing import Any
 from prompt_hub import import_identities
 from prompt_hub.database_oc import DatabaseOCMixin
 from prompt_hub.database_support import (
+    NAI_ALL_RECIPES,
     SCHEMA,
     EntryInput,
     _mark_dict,
@@ -20,8 +21,52 @@ from prompt_hub.database_support import (
     _search_filters,
     _to_fts_query,
 )
-from prompt_hub.local_sources import SODA_WILDCARDS_ID
+from prompt_hub.local_sources import NAI_RECIPE_SOURCES, SODA_WILDCARDS_ID
 from prompt_hub.schema_migrations import record_schema_migration
+
+
+def _catalog_keyword_matches(
+    connection: sqlite3.Connection, source_id: str, query: str, *, include_soda: bool
+) -> list[int]:
+    """Search extra metadata only for the relevant catalogs, leaving UC out of matches."""
+    if not query.strip():
+        return []
+    terms = json.dumps(_query_terms(query) or [query.strip()])
+    matches = []
+    if include_soda and source_id in {"", SODA_WILDCARDS_ID}:
+        matches = [
+            row[0]
+            for row in connection.execute(
+                """
+                SELECT id FROM entries WHERE source_id = ? AND NOT EXISTS (
+                    SELECT 1 FROM json_each(?) term WHERE NOT EXISTS (
+                        SELECT 1 FROM json_tree(entries.metadata_json) field
+                        WHERE field.type = 'text'
+                          AND instr(lower(field.value), lower(term.value)) > 0
+                    )
+                )
+                """,
+                (SODA_WILDCARDS_ID, terms),
+            )
+        ]
+    if source_id not in {"", NAI_ALL_RECIPES, *NAI_RECIPE_SOURCES}:
+        return matches
+    sources = [source_id] if source_id in NAI_RECIPE_SOURCES else list(NAI_RECIPE_SOURCES)
+    rows = connection.execute(
+        """
+        SELECT id FROM entries WHERE source_id IN (SELECT value FROM json_each(?))
+        AND NOT EXISTS (
+            SELECT 1 FROM json_each(?) term WHERE instr(lower(
+                title || ' ' || content || ' ' || category || ' ' || external_id || ' ' ||
+                json_extract(metadata_json, '$.tags', '$.artists', '$.source_model',
+                             '$.sampler', '$.noise_schedule')
+            ), lower(term.value)) = 0
+        )
+        """,
+        (json.dumps(sources), terms),
+    )
+    matches.extend(row[0] for row in rows)
+    return matches
 
 
 class PromptDatabase(DatabaseOCMixin):
@@ -216,6 +261,8 @@ class PromptDatabase(DatabaseOCMixin):
         category: str = "",
         hair_color: str = "",
         eye_color: str = "",
+        artist: str = "",
+        low_step_only: bool = False,
         limit: int = 20,
     ) -> list[dict[str, Any]]:
         results, _total = self.search_page(
@@ -229,6 +276,8 @@ class PromptDatabase(DatabaseOCMixin):
             category=category,
             hair_color=hair_color,
             eye_color=eye_color,
+            artist=artist,
+            low_step_only=low_step_only,
             limit=limit,
         )
         return results
@@ -246,6 +295,8 @@ class PromptDatabase(DatabaseOCMixin):
         category: str = "",
         hair_color: str = "",
         eye_color: str = "",
+        artist: str = "",
+        low_step_only: bool = False,
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[dict[str, Any]], int]:
@@ -261,6 +312,8 @@ class PromptDatabase(DatabaseOCMixin):
             category=category,
             hair_color=hair_color,
             eye_color=eye_color,
+            artist=artist,
+            low_step_only=low_step_only,
         )
         where = " AND ".join(filters)
         if where:
@@ -273,23 +326,10 @@ class PromptDatabase(DatabaseOCMixin):
         with self.connect() as connection:
             # Keep existing FTS ranking and its substring fallback. Additional model versions
             # and catalog tags may match independently of the displayed prompt.
-            extra_ids = []
-            if query and source_id in {"", SODA_WILDCARDS_ID}:
-                extra_ids = [
-                    row[0]
-                    for row in connection.execute(
-                        """
-                        SELECT id FROM entries WHERE source_id = ? AND NOT EXISTS (
-                            SELECT 1 FROM json_each(?) term WHERE NOT EXISTS (
-                                SELECT 1 FROM json_tree(entries.metadata_json) field
-                                WHERE field.type = 'text'
-                                  AND instr(lower(field.value), lower(term.value)) > 0
-                            )
-                        )
-                        """,
-                        (SODA_WILDCARDS_ID, json.dumps(_query_terms(query) or [query.strip()])),
-                    )
-                ]
+            recipes = source_id == NAI_ALL_RECIPES or source_id in NAI_RECIPE_SOURCES
+            extra_ids = _catalog_keyword_matches(
+                connection, source_id, query, include_soda=not (artist or low_step_only)
+            )
             source = "FROM entries e"
             condition = "1=1"
             relevance = "999.0"
@@ -338,6 +378,9 @@ class PromptDatabase(DatabaseOCMixin):
                 total = connection.execute(f"{prefix} SELECT COUNT(*) {clause}", params).fetchone()[
                     0
                 ]
+            recipe_order = (
+                "json_extract(e.metadata_json, '$.rank'), e.external_id," if recipes else ""
+            )
             rows = connection.execute(
                 f"""
                 {prefix}
@@ -346,7 +389,7 @@ class PromptDatabase(DatabaseOCMixin):
                        COALESCE(um.note, '') AS user_note, {relevance} AS relevance
                 {clause}
                 ORDER BY COALESCE(um.favorite, 0) DESC, um.rating DESC,
-                         relevance, e.rating DESC, e.id DESC
+                         relevance, e.rating DESC, {recipe_order} e.id DESC
                 LIMIT ? OFFSET ?
                 """,
                 [*params, safe_limit, safe_offset],

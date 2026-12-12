@@ -11,6 +11,7 @@
   mode.insertAdjacentHTML("beforeend",'<option value="mixed">逐圖參考設定</option><option value="infill">局部重繪</option><option value="outpaint">擴圖</option>');
   const parameters=document.createElement("div");parameters.className="studio-control-row";
   parameters.innerHTML='<label>採樣器<select data-recipe="sampler"><option value="k_euler_ancestral">Euler Ancestral</option><option value="k_euler">Euler</option><option value="k_dpmpp_2m">DPM++ 2M</option><option value="k_dpmpp_sde">DPM++ SDE</option><option value="k_dpmpp_2m_sde">DPM++ 2M SDE</option><option value="ddim_v3">DDIM</option></select></label><label>噪聲調度<select data-recipe="noise_schedule"><option value="karras">Karras</option><option value="native">Native</option><option value="exponential">Exponential</option><option value="polyexponential">Polyexponential</option></select></label><label>CFG Rescale<input type="number" min="0" max="1" step="0.05" data-recipe="cfg_rescale"></label>';
+  parameters.querySelector('[data-recipe="sampler"]').add(new Option("DPM++ 2S Ancestral", "k_dpmpp_2s_ancestral"));
   content.appendChild(parameters);
   const advanced=document.createElement("div");advanced.className="studio-checks";
   advanced.innerHTML='<label><input type="checkbox" data-nai-check="smea">SMEA</label><label><input type="checkbox" data-nai-check="smea_dyn">SMEA DYN</label><label><input type="checkbox" data-nai-check="decrisp">Decrisp</label>';

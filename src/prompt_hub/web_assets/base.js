@@ -237,9 +237,13 @@
       const product = version.product || {};
       $('#homeProgramVersion').textContent = `${product.version || '无法识别'} · ${product.release_channel_label || '版本未知'}`;
       $('#homeReleaseIdentity').textContent = `Soda Prompt Hub ${product.version || ''}（${product.release_channel_label || '版本未知'}）：`;
-      $('#source').innerHTML = '<option value="">全部来源</option>' + sources.map(s => `<option value="${escapeHtml(s.source_id)}">${escapeHtml(s.name)}</option>`).join('');
+      const recipes = sources.filter(item => isNaiSource(item.source_id));
+      const choices = recipes.length > 1
+        ? [{source_id:'nai-recipes', name:'全部 NAI 配方'}, ...recipes, ...sources.filter(item => !isNaiSource(item.source_id))]
+        : sources;
+      $('#source').innerHTML = '<option value="">全部来源</option>' + choices.map(s => `<option value="${escapeHtml(s.source_id)}">${escapeHtml(s.name)}</option>`).join('');
       if ([...$('#source').options].some(option => option.value === selectedSource)) $('#source').value = selectedSource;
-      renderSourceQuickFilters(sources);
+      renderSourceQuickFilters(choices);
       sourceSyncUi.indexed = sources;
       if(sourceSyncUi.sources.length) renderSourceRows();
       $('#sourceList').innerHTML = '<p class="section-label">资料来源</p>' + sources.map(s => `<div class="source-row"><span>${escapeHtml(s.name)}</span><span>${formatNumber(s.entry_count)}</span></div>`).join('');
@@ -279,6 +283,12 @@
       ++archiveSearchRun;
       if (resetPage) archivePage = 1;
       const isAnimadex = source === 'animadex', isSoda = source === 'soda-wildcards';
+      const isRecipe = ['nai-whiteboard', 'nai-korean', 'nai-recipes'].includes(source);
+      const sourceKind = isRecipe ? 'style' : isSoda ? 'wildcard' : '';
+      if (sourceKind && $('#kind').value !== sourceKind) $('#kind').value = '';
+      $('#naiRecipeFilters').hidden = !isRecipe;
+      $('#naiArtist').value = isRecipe ? saved.naiArtist ?? $('#naiArtist').value : '';
+      $('#naiLowStep').checked = isRecipe && (saved.naiLowStep ?? $('#naiLowStep').checked);
       $('#sodaLineFilter').hidden = !isSoda;
       if (!isSoda) $('#sodaLine').value = '';
       $('#animadexFilters').hidden = !isAnimadex;
@@ -395,7 +405,9 @@
       window.promptHubPresetSourceIds = new Set(sourceSyncUi.sources.map(item=>item.source_id));
       $('#sourceSyncList').innerHTML = sourceSyncUi.sources.map(item => {
         const last = history.get(item.source_id), indexed = (sourceSyncUi.indexed || []).find(source=>source.source_id===item.source_id);
-        const action = !item.local_only && item.status === 'missing' ? `<button class="source-sync-fetch" data-clone-source="${escapeHtml(item.source_id)}">下载资料库</button>` : !item.local_only && item.status === 'ready' ? `<button class="source-sync-fetch" data-update-source="${escapeHtml(item.source_id)}">检查更新</button>` : '';
+        const action = item.local_only && item.status === 'local'
+          ? `<button class="source-sync-fetch" data-update-source="${escapeHtml(item.source_id)}">刷新本地资料</button>`
+          : !item.local_only && item.status === 'missing' ? `<button class="source-sync-fetch" data-clone-source="${escapeHtml(item.source_id)}">下载资料库</button>` : !item.local_only && item.status === 'ready' ? `<button class="source-sync-fetch" data-update-source="${escapeHtml(item.source_id)}">检查更新</button>` : '';
         const mapping = `<button class="source-sync-fetch" data-map-source="${escapeHtml(item.source_id)}">选择来源</button>`;
         const label = item.local_only && item.status === 'missing' ? '映射目录未连接' : labels[item.status] || item.status;
         const time = indexed?.updated_at ? `最近读取：${new Date(indexed.updated_at).toLocaleString()}` : '尚未建立索引';
@@ -408,20 +420,29 @@
       if(oldSelection) mappingSelect.value=oldSelection;
       else fillMappingForm();
       $('#sourceSyncList').querySelectorAll('[data-map-source]').forEach(button=>button.addEventListener('click',()=>{
-        mappingSelect.value=button.dataset.mapSource; fillMappingForm(); $('#sourceMappingEditor').open=true; $('#sourceMappingMode').focus();
+        mappingSelect.value=button.dataset.mapSource; fillMappingForm(); $('#sourceMappingEditor').open=true;
+        ($('#sourceMappingMode').disabled ? $('#sourceMappingPath') : $('#sourceMappingMode')).focus();
       }));
       $('#sourceSyncList').querySelectorAll('[data-clone-source]').forEach(button => button.addEventListener('click',() => cloneSource(button.dataset.cloneSource,button)));
       $('#sourceSyncList').querySelectorAll('[data-update-source]').forEach(button => button.addEventListener('click',() => syncPublicSources(button.dataset.updateSource,button)));
       lockSourceActions();
     }
 
+    function isNaiSource(id) {
+      return id === 'nai-whiteboard' || id === 'nai-korean';
+    }
+
     function fillMappingForm() {
       const item=sourceSyncUi.sources.find(source=>source.source_id===$('#sourceMappingSource').value);
       $('#sourceMappingMode').value=item?.local_only?'local':'remote';
-      $('#sourceMappingMode').disabled = item?.source_id === 'soda-wildcards';
-      $('#sourceMappingPath').value=item?.mapping_path || (item?.local_only?item.path:'');
+      const recipe = isNaiSource(item?.source_id);
+      const sibling = recipe && sourceSyncUi.sources.find(s => isNaiSource(s.source_id) && s.mapping_path);
+      $('#sourceMappingMode').disabled = recipe || item?.source_id === 'soda-wildcards';
+      $('#sourceMappingPath').value=item?.mapping_path || sibling?.mapping_path || (item?.local_only?item.path:'');
       $('#sourceMappingDataPath').value=item?.mapping_data_path || item?.data_path || '';
-      $('#sourceMappingUrl').textContent = item?.source_id === 'soda-wildcards'
+      $('#sourceMappingUrl').textContent = recipe
+        ? '选择 05_nai 或 00_整理索引 目录。两个配方库可共用路径，原图仅按需读取。'
+        : item?.source_id === 'soda-wildcards'
         ? '选择包含 dist/review_catalog.json 的 Soda-Wildcards 根目录。' : `GitHub URL：${item?.url || ''}`;
       updateSourceModeFields();
       $('#sourceMappingMessage').textContent='';
@@ -501,11 +522,16 @@
       if (resetPage) archivePage = 1;
       if(currentMode==='prompts') {
         const filters = {favorite:$('#favoritesOnly').getAttribute('aria-pressed'), visual:$('#onlyWithVisuals').getAttribute('aria-pressed'), page:archivePage};
-        for (const id of ['query','kind','safety','source','sodaLine','animadexCopyright','animadexHair','animadexEyes']) filters[id] = $('#'+id).value;
+        for (const id of ['query','kind','safety','source','sodaLine','animadexCopyright','animadexHair','animadexEyes','naiArtist']) filters[id] = $('#'+id).value;
+        filters.naiLowStep = Boolean($('#naiLowStep').checked);
         try { sessionStorage.setItem('soda-prompt-filters', JSON.stringify(filters)); } catch {}
       }
       const params = new URLSearchParams({query: $('#query').value, kind: $('#kind').value, safety: $('#safety').value, source_id: $('#source').value, favorites_only: $('#favoritesOnly').getAttribute('aria-pressed'), has_visual: $('#onlyWithVisuals').getAttribute('aria-pressed'), category: $('#animadexCopyright').value, hair_color: $('#animadexHair').value, eye_color: $('#animadexEyes').value, limit: String(archivePageSize), offset: String((archivePage - 1) * archivePageSize)});
       if ($('#source').value === 'soda-wildcards') params.set('category', $('#sodaLine').value);
+      if (!$('#naiRecipeFilters').hidden) {
+        if ($('#naiArtist').value.trim()) params.set('artist', $('#naiArtist').value.trim());
+        if ($('#naiLowStep').checked) params.set('low_step_only', 'true');
+      }
       const data = await fetchJsonWithTimeout('/api/search?' + params);
       if (run !== archiveSearchRun || currentMode === 'characters') return;
       currentResults = data.results;
@@ -552,6 +578,7 @@
       currentMode = mode;
       const characterMode = mode === 'characters';
       $('#promptFilters').hidden = characterMode;
+      $('#naiRecipeFilters').hidden = true;
       $('#ocFilters').hidden = !characterMode;
       $('#favoritesOnly').hidden = characterMode;
       $('#onlyWithVisuals').hidden = characterMode;
@@ -980,6 +1007,24 @@
 
     $('#searchButton').addEventListener('click', runSearch);
     $('#query').addEventListener('keydown', event => { if (event.key === 'Enter') runSearch(); });
+    let artistTimer;
+    $('#naiArtist').addEventListener('input', event => {
+      clearTimeout(artistTimer);
+      if (event.isComposing) return;
+      const lastSearch = archiveSearchRun;
+      artistTimer = setTimeout(() => {
+        if (currentMode === 'prompts' && lastSearch === archiveSearchRun && !$('#naiRecipeFilters').hidden) {
+          runSearch().catch(error => { $('#status').textContent = error.message; });
+        }
+      }, 250);
+    });
+    $('#naiArtist').addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        clearTimeout(artistTimer);
+        runSearch().catch(error => { $('#status').textContent = error.message; });
+      }
+    });
+    $('#naiLowStep').addEventListener('change', searchPrompts);
     $('#kind').addEventListener('change', searchPrompts);
     $('#safety').addEventListener('change', searchPrompts);
     $('#source').addEventListener('change', () => handleSourceChange().catch(error => { $('#status').textContent = error.message; }));

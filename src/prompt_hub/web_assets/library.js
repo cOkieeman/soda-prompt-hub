@@ -101,6 +101,99 @@
     }
     select.value = Array.from(select.options).some(option => option.value === selected) ? selected : "";
   }
+  function recipeParameters(item) {
+    const meta = item.metadata;
+    return [
+      ["negative", "替换 UC 并关闭原 UC 预设", item.negative_content],
+      ["steps", "步数", meta.steps, Number.isInteger(meta.steps) && meta.steps > 0 && meta.steps <= 200],
+      ["sampler", "采样器", meta.sampler],
+      ["cfg", "CFG", meta.scale, Number.isFinite(meta.scale) && meta.scale >= 0 && meta.scale <= 30],
+      ["noise_schedule", "噪声调度", meta.noise_schedule],
+      ["cfg_rescale", "CFG Rescale", meta.cfg_rescale, Number.isFinite(meta.cfg_rescale) && meta.cfg_rescale >= 0 && meta.cfg_rescale <= 1],
+    ].filter(([, , value]) => value != null && value !== "").map(([key, label, value, valid = true]) => {
+      if (key === "sampler" || key === "noise_schedule") {
+        valid = Array.from(document.querySelector(`select[data-recipe="${key}"]`).options).some(option => option.value === value);
+      }
+      return {key, label, value, valid};
+    });
+  }
+  function recipeBadge(item) {
+    const {steps, is_low_step_style: low, character_artist_strings: roles} = item.metadata;
+    const badges = [];
+    if (steps) {
+      const sample = item.source_id === "nai-korean" ? "<span>样图</span> " : "";
+      badges.push(sample + (low ? "<b>低步数</b> " : "") + escape(steps) + " <span>步</span>");
+    }
+    if (item.negative_content) badges.push("<span>独立 UC</span>");
+    if (roles?.length) badges.push("<span>含角色画师</span>");
+    return badges.join(" · ");
+  }
+  function recipeControls(item) {
+    const meta = item.metadata;
+    const options = recipeParameters(item).map(({key, label, value, valid}) =>
+      `<label class="nai-check"><input type="checkbox" data-nai-sync="${key}" ${valid ? "" : "disabled"}>
+        <span>${escape(label)}</span>${key === "negative" ? "" : `<code>${escape(value)}</code>`}
+        ${valid ? "" : "<span>仅供查看</span>"}</label>`
+    ).join("");
+    const roles = (meta.character_artist_strings || []).map(role =>
+      `<details><summary>Character ${escape(role.slot)}</summary><pre data-i18n-ignore>${escape(role.artist_string)}</pre></details>`
+    ).join("");
+    return `<section class="library-nai">
+      <div class="nai-badges">${recipeBadge(item)}</div>
+      <small data-i18n-ignore>${escape(meta.source_model)}</small>
+      ${roles ? "<span>角色画师追加到对应角色栏。</span>" + roles : ""}
+      ${options ? '<fieldset><legend>同步到草稿（可选）</legend>' + options + '</fieldset>' : ""}
+      <small>质量词和 UC 会影响 NAI5 画风。未勾选的设置保持不变。</small>
+      <button class="library-apply" type="button" data-library-nai>应用到 NovelAI 创作台</button>
+    </section>`;
+  }
+  function appendStyle(existing, style) {
+    const current = (existing || "").trimEnd();
+    if (!current) return style;
+    if (current === style || current.endsWith("\n" + style)) return current;
+    return current + (current.endsWith(",") ? "\n" : ",\n") + style;
+  }
+  function recipeUpdates(recipe, item, parameters) {
+    const meta = item.metadata;
+    const updates = {...parameters};
+    const base = item.source_id === "nai-korean" ? meta.artist_string : item.content;
+    if (base) updates.body = appendStyle(recipe.body, base);
+    if (meta.character_artist_strings?.length) {
+      const characters = [...recipe.characters];
+      const roles = [...meta.character_artist_strings].sort((a, b) => a.slot - b.slot);
+      for (const {slot, artist_string: style} of roles) {
+        if (!Number.isInteger(slot) || slot < 1 || slot > 6) throw Error("角色编号须为 1 至 6。");
+        while (characters.length < slot) {
+          const number = characters.length + 1;
+          characters.push({id:crypto.randomUUID(), name:"Character " + number, prompt:"", negative:"",
+            enabled:number === slot, x:.5, y:.5});
+        }
+        const previous = characters[slot - 1];
+        characters[slot - 1] = {...previous, prompt:appendStyle(previous.prompt, style)};
+      }
+      updates.characters = characters;
+    }
+    return updates;
+  }
+  async function sendRecipe(item, button, detail) {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const parameters = {};
+      if (detail) {
+        for (const {key, value, valid} of recipeParameters(item)) {
+          if (valid && detail.querySelector(`[data-nai-sync="${key}"]`).checked) parameters[key] = value;
+        }
+      }
+      const t = text => window.promptHubI18n?.t(text) || text;
+      const sample = item.source_id === "nai-korean" ? t("样图") + " " : "";
+      const low = item.metadata.is_low_step_style ? ` · ${sample}${t("低步数")} ${item.metadata.steps} ${t("步")}` : "";
+      const status = t("已应用画风") + low + " · " + t("质量词和 UC 会影响 NAI5 画风。未勾选的设置保持不变。");
+      await window.SodaWorkbench.applyPromptFields("novelai", recipe => recipeUpdates(recipe, item, parameters),
+        {manualBody:false, notice:status});
+    } catch (error) { notice(error.message); }
+    finally { button.disabled = false; }
+  }
   function inspect(item) {
     const available = editions(item);
     if (inspected !== item) {
@@ -113,6 +206,13 @@
     detail.innerHTML = '<h3>' + escape(item.title) + '</h3>' + (visual ? '<img src="' + escape(visual.thumbnail_url) + '" alt="' + escape(item.title) + '"><button type="button" data-library-enlarge>查看大图</button>' : '<p>此条目暂未提供预览。</p>') + '<p>' + escape(item.source_name || item.source_id) + ' · ' + escape(item.model_family || "未标注模型") + '</p><pre>' + escape(item.content) + '</pre><details><summary>负面与来源记录</summary><pre>' + escape(item.negative_content || "") + '</pre><p>' + escape(item.category || "") + '</p>' + (item.source_url ? '<a href="' + escape(item.source_url) + '" target="_blank" rel="noreferrer">查看来源</a>' : '') + '</details><div class="library-toolbar"><button type="button" data-library-favorite>' + (item.favorite ? "已收藏" : "收藏") + '</button><button type="button" data-library-copy>复制原文</button></div><label>备注<textarea id="libraryNote" maxlength="1200" rows="3"></textarea></label><button type="button" data-library-note>保存备注</button>';
     find("#libraryNote").value = noteDrafts.get(key(item)) ?? item.user_note ?? "";
     updateMarkButtons();
+    if (item.model_family === "novelai" && isNaiSource(item.source_id)) {
+      const prompt = detail.querySelector("pre");
+      prompt.insertAdjacentHTML("beforebegin", recipeControls(item));
+      if (item.metadata.raw_prompt) {
+        prompt.insertAdjacentHTML("afterend", '<details><summary>原始提示词</summary><pre data-i18n-ignore>' + escape(item.metadata.raw_prompt) + '</pre></details>');
+      }
+    }
     if (available.length) {
       const metadata = item.metadata;
       const prompt = detail.querySelector("pre");
@@ -166,7 +266,9 @@
     grid.innerHTML = items.map((item,index) => {
       const visual = item.visuals?.[0];
       const edition = editionFor(item);
-      const send = edition ? `<button type="button" class="library-inspect" data-library-send="${index}"><span>用作创作台正文</span> · <span data-library-edition-name>${escape(edition.name)}</span></button>` : "";
+      const send = isNaiSource(item.source_id)
+        ? `<div class="nai-badges">${recipeBadge(item)}</div><button type="button" class="library-inspect library-nai-send" data-library-send="${index}">追加到 NovelAI</button>`
+        : edition ? `<button type="button" class="library-inspect" data-library-send="${index}"><span>用作创作台正文</span> · <span data-library-edition-name>${escape(edition.name)}</span></button>` : "";
       return '<article class="library-card" data-library-key="' + escape(key(item)) + '" aria-pressed="' + selection.some(selected => key(selected) === key(item)) + '"><button type="button" class="library-card-select" data-library-index="' + index + '">' + (visual ? '<img src="' + escape(visual.thumbnail_url) + '" alt="' + escape(item.title) + '" loading="lazy" decoding="async">' : '<span class="library-no-image">暂无预览</span>') + '<strong>' + escape(item.title) + '</strong><small>' + escape(item.model_family || item.kind) + ' · ' + escape(item.source_name || item.source_id) + '</small></button><button type="button" class="library-inspect" data-library-inspect="' + index + '">查看详情</button>' + send + '</article>';
     }).join("");
     tabs.querySelectorAll("[data-library-kind]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.libraryKind === document.querySelector("#kind").value)));
@@ -175,7 +277,9 @@
   grid.addEventListener("click", async event => {
     const send = event.target.closest("[data-library-send]");
     if (send) {
-      await sendEdition(editionFor(results[Number(send.dataset.librarySend)]), send);
+      const item = results[Number(send.dataset.librarySend)];
+      if (isNaiSource(item.source_id)) await sendRecipe(item, send);
+      else await sendEdition(editionFor(item), send);
       return;
     }
     const button = event.target.closest("[data-library-index],[data-library-inspect]");
@@ -290,6 +394,7 @@
     }
     if (button.hasAttribute("data-library-copy")) navigator.clipboard.writeText(editionFor(inspected)?.text || inspected.content).catch(error => notice(error.message));
     if (button.hasAttribute("data-library-send-edition")) await sendEdition(editionFor(inspected), button);
+    if (button.hasAttribute("data-library-nai")) await sendRecipe(inspected, button, find("#libraryDetail"));
     if (button.hasAttribute("data-library-favorite") || button.hasAttribute("data-library-note")) {
       await saveInspectedMark(button.hasAttribute("data-library-note"));
     }

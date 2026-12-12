@@ -3,11 +3,169 @@
   const $=selector=>document.querySelector(selector);
   const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const host=$("#workbenchAgentHost");
-  host.innerHTML='<div class="agent-layout"><aside class="agent-sidebar"><header class="workbench-heading"><h2>對話</h2><button type="button" id="agentNewChat">新對話</button></header><div id="agentChats"></div><details open><summary>預設與插件</summary><label class="studio-upload-button">安裝預設／Skill<input type="file" id="agentPackageFile" accept=".zip,.md,.txt,.json,.js,.mjs"></label><details><summary>推薦預設</summary><div id="agentCatalog"></div></details><div id="agentPackages"></div><div id="agentPluginStates"></div><p class="agent-help">勾選預設後，Agent 可讀取指南並調用附帶工具。</p></details></aside><section class="agent-conversation"><div class="agent-controls"><label>聊天模型<select id="agentModel"></select></label><label>生圖工具<select id="agentImageProvider"></select></label><button type="button" id="agentConnections">管理連線</button></div><div id="agentMessages" class="agent-messages" aria-live="polite"></div><form id="agentComposer"><label class="sr-only" for="agentInput">訊息</label><textarea id="agentInput" rows="4" placeholder="描述想要的畫面，或加入圖片反推提示詞。"></textarea><div id="agentAttachments" class="workbench-actions"></div><div class="workbench-actions"><label class="studio-upload-button">加入圖片<input type="file" id="agentAttachmentFile" accept="image/png,image/jpeg,image/webp"></label><button type="submit" id="agentSend" class="studio-primary">發送</button><button type="button" id="agentRetry" hidden>重試上一則</button></div></form><p id="agentStatus" role="status"></p></section></div>';
+  host.innerHTML = `<div class="agent-layout">
+    <aside class="agent-sidebar">
+      <header class="workbench-heading"><h2>對話</h2><button type="button" id="agentNewChat">新對話</button></header>
+      <div id="agentChats"></div>
+      <details open>
+        <summary>預設與插件</summary>
+        <label class="studio-upload-button">安裝預設／Skill<input type="file" id="agentPackageFile" accept=".zip,.md,.txt,.json,.js,.mjs"></label>
+        <details>
+          <summary>推薦預設</summary>
+          <div id="agentCatalog"></div>
+        </details>
+        <div id="agentPackages"></div><div id="agentPluginStates"></div>
+        <p class="agent-help">勾選預設後，Agent 可讀取指南並調用附帶工具。</p>
+      </details>
+    </aside>
+    <section class="agent-conversation">
+      <div class="agent-controls">
+        <label>聊天模型<select id="agentModel"></select></label>
+        <label>生圖工具<select id="agentImageProvider"></select></label>
+        <button type="button" id="agentConnections">管理連線</button>
+      </div>
+      <div id="agentMessages" class="agent-messages" aria-live="polite"></div>
+      <form id="agentComposer">
+        <label class="sr-only" for="agentInput">訊息</label>
+        <div id="agentStudioTip" class="agent-help" hidden>
+          <strong>零腦力模式</strong>
+          <span>說「畫個夏天」或只發一張圖。收到三個光色和鏡頭方案後，回「2，Anima」就能取得分欄提示詞。</span>
+        </div>
+        <textarea id="agentInput" rows="4" placeholder="描述想要的畫面，或加入圖片反推提示詞。"></textarea>
+        <div id="agentAttachments" class="workbench-actions"></div>
+        <div class="workbench-actions">
+          <label class="studio-upload-button">加入圖片<input type="file" id="agentAttachmentFile" accept="image/png,image/jpeg,image/webp"></label>
+          <button type="submit" id="agentSend" class="studio-primary">發送</button>
+          <button type="button" id="agentRetry" hidden>重試上一則</button>
+        </div>
+      </form>
+      <p id="agentStatus" role="status"></p>
+    </section>
+  </div>`;
   const state={bootstrap:null,chat:null,busy:false,loading:false,run:0,assets:[],polls:new Map()};
   async function api(path,body,method="POST",raw=false){const response=await fetch(path,{method:body===undefined?"GET":method,headers:raw?{"Content-Type":"application/octet-stream"}:{"Content-Type":"application/json"},body:body===undefined?undefined:raw?body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:"請求失敗");return data;}
   function status(value){$("#agentStatus").textContent=value;}
   function draftKey(){return "soda-agent-input-"+(state.chat?.id||"new");}
+  // Only a standalone label followed by a closed code fence can replace a field.
+  // Do not include advice or interpret headings inside an example as new slots.
+  function promptHeading(line) {
+    if (line.length > 100) return null;
+    const label = line.replace(/^(?:\d+[.、)]|[-+])\s*/, "").replace(/[\s#*`_「」【】\[\]:：]/g, "").toLowerCase();
+    const character = /^character(-?\d+)$/.exec(label);
+    if (character) return ["novelai", Number(character[1]), "Character " + character[1]];
+    switch (label) {
+      case "baseprompt": return ["novelai", "body", "Base Prompt"];
+      case "uc": return ["novelai", "negative", "UC"];
+      case "主题与风格": case "主題與風格": return ["comfyui", "prefix", "主題與風格"];
+      case "正文": return ["comfyui", "body", "正文"];
+      case "负面词": case "負面詞": return ["comfyui", "negative", "負面詞"];
+      case "后缀与署名": case "後綴與署名":
+      case "后缀与签名": case "後綴與簽名": return ["comfyui", "suffix", "後綴與簽名"];
+      default: return null;
+    }
+  }
+  function promptGroups(content, blocks) {
+    const groups = {};
+    const unchanged = /^(?:沿用当前设置|沿用目前設定|沿用當前設定)[。.]?$/;
+    let heading, fence, lines, start;
+    for (const [index, raw] of String(content ?? "").split(/\r?\n/).entries()) {
+      const line = raw.trim();
+      if (!fence) {
+        if (!line) continue;
+        fence = /^(`{3,}|~{3,})/.exec(line)?.[1];
+        if (fence) {
+          lines = [];
+        } else {
+          if (heading && !unchanged.test(line)) groups[heading[0]].invalid = true;
+          heading = promptHeading(line);
+          start = index;
+          if (heading) groups[heading[0]] ||= {fields: {}, characters: new Map(), labels: []};
+        }
+        continue;
+      }
+      if (!line.startsWith(fence) || line.replaceAll(fence[0], "")) {
+        lines.push(raw);
+        continue;
+      }
+      fence = null;
+      if (!heading) continue;
+      const [engine, key, label] = heading;
+      heading = null;
+      const group = groups[engine];
+      const value = lines.join("\n").trim();
+      if (!value || unchanged.test(value)) continue;
+      if (typeof key === "number") {
+        if (key < 1 || key > 6 || group.characters.has(key)) group.invalid = true;
+        group.characters.set(key, value);
+      } else {
+        if (Object.hasOwn(group.fields, key)) group.invalid = true;
+        group.fields[key] = value;
+      }
+      group.labels.push(label);
+      blocks?.push({engine, label, value, start, end:index});
+    }
+    if (heading) groups[heading[0]].invalid = true;
+    for (const group of Object.values(groups)) {
+      const gap = [...group.characters.keys()].some(number => number > group.characters.size);
+      if (!group.labels.length || gap) group.invalid = true;
+    }
+    return groups;
+  }
+  function formattedReply(content, groups, blocks) {
+    if (!blocks.length || Object.values(groups).some(group => group.invalid)) return esc(content);
+    const lines = content.split(/\r?\n/);
+    const parts = [];
+    let next = 0;
+    for (const block of blocks) {
+      const note = lines.slice(next, block.start).join("\n").trim();
+      if (note) parts.push(esc(note));
+      const engine = block.engine === "novelai" ? "NovelAI" : "ComfyUI";
+      const label = window.promptHubI18n?.t(block.label) || block.label;
+      parts.push('<section class="agent-prompt-slot"><strong>' + engine + ' · ' + esc(label)
+        + '</strong><pre>' + esc(block.value) + '</pre></section>');
+      next = block.end + 1;
+    }
+    const remaining = lines.slice(next).join("\n").trim();
+    if (remaining) parts.push(esc(remaining));
+    return parts.join("");
+  }
+  function promptActions(groups, index) {
+    const structured = Object.keys(groups).length > 0;
+    return (structured ? Object.keys(groups) : ["novelai", "comfyui"]).map(engine => {
+      const group = groups[engine];
+      if (group?.invalid) return '<small class="agent-help">分欄不完整或重複。請讓 Agent 每個欄位只給一個完整程式碼區塊，角色從 1 到 6 連續編號。</small>';
+      const button = '<button type="button" data-agent-apply="' + index + '" data-agent-engine="' + engine
+        + '">' + (engine === "novelai" ? "套用至 NovelAI" : "套用至 ComfyUI") + '</button>';
+      if (!group) return button;
+      const labels = group.labels.map(label => '<span>' + esc(label) + '</span>').join(' · ');
+      const uc = engine === "novelai" && group.fields.negative ? '<span>同時關閉原 UC 預設。</span>' : '';
+      return '<div class="agent-apply-group">' + button + '<small class="agent-help"><span>只替換列出的欄位</span> · '
+        + labels + ' ' + uc + '</small></div>';
+    }).join("");
+  }
+  function promptUpdates(recipe, group) {
+    if (!group.characters.size) return group.fields;
+    const characters = [...(recipe.characters || [])];
+    for (const [number, prompt] of group.characters) {
+      const previous = characters[number - 1] || {
+        id: crypto.randomUUID(), name: "Character " + number, negative: "", enabled: true, x: .5, y: .5,
+      };
+      characters[number - 1] = {...previous, prompt};
+    }
+    return {...group.fields, characters};
+  }
+  async function applyMessage(content, engine) {
+    const groups = promptGroups(content);
+    if (!Object.keys(groups).length) {
+      await window.SodaWorkbench.applySlots({body:content}, {engine});
+      return;
+    }
+    const group = groups[engine];
+    if (!group || group.invalid) return;
+    await window.SodaWorkbench.applyPromptFields(engine, recipe => promptUpdates(recipe, group), {
+      notice: "已套用 Agent 分欄，其他提示詞欄位保持不變。",
+    });
+  }
   function renderProposal(proposal, messageIndex, proposalIndex) {
     const key = messageIndex + ":" + proposalIndex;
     const queued = proposal.job_ids?.length > 0;
@@ -18,11 +176,12 @@
       + '<span class="agent-job-progress-message"></span></div></section>';
   }
   function renderMessage(message, index) {
+    const blocks = [];
+    const groups = message.role === "assistant" ? promptGroups(message.content, blocks) : {};
     const actionButtons = message.role === "assistant"
-      ? '<div class="workbench-actions"><button type="button" data-agent-copy="' + index
-        + '">複製</button><button type="button" data-agent-apply="' + index
-        + '" data-agent-engine="novelai">套用至 NovelAI</button><button type="button" data-agent-apply="' + index
-        + '" data-agent-engine="comfyui">套用至 ComfyUI</button><button type="button" data-agent-save="' + index
+      ? '<div class="workbench-actions">' + promptActions(groups, index)
+        + '<button type="button" data-agent-copy="' + index + '">複製</button>'
+        + '<button type="button" data-agent-save="' + index
         + '">保存至詞庫</button></div>'
       : "";
     const attachments = (message.assets || []).map(id => '<img class="agent-attachment-preview" src="/api/gallery/assets/'
@@ -37,7 +196,7 @@
       renderProposal(proposal, index, proposalIndex)).join("");
     return '<article class="agent-message agent-message-' + message.role + '"><strong>'
       + (message.role === "user" ? "你" : "Agent") + '</strong><div class="agent-message-text" data-i18n-ignore>'
-      + esc(message.content) + '</div>' + attachments + actionButtons + tools + proposals + '</article>';
+      + formattedReply(message.content, groups, blocks) + '</div>' + attachments + actionButtons + tools + proposals + '</article>';
   }
   function render(){
     const messages = state.chat?.messages || [];
@@ -55,10 +214,28 @@
     (state.chat?.messages||[]).forEach((message,index)=>(message.proposals||[]).forEach((proposal,p)=>{if(proposal.job_ids?.length)pollJob(proposal.job_ids[0],index+":"+p);}));
     $("#agentChats").innerHTML=(state.bootstrap?.chats||[]).map(chat=>'<button type="button" data-agent-chat="'+esc(chat.id)+'" aria-pressed="'+(chat.id===state.chat?.id)+'" data-i18n-ignore>'+esc(chat.title==='新對話'?(window.t?.('新對話')||chat.title):chat.title)+'</button>').join("");
   }
-  function renderClients(){window.SodaAgentClients?.render({packages:state.bootstrap?.packages||[],
-    selected:[...$("#agentPackages").querySelectorAll("input:checked")].map(input=>input.value),
-    projections:state.chat?.plugin_states||[],pending:state.busy,sessionId:state.chat?.id});}
-  $("#agentPackages").addEventListener("change",renderClients);
+  function activePackages() {
+    return [...$("#agentPackages").querySelectorAll("input:checked")].map(input => input.value);
+  }
+  function studioSelected() {
+    return Boolean($("#agentPackages").querySelector("[data-prompt-studio]:checked"));
+  }
+  function renderClients() {
+    $("#agentStudioTip").hidden = !studioSelected();
+    window.SodaAgentClients?.render({
+      packages: state.bootstrap?.packages || [], selected: activePackages(),
+      projections: state.chat?.plugin_states || [], pending: state.busy, sessionId: state.chat?.id,
+    });
+  }
+  $("#agentPackages").addEventListener("change", event => {
+    if (event.target.checked && event.target.hasAttribute("data-prompt-studio")) {
+      $("#agentPackages").querySelectorAll("[data-prompt-studio]").forEach(input => {
+        input.checked = input === event.target;
+      });
+    }
+    if (state.chat) state.chat.packages = activePackages();
+    renderClients();
+  });
   async function openChat(id) {
     if (state.busy) return;
     const run = ++state.run;
@@ -115,16 +292,30 @@
       const count = packageInfo.kind === "dsh" ? (packageInfo.tools || []).length : (packageInfo.tool_files || []).length;
       const capability = packageInfo.kind === "dsh" ? '已註冊工具' : '附帶腳本';
       const tools = count ? ' · '+(window.t?.(capability)||capability)+' '+count : '';
+      const edition = packageInfo.prompt_studio;
       return '<label class="agent-package"><input type="checkbox" data-agent-package value="'
-        + esc(packageInfo.id) + '"' + selection + '><span data-i18n-ignore>'
-        + esc(packageInfo.title) + '</span><small>' + (window.t?.(type)||type) + ' · ' + (window.t?.(availability)||availability) + tools + '</small>' + (packageInfo.runtime_error ? '<small data-i18n-ignore>'+esc(packageInfo.runtime_error)+'</small>' : '') + '</label>';
+        + esc(packageInfo.id) + '"' + selection + (edition ? ' data-prompt-studio' : '') + '><span data-i18n-ignore>'
+        + esc(packageInfo.title) + (edition && packageInfo.revision ? " · " + esc(packageInfo.revision.slice(0, 7)) : '')
+        + '</span><small>' + (window.t?.(type)||type) + ' · ' + (window.t?.(availability)||availability) + tools + '</small>' + (packageInfo.runtime_error ? '<small data-i18n-ignore>'+esc(packageInfo.runtime_error)+'</small>' : '') + '</label>';
     }).join("") || '<p>尚未安裝預設</p>';
-    $("#agentCatalog").innerHTML = (state.bootstrap.catalog || []).map(item =>
-      '<button type="button" data-agent-catalog="' + esc(item.id) + '"><span>' + (window.t?.("安裝") || "安裝") + '</span> <span data-i18n-ignore>' + esc(item.title) + '</span></button>').join("");
+    $("#agentCatalog").innerHTML = (state.bootstrap.catalog || []).map(item => {
+      const studio = item.id === "image-prompt-studio";
+      const installed = studio && state.bootstrap.packages.find(info => info.catalog_id === item.id);
+      const current = installed && installed.revision === item.revision;
+      const action = current ? "已安裝" : installed ? "更新" : "安裝";
+      const hint = studio ? '<small class="agent-help"><span data-i18n-ignore>' + esc(item.revision?.slice(0, 7))
+        + '</span> · <span>光色、鏡頭與分欄。也可從上方安裝 SFW 或 Full ZIP。</span></small>' : '';
+      return '<button type="button" data-agent-catalog="' + esc(item.id) + '"' + (current ? ' disabled' : '') + '><span>'
+        + (window.t?.(action) || action) + '</span> <span data-i18n-ignore>' + esc(item.title) + '</span></button>' + hint;
+    }).join("");
     render();
   }
-  async function send(retry=false){if(state.busy||state.loading||!state.chat)return;const text=retry?state.chat.messages.filter(m=>m.role==="user").at(-1)?.content:$("#agentInput").value.trim();if(!text)return;state.busy=true;render();status("正在等待模型回覆…");
-    try{const chat=await api("/api/agent/chats/"+state.chat.id+"/messages",{text,model:$("#agentModel").value,packages:[...$("#agentPackages").querySelectorAll("input:checked")].map(i=>i.value),assets:state.assets.map(a=>a.asset_id),retry});state.chat=chat;$("#agentInput").value="";localStorage.removeItem(draftKey());state.assets=[];renderAttachments();await bootstrap();status("");}
+  async function send(retry=false) {
+    if (state.busy || state.loading || !state.chat) return;
+    const text = retry ? state.chat.messages.filter(m => m.role === "user").at(-1)?.content : $("#agentInput").value.trim();
+    if (!text && (!state.assets.length || !studioSelected())) return;
+    state.busy=true;render();status("正在等待模型回覆…");
+    try{const chat=await api("/api/agent/chats/"+state.chat.id+"/messages",{text,model:$("#agentModel").value,packages:activePackages(),assets:state.assets.map(a=>a.asset_id),retry});state.chat=chat;$("#agentInput").value="";localStorage.removeItem(draftKey());state.assets=[];renderAttachments();await bootstrap();status("");}
     catch(error){status(error.message);state.chat=await api("/api/agent/chats/"+state.chat.id).catch(()=>state.chat);}
     finally{state.busy=false;render();}}
   function renderAttachments(){localStorage.setItem(draftKey()+"-assets",JSON.stringify(state.assets));$("#agentAttachments").innerHTML=state.assets.map((asset,index)=>'<span><img class="agent-attachment-preview" src="'+esc(asset.thumbnail_url)+'" alt=""><button type="button" data-agent-remove="'+index+'">移除</button></span>').join("");}
@@ -162,8 +353,9 @@
       if(button.dataset.agentCopy!==undefined)await navigator.clipboard.writeText(state.chat.messages[Number(button.dataset.agentCopy)].content);
       if (button.dataset.agentApply !== undefined) {
         const content = state.chat.messages[Number(button.dataset.agentApply)].content;
-        await window.SodaWorkbench.open("creative", {route: {view: "creative", engine: button.dataset.agentEngine}});
-        await window.SodaWorkbench.applySlots({body: content});
+        button.disabled = true;
+        try { await applyMessage(content, button.dataset.agentEngine); }
+        finally { button.disabled = false; }
       }
       if (button.dataset.agentSave !== undefined) {
         button.disabled = true;

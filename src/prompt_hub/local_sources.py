@@ -13,6 +13,22 @@ if TYPE_CHECKING:
 _MAPPING_LOCK = RLock()
 SODA_WILDCARDS_ID = "soda-wildcards"
 SODA_WILDCARDS_CATALOG = "dist/review_catalog.json"
+NAI_RECIPE_SOURCES = {
+    "nai-korean": ("韩网配方", "artist_recipe_catalog.jsonl"),
+    "nai-whiteboard": ("白板 714 画风", "whiteboard_714_recipes.jsonl"),
+}
+NAI_INDEX_DIRECTORY = "00_整理索引"
+
+
+def nai_catalog_path(directory: Path, source_id: str) -> Path:
+    """Accept either the dataset root or the directory containing the JSONL itself."""
+    name = NAI_RECIPE_SOURCES[source_id][1]
+    nested = directory / NAI_INDEX_DIRECTORY / name
+    return nested if nested.is_file() else directory / name
+
+
+def nai_media_root(directory: Path) -> Path:
+    return directory.parent if directory.name == NAI_INDEX_DIRECTORY else directory
 
 
 def soda_wildcards_root(settings: Settings) -> Path:

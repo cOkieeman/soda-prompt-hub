@@ -18,6 +18,13 @@ from fastapi import Request as WebRequest
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from prompt_hub.agent_package_runtime import AgentPackageRuntime, client_entry, package_path
+from prompt_hub.agent_prompt_studio import (
+    STUDIO_ID,
+    STUDIO_PRESET,
+    adapt_studio_package,
+    studio_context,
+    validate_studio_preset,
+)
 from prompt_hub.studio_providers import ImageProviderStore, validate_provider_recipe
 from prompt_hub.studio_routes import read_limited
 from prompt_hub.studio_store import StudioError, StudioStore, now, write_json
@@ -80,11 +87,19 @@ class AgentWorkbench:
         write_json(self.path(chat["id"]), chat)
         return chat
 
-    def packages(self) -> list[dict[str, Any]]:
+    def saved_packages(self) -> list[dict[str, Any]]:
         packages = [
             json.loads(path.read_text(encoding="utf-8"))
             for path in sorted((self.root / "packages").glob("*.json"))
         ]
+        for package in packages:
+            if package["kind"] == "skill" and not package.get("prompt_studio"):
+                # Older imports may have concatenated every nested SKILL.md.
+                adapt_studio_package(package)
+        return packages
+
+    def packages(self) -> list[dict[str, Any]]:
+        packages = self.saved_packages()
         for package in packages:
             if package["kind"] == "dsh" and package["status"] == "adapter_required":
                 self.configure_package(package)
@@ -165,7 +180,9 @@ class AgentWorkbench:
                 if not skill or name.startswith(prefix) or prefix == "./"
             }
 
-    def install(self, raw: bytes, filename: str) -> dict[str, Any]:  # noqa: C901 - protocol validation and dispatch stay together
+    def install(  # noqa: C901 - protocol validation and dispatch stay together
+        self, raw: bytes, filename: str, *, catalog_id: str = "", source_url: str = ""
+    ) -> dict[str, Any]:
         suffix = Path(filename).suffix.lower()
         files: dict[str, str] = {}
         if suffix == ".zip":
@@ -217,8 +234,30 @@ class AgentWorkbench:
         if "package.json" in files and kind == "dsh":
             manifest = json.loads(files["package.json"])
             package["title"] = manifest.get("dsh", {}).get("name") or manifest.get("name") or title
-        self.configure_package(package)
+        if catalog_id:
+            package.update(catalog_id=catalog_id, source_url=source_url)
+        self.save_installation(package)
         return package
+
+    def save_installation(self, package: dict[str, Any]) -> None:
+        if package["kind"] == "skill":
+            adapt_studio_package(package)
+        if package.get("catalog_id") == STUDIO_ID:
+            validate_studio_preset(package)
+            package["revision"] = STUDIO_PRESET["revision"]
+        if not package.get("prompt_studio"):
+            self.configure_package(package)
+            return
+        # Reinstall in place without losing chat selections or overwriting a
+        # separately uploaded edition when upgrading the catalogue preset.
+        with self.lock:
+            for previous in self.saved_packages():
+                if previous.get("prompt_studio") == package["prompt_studio"] and (
+                    previous.get("catalog_id") == package.get("catalog_id")
+                ):
+                    package["id"] = previous["id"]
+                    break
+            self.configure_package(package)
 
     def chat(self, identifier: str, values: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
@@ -289,43 +328,44 @@ class AgentWorkbench:
             },
         ]
         if packages:
-            definitions.extend(
-                [
-                    {
-                        "name": "package_read_file",
-                        "description": (
-                            "Read an installed package reference or source file. Use next_offs"
-                            "et for longer files."
-                        ),
-                        "parameters": {
-                            "type": "object",
-                            "properties": {
-                                "package_id": {"type": "string"},
-                                "path": {"type": "string"},
-                                "offset": {"type": "integer", "minimum": 0},
-                            },
-                            "required": ["package_id", "path"],
+            definitions.append(
+                {
+                    "name": "package_read_file",
+                    "description": (
+                        "Read an installed package reference or source file. Use next_offs"
+                        "et for longer files."
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "package_id": {"type": "string"},
+                            "path": {"type": "string"},
+                            "offset": {"type": "integer", "minimum": 0},
                         },
+                        "required": ["package_id", "path"],
                     },
-                    {
-                        "name": "package_run_script",
-                        "description": (
-                            "Run a script supplied by a selected package on CPU. Pass CLI argu"
-                            "ments as strings. Use @image:0 for the first current image attach"
-                            "ment. stdout, stderr and returncode are returned."
-                        ),
-                        "parameters": {
-                            "type": "object",
-                            "properties": {
-                                "package_id": {"type": "string"},
-                                "entrypoint": {"type": "string"},
-                                "arguments": {"type": "array", "items": {"type": "string"}},
-                                "stdin": {"type": "string"},
-                            },
-                            "required": ["package_id", "entrypoint"],
+                }
+            )
+        if any(package.get("tool_files") for package in packages):
+            definitions.append(
+                {
+                    "name": "package_run_script",
+                    "description": (
+                        "Run a script supplied by a selected package on CPU. Pass CLI argu"
+                        "ments as strings. Use @image:0 for the first current image attach"
+                        "ment. stdout, stderr and returncode are returned."
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "package_id": {"type": "string"},
+                            "entrypoint": {"type": "string"},
+                            "arguments": {"type": "array", "items": {"type": "string"}},
+                            "stdin": {"type": "string"},
                         },
+                        "required": ["package_id", "entrypoint"],
                     },
-                ]
+                }
             )
         native = {}
         for index, package in enumerate(packages):
@@ -354,11 +394,14 @@ class AgentWorkbench:
             msg = "請先在設定接入並啟用聊天模型"
             raise StudioError(msg)
         text = str(values.get("text", "")).strip()
+        selected = values.get("packages", [])
+        packages = [p for p in self.packages() if p["id"] in selected and p["status"] == "ready"]
+        attachments = values.get("assets", [])
+        if not text and attachments and any(p.get("prompt_studio") for p in packages):
+            text = "请参考图片，用零脑力模式给我 3 个不同的画面方案。"
         if not text or len(text) > MAX_CHAT_CHARS:
             msg = "請填寫不超過 32000 字的訊息"
             raise StudioError(msg)
-        selected = values.get("packages", [])
-        packages = [p for p in self.packages() if p["id"] in selected and p["status"] == "ready"]
         system = (
             "You are Soda's image creation assistant. Help write, revise and analyze prompts. "
             "Respect the user's chosen image model. Return copyable prompts. "
@@ -366,6 +409,11 @@ class AgentWorkbench:
             "This proposes a task; the user executes it with a visible button. "
             "Never claim an image was generated before a tool result exists.\n\n"
         ) + "\n\n".join(p["instructions"] for p in packages)
+        system += studio_context(
+            packages,
+            text=text,
+            has_images=bool(attachments) or any(m.get("assets") for m in chat["messages"][-39:]),
+        )
         system += (
             "\nInstalled package files follow. Read the referenced guides before using a skill. "
             + json.dumps(
@@ -381,7 +429,6 @@ class AgentWorkbench:
                 ensure_ascii=False,
             )
         )
-        attachments = values.get("assets", [])
         if not isinstance(attachments, list) or len(attachments) > MAX_ATTACHMENTS:
             msg = "每次最多加入四張圖片"
             raise StudioError(msg)
@@ -665,6 +712,7 @@ def create_agent_router(  # noqa: C901 - FastAPI route registration aggregates n
 ) -> APIRouter:
     router = APIRouter(prefix="/api/agent")
     catalog = {
+        STUDIO_ID: STUDIO_PRESET,
         "fujiang": {"title": "富江", "repository": "c3cvld7aag/fujiang-dsh"},
         "nai5": {"title": "NAI5 Prompt Expert", "repository": "moudanji/NAI5-SKILL"},
         "anima": {"title": "Anima Tagger", "repository": "Vincent54122/anima-tagger"},
@@ -689,6 +737,9 @@ def create_agent_router(  # noqa: C901 - FastAPI route registration aggregates n
                         "title",
                         "kind",
                         "status",
+                        "catalog_id",
+                        "prompt_studio",
+                        "revision",
                         "tool_files",
                         "runtime_error",
                         "tools",
@@ -744,7 +795,8 @@ def create_agent_router(  # noqa: C901 - FastAPI route registration aggregates n
         existing = next(
             (package for package in agent.packages() if package.get("catalog_id") == name), None
         )
-        if existing:
+        revision = catalog[name].get("revision")
+        if existing and (not revision or existing.get("revision") == revision):
             return {
                 key: value
                 for key, value in existing.items()
@@ -752,7 +804,7 @@ def create_agent_router(  # noqa: C901 - FastAPI route registration aggregates n
             }
         repository = catalog[name]["repository"]
         request = Request(
-            "https://api.github.com/repos/" + repository + "/zipball/HEAD",
+            "https://api.github.com/repos/" + repository + "/zipball/" + (revision or "HEAD"),
             headers={"User-Agent": "Soda-Prompt-Hub"},
         )
         try:
@@ -761,12 +813,12 @@ def create_agent_router(  # noqa: C901 - FastAPI route registration aggregates n
             if len(raw) > MAX_PACKAGE_BYTES:
                 msg = "插件壓縮包超過大小限制"
                 raise StudioError(msg)
-            package = agent.install(raw, name + ".zip")
+            package = agent.install(
+                raw, name + ".zip", catalog_id=name, source_url="https://github.com/" + repository
+            )
         except OSError as error:
             msg = "預設下載失敗，請稍後重試"
             raise StudioError(msg) from error
-        package.update(catalog_id=name, source_url="https://github.com/" + repository)
-        write_json(agent.root / "packages" / (package["id"] + ".json"), package)
         return {
             key: value for key, value in package.items() if key not in {"files", "instructions"}
         }
