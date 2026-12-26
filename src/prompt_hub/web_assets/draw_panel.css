@@ -1,0 +1,86 @@
+#sodaDrawPanel {
+  --dp-accent: #667300;
+  --dp-page: var(--paper, #1b1d19);
+  --dp-soft: color-mix(in srgb,var(--dp-accent) 10%, var(--dp-page));
+  position:fixed; z-index:100; display:flex; flex-direction:column;
+  border:1px solid var(--line); border-radius:9px; background:var(--dp-page);
+  box-shadow:var(--shadow); color:var(--ink); font:15px/1.5 var(--font-ui); overflow:hidden;
+  &[hidden]{display:none}
+  & * {box-sizing:border-box; min-width:0}
+  & button,& input,& select,& textarea {
+    color:inherit;font:inherit;font-size:14px;letter-spacing:0;text-transform:none;
+    border-radius:6px;border:1px solid var(--line);background:var(--field-bg);padding:7px 11px;min-height:34px;
+  }
+  & button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;box-shadow:none}
+  & button:hover:not(:disabled),& .dp-on {color:var(--dp-accent);border-color:var(--dp-accent);background:var(--dp-soft)}
+  & button:disabled {opacity:.48;cursor:default}
+  & .dp-head,& .dp-nav,& .dp-row,& .dp-pages,& .dp-tags,& .dp-tools,& .dp-actions,& h3 {display:flex;align-items:center;gap:12px}
+  & .dp-head {border-bottom:1px solid var(--line);padding:12px 21px;min-height:62px;flex:none}
+  & .dp-head b {font-size:20px}
+  & .dp-head select {width:auto;border-color:transparent;color:var(--muted);background:var(--dp-page)}
+  & .dp-head input {margin-left:auto;width:min(40%,230px)}
+  & .dp-head .dp-x {margin-left:auto;font-size:24px;padding:0 6px;background:none;border:none}
+  & .dp-head input+.dp-x {margin-left:0}
+  & .dp-nav {flex:none;margin:0 22px;gap:24px;border-bottom:1px solid var(--line);overflow:auto}
+  & .dp-nav button {flex:none;color:var(--muted);background:transparent;padding:15px 1px;border:0;border-bottom:2px solid transparent;border-radius:0;font-size:15px}
+  & .dp-nav .dp-active {border-color:var(--dp-accent);color:var(--dp-accent);font-weight:700}
+  & small {display:block;color:var(--muted);font:normal 13px/1.6 var(--font-ui)}
+  & .dp-active small {color:inherit}
+  & .dp-main,& .dp-posegrid {flex:1;min-height:0;display:grid;grid-template-columns:55% 45%;padding:0 22px 18px}
+  & .dp-controls {overflow:auto;padding-right:22px}
+  & h3 {margin:0;min-height:54px;font-size:16px;letter-spacing:0;justify-content:space-between}
+  & .dp-row {border-bottom:1px solid var(--line);min-height:61px;padding:8px 0}
+  & .dp-row>span:first-child {width:62px;flex:none;color:var(--muted);font-size:14px}
+  & .dp-row select,& .dp-fill {flex:1}
+  & .dp-row select {background:var(--dp-page);border-color:transparent}
+  & .dp-row select:hover {border-color:var(--line)}
+  & .dp-row button {flex:none}
+  & .dp-row button[aria-pressed]{padding:7px}
+  & .dp-field {margin:12px 0;display:grid;gap:6px;text-transform:none;letter-spacing:0;font-size:14px}
+  & textarea,& .dp-field input,& .dp-controls>input {width:100%}
+  & details {background:none;border:none;padding:12px 0;color:var(--muted);font-size:14px}
+  & summary {cursor:pointer;padding:3px 0 8px}
+  & .dp-tags {flex-wrap:wrap;gap:6px;margin:12px 0}
+  & .dp-preview {display:flex;flex-direction:column;min-height:0;border:1px solid var(--line);border-radius:7px;padding:10px 20px 18px;margin-top:19px;background:color-mix(in srgb,var(--dp-page) 93%, black)}
+  & .dp-copy {flex:1;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;font:16px/1.7 "Segoe UI",sans-serif}
+  & mark {background:var(--dp-soft);color:var(--dp-accent)}
+  & .dp-error {font-size:14px;color:var(--error-text);overflow:auto;max-height:105px;overflow-wrap:anywhere}
+  & .dp-actions {justify-content:flex-end;border-top:1px solid var(--line);margin-top:14px;padding-top:14px;flex:none}
+  & .dp-actions button {padding:10px 17px}
+  & .dp-actions .dp-go {background:#dae759;color:#171912;font-weight:700}
+  & .dp-item {display:flex;width:100%;border-radius:3px;justify-content:space-between;white-space:normal;overflow-wrap:anywhere;min-height:42px;text-align:left;margin-bottom:3px}
+  & .dp-insert {border:1px solid var(--line);border-radius:5px;padding:12px;color:var(--dp-accent);margin:8px 0 16px}
+  & .dp-pages {flex:none;white-space:nowrap;justify-content:flex-end;margin:8px 0}
+  & .dp-pages small {margin-right:auto}
+  & .dp-posegrid {grid-template-columns:58% 42%;gap:0}
+  & .dp-browser,& .dp-detail {display:flex;flex-direction:column;min-height:0}
+  & .dp-browser {padding-right:20px}
+  & .dp-browser .dp-nav {margin:0}
+  & .dp-tools {justify-content:space-between;flex:none}
+  & .dp-detail {border-left:1px solid var(--line);padding-left:20px}
+  & .dp-tiles,& .dp-angles {display:grid;gap:11px}
+  & .dp-tiles {grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,minmax(118px,1fr));overflow:auto;padding:3px;flex:1}
+  & .dp-angles {grid-template-columns:repeat(5,1fr);margin:14px 3px 0;flex:none}
+  & :is(.dp-angles,.dp-tiles) button {display:flex;flex-direction:column;background:var(--paper-deep);padding:0 0 4px;gap:4px;font-size:13px;overflow:hidden}
+  & .dp-tiles button span {width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;padding:0 4px}
+  & img {object-fit:contain;background:white;display:block}
+  & .dp-tiles img {width:100%;min-height:0;flex:1}
+  & .dp-angles img {width:100%;height:clamp(38px,7vh,75px)}
+  & .dp-mini {width:50px;height:62px;border-radius:4px}
+  & .dp-large {min-height:0;width:100%;border-radius:6px;flex:1;height:0}
+  & .dp-chosen {outline:2px solid var(--dp-accent);color:var(--dp-accent);outline-offset:1px}
+  & .dp-back {color:var(--dp-accent);background:none;border:0;padding:0}
+}
+html[data-theme=dark] #sodaDrawPanel {--dp-accent:#dae759}
+@media(max-width:760px) {
+ #sodaDrawPanel {inset:6px!important}
+ #sodaDrawPanel .dp-main,#sodaDrawPanel .dp-posegrid {display:flex;flex-direction:column;overflow:auto;padding:0 12px 12px}
+ #sodaDrawPanel .dp-controls,#sodaDrawPanel .dp-browser {flex:none;padding:0;overflow:visible}
+ #sodaDrawPanel .dp-tiles {grid-template-columns:repeat(3,1fr);grid-template-rows:none;grid-auto-rows:124px;max-height:280px;flex:auto}
+ #sodaDrawPanel .dp-detail {min-height:450px;border:none;padding:0}
+ #sodaDrawPanel .dp-preview {min-height:320px}
+ #sodaDrawPanel .dp-nav {margin:0 12px;gap:12px}
+ #sodaDrawPanel .dp-nav small,#sodaDrawPanel .dp-head small {display:none}
+ #sodaDrawPanel .dp-head {padding:8px;gap:6px}
+ #sodaDrawPanel .dp-head b {font-size:16px}
+}

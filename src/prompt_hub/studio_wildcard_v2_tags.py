@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import os
 import re
 from configparser import ConfigParser
 from configparser import Error as ConfigError
@@ -24,7 +26,46 @@ def strip_tag_headers(text: str) -> str:
     return TAG_HEADER.sub("", text).translate(SQUARE_BRACKETS)
 
 
+def owned_pool_root() -> Path | None:
+    setting = os.environ.get("SODA_WILDCARD_INDEX")
+    if setting is not None:
+        if not setting:
+            return None
+        index = Path(setting).expanduser()
+    else:
+        # Only an installed desktop package can opt in via its local pointer.
+        for folder in Path(__file__).resolve().parents:
+            pointer = folder / "SODA_WILDCARD_INDEX.local"
+            if (folder / "PACKAGE_MANIFEST.sha256").is_file() and pointer.is_file():
+                try:
+                    index = folder / pointer.read_text(encoding="utf-8-sig").strip()
+                except (OSError, ValueError) as exc:
+                    msg = "Cannot read local Soda wildcard pointer"
+                    raise StudioError(msg) from exc
+                break
+        else:
+            return None
+    try:
+        data = json.loads(index.read_text(encoding="utf-8-sig"))
+        if isinstance(data, dict) and data.get("schema") == 1:
+            relative = str(data.get("root", ""))
+            root = (index.parent / relative).resolve()
+            if (
+                re.fullmatch(r"versions/[a-f0-9]{20}", relative)
+                and root.is_relative_to(index.parent.resolve())
+                and root.is_dir()
+            ):
+                return root
+    except (OSError, ValueError) as exc:
+        msg = "無法讀取 Soda 自有詞庫索引"
+        raise StudioError(msg) from exc
+    msg = "Soda 自有詞庫版本或目錄無效"
+    raise StudioError(msg)
+
+
 def impact_wildcard_roots(comfy_root: str) -> tuple[Path, ...]:
+    if owned := owned_pool_root():
+        return (owned,)
     if not comfy_root:
         return ()
     root = Path(comfy_root).expanduser()
@@ -37,6 +78,8 @@ def impact_wildcard_roots(comfy_root: str) -> tuple[Path, ...]:
 
 
 def impact_on_demand_cache(roots: tuple[Path, ...]) -> bool:
+    if len(roots) == 1:
+        return False
     config = ConfigParser(interpolation=None)
     try:
         config.read(roots[-1].parent / "impact-pack.ini", encoding="utf-8-sig")

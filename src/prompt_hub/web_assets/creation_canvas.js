@@ -172,6 +172,7 @@
     const button = event.target.closest("button");
     if (!button) return;
     if (button.dataset.comfyPromptAction === "lock") { bodyLock.querySelector("input").click(); renderBodyLock(); }
+    else if (window.SodaDrawPanel) window.SodaDrawPanel.open(button);
     else $("#studioDrawOnce").click();
   });
   originalBody.querySelector("header").append(bodyActions);

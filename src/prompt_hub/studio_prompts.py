@@ -30,6 +30,7 @@ from prompt_hub.studio_wildcard_v2_tags import (
     impact_on_demand_cache,
     impact_txt_files,
     impact_wildcard_roots,
+    owned_pool_root,
     route_tagged_template,
     strip_tag_headers,
 )
@@ -229,13 +230,46 @@ def _expand_impact_txt(
     raise StudioError(msg)
 
 
-def expand_fields(
+def _resolve_field_refs(
+    text: str, seed: int, config: dict[str, Any], endpoint: str, *, local_only: bool
+) -> str:
+    if V2_WILDCARD.search(text):
+        root = owned_pool_root()
+        if root or local_only:
+            roots = (root,) if root else impact_wildcard_roots(config.get("comfy_root", ""))
+            files = impact_txt_files(roots)
+            text = _expand_panel_refs(text, seed, files, strict=local_only)
+    if re.search(r"__[\w/-]+__", text):
+        if local_only:
+            msg = "無法在本機展開詞庫引用"
+            raise StudioError(msg)
+        endpoint = endpoint.rstrip("/")
+        request = Request(  # noqa: S310 - HTTP(S) endpoint validated by the connection or source adapter
+            f"{endpoint}/impact/wildcards",
+            data=json.dumps({"text": text, "seed": seed}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=20) as response:  # noqa: S310 - HTTP(S) endpoint validated by the connection or source adapter
+                text = json.load(response)["text"]
+        except (OSError, ValueError, KeyError) as error:
+            msg = "外部詞庫無法展開，請檢查 ComfyUI 地址或匯入所需 TXT"
+            raise StudioError(msg) from error
+        if re.search(r"__[\w/-]+__", text):
+            msg = "部分 Wildcard 找不到對應詞庫，請檢查名稱"
+            raise StudioError(msg)
+    return text
+
+
+def expand_fields(  # noqa: PLR0913 - previews must explicitly prohibit remote expansion
     store: StudioStore,
     recipe: dict[str, Any],
     *,
     text_seed: int,
     config: dict[str, Any],
     locked: dict[str, str] | None = None,
+    local_only: bool = False,
 ) -> dict[str, Any]:
     wordlists = {
         item["name"]: [
@@ -296,23 +330,10 @@ def expand_fields(
             debug = value["debug"]
         if recipe["text_mode"] != "manual":
             text = expand_local(text, text_seed + offset, wordlists)
-            if re.search(r"__[\w/-]+__", text):
-                endpoint = str(recipe.get("comfy_url", "")).rstrip("/")
-                request = Request(  # noqa: S310 - HTTP(S) endpoint validated by the connection or source adapter
-                    f"{endpoint}/impact/wildcards",
-                    data=json.dumps({"text": text, "seed": text_seed + offset}).encode(),
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                try:
-                    with urlopen(request, timeout=20) as response:  # noqa: S310 - HTTP(S) endpoint validated by the connection or source adapter
-                        text = json.load(response)["text"]
-                except (OSError, ValueError, KeyError) as error:
-                    msg = "外部詞庫無法展開，請檢查 ComfyUI 地址或匯入所需 TXT"
-                    raise StudioError(msg) from error
-                if re.search(r"__[\w/-]+__", text):
-                    msg = "部分 Wildcard 找不到對應詞庫，請檢查名稱"
-                    raise StudioError(msg)
+            text = _resolve_field_refs(
+                text, text_seed + offset, config, str(recipe.get("comfy_url", "")),
+                local_only=local_only,
+            )
         expanded[name] = text
     expanded["positive"] = "\n\n".join(
         expanded[name] for name in ("prefix", "body", "suffix") if expanded[name].strip()
@@ -320,6 +341,19 @@ def expand_fields(
     expanded["text_seed"] = text_seed
     expanded["debug"] = debug
     return expanded
+
+
+def _expand_panel_refs(text: str, seed: int, files: dict[str, Path], *, strict: bool) -> str:
+    def load(ref: str) -> list[str]:
+        key = ref.replace(chr(92), "/").lower()
+        if key not in files:
+            msg = f"找不到本機詞庫 {key}"
+            raise StudioError(msg)
+        return _read_soda_txt(files[key])
+
+    if not strict and not all(ref.lower() in files for ref in V2_WILDCARD.findall(text)):
+        return text
+    return expand_local(text, seed, load)
 
 
 def _literal_slot(value: str, label: str) -> str:
@@ -517,6 +551,8 @@ def _request_v2_impact(
 
 
 def list_wildcard_v2_pools() -> list[str]:
+    if owned := owned_pool_root():
+        return sorted(f"__{key}__" for key in impact_txt_files((owned,)))
     result = _request_v2_impact("GET", "/impact/wildcards/list", None, operation="詞庫列表")
     pools = result.get("data") if isinstance(result, dict) else None
     if not isinstance(pools, list):
@@ -525,7 +561,29 @@ def list_wildcard_v2_pools() -> list[str]:
     return sorted({pool for pool in pools if isinstance(pool, str) and V2_WILDCARD.fullmatch(pool)})
 
 
+def _owned_expander(root: Path) -> Callable[[str, int], str]:
+    files = impact_txt_files((root,))
+    read = cache(_read_soda_txt)
+
+    def load(ref: str) -> list[str]:
+        key = ref.replace(chr(92), "/").lower()
+        if key in files:
+            return read(files[key])
+        return [line for path in _prefix_pool_paths(key, files) for line in read(path)]
+
+    def expand(text: str, seed: int) -> str:
+        result = strip_tag_headers(expand_local(strip_tag_headers(text), seed, load))
+        if not result.strip() or V2_WILDCARD.search(result):
+            msg = "自有詞庫未完整展開"
+            raise StudioError(msg)
+        return result
+
+    return expand
+
+
 def _expand_v2(text: str, seed: int) -> str:
+    if owned := owned_pool_root():
+        return _owned_expander(owned)(text, seed)
     request_data = {"text": strip_tag_headers(text), "seed": seed}
     payload = json.dumps(request_data, ensure_ascii=False).encode("utf-8")
     result = _request_v2_impact("POST", "/impact/wildcards", payload, operation="抽詞")
@@ -661,7 +719,10 @@ def _prepare_v2_batch(recipe: dict[str, Any], config: dict[str, Any]) -> list[di
     soda = options["layout"] == "soda"
     filters = {} if soda else options["tag_filters"]
     comfy_root = str(config.get("comfy_root") or "")
-    expand = _soda_expander(options, comfy_root) if soda else _expand_v2
+    if owned := owned_pool_root():
+        expand = _owned_expander(owned)
+    else:
+        expand = _soda_expander(options, comfy_root) if soda else _expand_v2
     dynamic_style = (
         soda
         and options["style_mode"] == "preset"

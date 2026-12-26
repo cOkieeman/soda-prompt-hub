@@ -9,6 +9,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
+from prompt_hub.draw_panel import draw_routes
 from prompt_hub.novelai_auth import NovelAIAccounts
 from prompt_hub.studio_annotations import import_annotations
 from prompt_hub.studio_prompts import (
@@ -64,6 +65,7 @@ def create_studio_router(  # noqa: C901, PLR0915 - FastAPI route registration ag
 ) -> APIRouter:
     router = APIRouter(prefix="/api/studio")
     store = service.store
+    router.include_router(draw_routes(service))
     novelai_accounts = NovelAIAccounts(service.providers)
 
     @router.post("/novelai/login")

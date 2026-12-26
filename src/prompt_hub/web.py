@@ -127,7 +127,7 @@ INDEX_HTML = INDEX_HTML.replace(
     1,
 )
 INDEX_HTML = INDEX_HTML.replace(
-    "</head>", f"<style>{read_web_asset('creation_canvas.css')}</style></head>", 1
+    "</head>", f"<style>{read_web_asset('creation_canvas.css')}{read_web_asset('draw_panel.css')}</style></head>", 1
 )
 INDEX_HTML = INDEX_HTML.replace(
     "</head>", f"<style>{read_web_asset('prompt_editor.css')}</style></head>", 1
@@ -140,7 +140,7 @@ INDEX_HTML = INDEX_HTML.replace(
     read_web_asset("creation_canvas.html")
     + "".join(
         f"<script>{read_web_asset(name)}</script>"
-        for name in ("novelai_presets.js", "creation_canvas.js")
+        for name in ("novelai_presets.js", "creation_canvas.js", "draw_panel.js")
     )
     + "</body>",
     1,
