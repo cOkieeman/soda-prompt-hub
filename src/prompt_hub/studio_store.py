@@ -688,6 +688,7 @@ class StudioStore:
         role: str = "",
         provenance: dict[str, Any] | None = None,
         gallery_asset: dict[str, Any] | None = None,
+        reverse_only: bool = False,
     ) -> dict[str, Any]:
         self.require_project(project_id)
         if kind not in {"candidate", "reference"} or (
@@ -716,15 +717,16 @@ class StudioStore:
                 raise StudioError(msg)
             connection.execute(
                 "INSERT OR IGNORE INTO studio_images "
-                "(item_id, project_id, asset_id, kind, role, provenance_json, "
+                "(item_id, project_id, asset_id, kind, role, review, provenance_json, "
                 "created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     f"image-{uuid4().hex}",
                     project_id,
                     asset["asset_id"],
                     kind,
                     role,
+                    "excluded" if reverse_only else "pending",
                     json.dumps(provenance or {}, ensure_ascii=False),
                     now(),
                     now(),

@@ -807,6 +807,7 @@ def _external_vision_completion(
     image_data_url: str,
     temperature: float,
     max_tokens: int,
+    timeout: float = 180,
 ) -> str:
     if not connection.supports_vision:
         raise LocalModelError("当前外部模型没有标记为视觉模型")
@@ -838,7 +839,7 @@ def _external_vision_completion(
         f"{connection.base_url}/chat/completions",
         method="POST",
         payload=payload,
-        timeout=180,
+        timeout=timeout,
         api_key=connection.api_key,
         allow_redirects=False,
         response_limit=MAX_MODEL_RESPONSE_BYTES,

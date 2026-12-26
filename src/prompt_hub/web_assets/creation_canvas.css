@@ -392,3 +392,15 @@ html[lang="en"] #studioWildcardV2 { --v2-label-width: 6.2em; }
   .creation-prompt-tabs .canvas-icon { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) { .creation-chevron { transition: transform 160ms ease-out; } }
+
+#creationReverse .creation-section-content, #creationReverse label, #rvFields { min-width: 0; grid-template-columns: minmax(0,1fr); }
+#creationReverse pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; max-height: 12rem; overflow: auto; }
+#creationReverse :is(select, textarea, input:not([type=checkbox])) { width:100%; min-width:0; }
+#creationReverse .rvButtons { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+#rvFields section { display:grid; gap:6px; margin-bottom:10px; border-top:1px solid #8884; padding-top:8px; }
+#creationReverse [hidden] { display:none!important; }
+#rvAdvanced label { display:flex; align-items:center; gap:6px; margin:6px 0; }
+#rvAdvanced input[type=number] { width:5em; margin-left:auto; }
+
+#rvTechnique label { display:grid; grid-template-columns:auto 1fr; gap:4px 8px; margin:8px 0; align-items:center; }
+#rvTechnique label span { grid-column:2; line-height:1.55; overflow-wrap:anywhere; }

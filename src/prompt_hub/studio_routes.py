@@ -20,6 +20,7 @@ from prompt_hub.studio_prompts import (
     wildcard_v2_scene_pools,
 )
 from prompt_hub.studio_providers import reference_options, validate_provider_recipe
+from prompt_hub.studio_reverse import Reverse, analyze, local_endpoint
 from prompt_hub.studio_store import (
     WILDCARD_V2_SAMPLING_PRESETS,
     WILDCARD_V2_WIDE_RESOLUTIONS,
@@ -127,6 +128,11 @@ def create_studio_router(  # noqa: C901, PLR0915 - FastAPI route registration ag
             "wildcard_v2_generic_character_tags": sorted(V2_GENERIC_CHARACTER_TAGS),
             "wildcard_v2_default_pools": wildcard_v2_default_pools(),
             "vision_models": [item for item in models.list_model_options() if item.get("vision")],
+            "reverse_models": [
+                model.model_option()
+                for model in models.list_connections()
+                if model.supports_vision and local_endpoint(model.base_url)
+            ],
         }
 
     @router.get("/wildcard-v2/pools")
@@ -162,16 +168,23 @@ def create_studio_router(  # noqa: C901, PLR0915 - FastAPI route registration ag
         return store.save_project(project_id, values)
 
     @router.post("/projects/{project_id}/images", status_code=201)
-    async def import_image(
+    async def import_image(  # noqa: PLR0913 - explicit upload query parameters
         project_id: str,
         request: Request,
+        *,
         filename: str = "image.png",
         kind: str = "candidate",
         role: str = "identity",
+        reverse_only: bool = False,
     ) -> dict[str, Any]:
         raw = await read_limited(request, 50 * 1024 * 1024)
         return store.add_image(
-            project_id, raw, filename, kind=kind, role=role if kind == "reference" else ""
+            project_id,
+            raw,
+            filename,
+            kind=kind,
+            role=role if kind == "reference" else "",
+            reverse_only=reverse_only and kind == "reference",
         )
 
     @router.put("/projects/{project_id}/images/{item_id}")
@@ -363,6 +376,10 @@ def create_studio_router(  # noqa: C901, PLR0915 - FastAPI route registration ag
     @router.put("/wordlists")
     def save_wordlist(values: dict[str, Any]) -> dict[str, Any]:
         return store.save_wordlist(str(values.get("name", "")), str(values.get("content", "")))
+
+    @router.post("/projects/{project_id}/reverse")
+    def reverse(project_id: str, values: Reverse) -> dict[str, Any]:
+        return analyze(store, models, project_id, values)
 
     @router.post("/projects/{project_id}/caption", status_code=202)
     def queue_caption(project_id: str, values: dict[str, Any]) -> dict[str, Any]:

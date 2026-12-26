@@ -995,50 +995,34 @@ test("typing into the canvas seed updates the inputs saved in the recipe immedia
 
 test("reverse extraction only displays and applies a result in its originating project", async () => {
   const source = fs.readFileSync(path.join(assets, "creation_canvas.js"), "utf8");
-  const nodes = new Map();
-  const $ = key => {
-    if (!nodes.has(key)) nodes.set(key, {hidden:true, options:["", "test"], value:"test",
-      addEventListener(event, handler) { this[event] = handler; }});
-    return nodes.get(key);
-  };
-  const projectA = {project_id:"a"}, projectB = {project_id:"b"};
-  let project = projectA;
-  const edits = [];
-  let captionResponse = Promise.resolve({images:[{item_id:"test", caption:{long:"caption A"}}]});
-  let signalFetch;
-  const context = vm.createContext({$, state:{}, translate:value => value, current:() => ({project}),
-    setFields:fields => edits.push([project.project_id, fields.body]), selectTab() {},
-    api:async url => {
-      if (url.endsWith("/caption")) return {job_id:"job"};
-      if (url === "/api/jobs/job") return {status:"completed"};
-      signalFetch?.();
-      return captionResponse;
-    },
+  const a = {project_id:"a"}, b = {project_id:"b"};
+  let project = a, finish;
+  const edits = [], finalText = {value:""};
+  const row = {key:"person", use:{checked:true}, lock:{checked:false}, source:{value:""}};
+  const context = vm.createContext({
+    AbortController, reverseProject:a, current:()=>({project}), state:{}, rows:[row], finalText,
+    primary:{value:"i",options:[{value:"i",textContent:"image"}]}, vision:{value:"model"},
+    statusLine:{}, runReverse:{}, signature:()=>"i", translate:v=>v, threshold:()=>null,
+    rv:()=>({value:"vision"}), cancelReverse(){}, clearRow(){}, formatField(){},
+    compose(){finalText.value=row.data.long;}, recipe:()=>({}), $:()=>({value:""}),
+    setFields:f=>edits.push(f.body), selectTab(){},
+    api:()=>new Promise(resolve=>{finish=long=>resolve({fields:{person:{long}},sources:["model"],failed:[]});}),
   });
-  const start = source.indexOf("  function resetReversePrompt()");
-  const functions = source.slice(start, source.indexOf('  document.querySelectorAll("[data-canvas-tab]")', start));
-  vm.runInContext(functions, context);
-  const events = source.slice(source.indexOf('  $("#creationReverseRun").addEventListener'),
-    source.indexOf('  document.querySelectorAll(".creation-section, #creationParameters").forEach(details => details.addEventListener'));
-  vm.runInContext(events, context);
-  const run = $("#creationReverseRun"), apply = $("#creationReverseApply");
-  await run.click();
-  apply.click();
-  assert.deepEqual(edits, [["a","caption A"]]);
-  project = projectB;
-  apply.click();
-  assert.equal(edits.length, 1);
-  project = projectA;
-  let finish;
-  captionResponse = new Promise(resolve => { finish = resolve; });
-  const fetching = new Promise(resolve => { signalFetch = resolve; });
-  const pending = run.click();
-  await fetching;
-  project = projectB;
-  finish({images:[{item_id:"test", caption:{long:"late caption"}}]});
-  await pending;
-  assert.equal(apply.hidden, true);
-  assert.equal($("#creationReverseResult").value, "");
+  vm.runInContext(source.slice(source.indexOf("  async function reversePrompt("),
+    source.indexOf('  rv("Copy").onclick')),context);
+  const run = context.reversePrompt();
+  finish("caption A");
+  await run;
+  context.applyReverse("apply");
+  project=b;
+  context.applyReverse("apply");
+  assert.deepEqual(edits,["caption A"]);
+  project=a;
+  const late=context.reversePrompt();
+  project=b;
+  finish("stale");
+  await late;
+  assert.equal(finalText.value,"caption A");
 });
 
 test("canvas blocks Precise on V4 and reports incompatible active references on V4.5", () => {

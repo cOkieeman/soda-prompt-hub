@@ -27,7 +27,34 @@
     </section>
     <details class="creation-section" id="creationRandom"><summary><span data-canvas-icon="dice"></span><span>隨機詞與批次</span><span class="creation-chevron" data-canvas-icon="chevron-down"></span></summary><div class="creation-section-content" id="creationRandomContent"></div></details>
     <details class="creation-section" id="creationCharacters" data-novelai-only><summary><span data-canvas-icon="user"></span><span>角色</span><div class="creation-character-shortcuts"><button type="button" data-character-tag="1girl">女</button><button type="button" data-character-tag="1boy">男</button><button type="button" data-character-tag="other">其他</button><button type="button" id="creationCharacterLibrary">詞庫</button></div><span class="creation-chevron" data-canvas-icon="chevron-down"></span></summary><div class="creation-section-content" id="creationCharactersContent"></div></details>
-    <details class="creation-section" id="creationReverse"><summary><span data-canvas-icon="scan"></span><span>反推</span><span class="creation-chevron" data-canvas-icon="chevron-down"></span></summary><div class="creation-section-content"><label class="creation-upload">加入反推圖片<input type="file" accept="image/png,image/jpeg,image/webp" data-canvas-reference="reverse"></label><label>選擇參考圖<select id="creationReverseImage"></select></label><label>視覺模型<select id="creationReverseModel"></select></label><button type="button" id="creationReverseRun">反推提示詞</button><p id="creationReverseStatus" role="status"></p><textarea id="creationReverseResult" rows="4" aria-label="反推結果" readonly hidden></textarea><button type="button" id="creationReverseApply" hidden>套用到正文</button></div></details>
+    <details class="creation-section" id="creationReverse">
+      <summary><span data-canvas-icon="scan"></span><span>反推</span><span class="creation-chevron" data-canvas-icon="chevron-down"></span></summary>
+      <div class="creation-section-content">
+        <label class="creation-upload">加入反推圖片<input type="file" multiple accept="image/png,image/jpeg,image/webp" data-canvas-reference="reverse"></label>
+        <label>選擇參考圖<select id="creationReverseImage"></select></label>
+        <label>反推方式<select id="rvMode"><option value="local">本地標籤</option><option value="vision">視覺解析</option><option value="joint" selected>聯合複核</option></select></label>
+        <label>本地模型<span id="rvLocal">WD-EVA02-2026</span></label>
+        <label>視覺模型<select id="creationReverseModel"></select><small>畫風獨立看圖，不使用標籤候選</small></label>
+        <details id="rvAdvanced"><summary>進階設定</summary>
+          <label><input type="checkbox" id="rvGeneralOn" checked>一般標籤<input id="rvGeneral" type="number" min="0" max="1" step=".01" value=".45"></label>
+          <label><input type="checkbox" id="rvCharacterOn">角色候選<input id="rvCharacter" type="number" min="0" max="1" step=".01" value=".95"></label>
+          <label><input type="checkbox" id="rvRatingOn">分級參考<input id="rvRating" type="number" min="0" max="1" step=".01" value=".5"></label>
+          <label>每類上限<input id="rvLimit" type="number" min="1" max="200" value="60"></label>
+        </details>
+        <div class="rvButtons"><button type="button" id="rvAll">全部欄位</button><button type="button" id="rvOnly">只取畫風</button><button type="button" id="rvSave">儲存預設</button><button type="button" id="rvRestore">載入預設</button></div>
+        <label>提示詞格式<select id="rvFormat"><option>NAI5</option><option>Anima</option><option>MOSS</option><option>Krea2</option></select></label>
+        <label>替換人物<input id="rvReplace" type="text" maxlength="1000"></label>
+        <button type="button" id="creationReverseRun">反推提示詞</button>
+        <p id="creationReverseStatus" role="status"></p>
+        <details><summary>原始標籤</summary><pre id="rvRaw"></pre></details>
+        <details><summary>畫面解析</summary><pre id="rvAnalysis"></pre></details>
+        <div id="rvFields"></div>
+        <div class="rvButtons"><button type="button" id="rvStar">收藏畫風</button><select id="rvStyles" aria-label="收藏畫風"></select></div>
+        <label>最終提示詞<textarea id="creationReverseResult" rows="5" aria-label="反推結果" readonly hidden></textarea></label>
+        <div class="rvButtons"><button type="button" id="rvCopy">複製</button><button type="button" id="rvAppend">追加到正文</button><button type="button" id="creationReverseApply" hidden>套用到正文</button><button type="button" id="rvFill">分欄套用</button></div>
+      </div>
+    </details>
+
     <details class="creation-section" id="creationImg2img" data-novelai-only><summary><span data-canvas-icon="image"></span><span>圖生圖</span><small data-reference-count="img2img"></small><span class="creation-chevron" data-canvas-icon="chevron-down"></span></summary><div class="creation-section-content"><label class="creation-upload">加入來源圖<input type="file" accept="image/png,image/jpeg,image/webp" data-canvas-reference="img2img"></label><div data-reference-mount="img2img" class="creation-reference-grid"></div><div id="creationImg2imgParameters"></div></div></details>
     <details class="creation-section" id="creationVibe" data-novelai-only><summary><span data-canvas-icon="wand"></span><span>風格遷移</span><small data-reference-count="vibe"></small><span class="creation-chevron" data-canvas-icon="chevron-down"></span></summary><div class="creation-section-content"><label class="creation-upload">加入畫風參考<input type="file" accept="image/png,image/jpeg,image/webp" multiple data-canvas-reference="vibe"></label><p class="creation-capability" data-reference-capability="vibe" hidden></p><div data-reference-mount="vibe" class="creation-reference-grid"></div></div></details>
     <details class="creation-section" id="creationPrecise" data-novelai-only><summary><span data-canvas-icon="target"></span><span>精準參考</span><small data-reference-count="precise"></small><span class="creation-chevron" data-canvas-icon="chevron-down"></span></summary><div class="creation-section-content"><label class="creation-upload">加入角色／服裝參考<input type="file" accept="image/png,image/jpeg,image/webp" multiple data-canvas-reference="precise"></label><p class="creation-capability" data-reference-capability="precise" hidden></p><div data-reference-mount="precise" class="creation-reference-grid"></div></div></details>
