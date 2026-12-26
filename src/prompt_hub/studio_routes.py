@@ -65,8 +65,8 @@ def create_studio_router(  # noqa: C901, PLR0915 - FastAPI route registration ag
     models: ModelConnectionStore,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/studio")
-    store = service.store
     router.include_router(draw_routes(service))
+    store = service.store
     novelai_accounts = NovelAIAccounts(service.providers)
 
     @router.post("/novelai/login")

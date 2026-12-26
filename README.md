@@ -117,7 +117,7 @@ TXT 保存文本说明，JSON 可保留标签、区域和关系等结构。MOSS 
 | --- | --- |
 | 安装、升级、启动器与排错 | [快速开始](docs/QUICK_START.md) · [安装说明](docs/COMMERCIAL_RELEASE.md) · [故障处理](docs/TROUBLESHOOTING.md) |
 | 出图、素材与数据集操作 | [核心工作流](docs/WORKFLOWS.md) · [创作辅助](docs/CREATIVE_AI_GUIDE.md) · [详细使用手册](docs/USER_MANUAL_DRAFT.md) |
-| 资料来源与可选模型 | [画风来源](docs/STYLE_SOURCES.md) · [模型下载](docs/OPTIONAL_MODELS.md) |
+| 资料来源与可选模型 | [画风来源](docs/STYLE_SOURCES.md) · [画师采集与联合打标](docs/ARTIST_PIPELINE.md) · [模型下载](docs/OPTIONAL_MODELS.md) |
 | 其他平台与多机连接 | [Mac 使用](docs/MAC_GUIDE.md) · [Windows Worker](docs/WINDOWS_WORKER.md) · [Linux 实验性支持](docs/linux/README.md) · [文件与设备关系](docs/ARCHITECTURE.md) |
 | 版本、产品与开发 | [版本体系](docs/RELEASES.md) · [Desktop 计划](docs/DESKTOP_PRODUCT_PLAN.md) · [界面规格](docs/DESKTOP_UI_SPEC.md) · [开发计划](DEVELOPMENT_PLAN.md) |
 

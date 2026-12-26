@@ -331,7 +331,10 @@ def expand_fields(  # noqa: PLR0913 - previews must explicitly prohibit remote e
         if recipe["text_mode"] != "manual":
             text = expand_local(text, text_seed + offset, wordlists)
             text = _resolve_field_refs(
-                text, text_seed + offset, config, str(recipe.get("comfy_url", "")),
+                text,
+                text_seed + offset,
+                config,
+                str(recipe.get("comfy_url", "")),
                 local_only=local_only,
             )
         expanded[name] = text
