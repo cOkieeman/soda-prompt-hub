@@ -38,14 +38,15 @@
       if(result.catalogs){$("#onlineCodex").innerHTML=result.catalogs.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.title)+'</option>').join("");$("#onlineCodex").value=result.codex;state.codex=result.codex;persist();}
       $("#onlineGrid").innerHTML=result.items.map((item,index)=>'<article class="gallery-card"><button type="button" class="gallery-image-button" data-online-open="'+index+'">'+(item.thumbnail_url?'<img loading="lazy" src="'+esc(mediaUrl(item.thumbnail_url))+'" alt="'+esc(item.title)+'">':'<span class="gallery-no-image">'+(item.pending?'點擊載入圖片':'暫無預覽')+'</span>')+'</button><div class="gallery-card-body"><strong data-i18n-ignore>'+esc(item.title)+'</strong><small>'+esc(item.source)+'</small><button type="button" data-online-open="'+index+'">查看</button></div></article>').join("")||'<p class="gallery-empty">沒有符合條件的圖片</p>';
       $("#onlineStatus").textContent=result.notice||"";$("#onlinePage").textContent=String(state.page);$("#onlinePrevious").disabled=state.page===1;$("#onlineNext").disabled=!result.has_more;
+      host.galleryResults?.(state.items);
       hydratePreviews(run);
-    }catch(error){if(run===state.run&&error.name!=="AbortError"){$("#onlineStatus").textContent=error.message;$("#onlineGrid").innerHTML="";}}
+    }catch(error){if(run===state.run&&error.name!=="AbortError"){$("#onlineStatus").textContent=error.message;$("#onlineGrid").innerHTML="";host.galleryResults?.([]);}}
     finally{if(run===state.run)$("#onlineGrid").removeAttribute("aria-busy");}
   }
   async function hydratePreviews(run){
     const pending=state.items.map((item,index)=>({item,index})).filter(row=>row.item.pending);
     let cursor=0;
-    await Promise.all(Array.from({length:Math.min(4,pending.length)},async()=>{while(cursor<pending.length&&run===state.run&&!host.hidden){const {item,index}=pending[cursor++];try{const detail=await api('/detail/'+item.source+'/'+encodeURIComponent(item.id),undefined,'GET',state.controller.signal);if(run!==state.run||host.hidden)return;state.items[index]={...detail,favorite:item.favorite};const button=host.querySelector('[data-online-open="'+index+'"]');if(button&&detail.thumbnail_url)button.innerHTML='<img loading="lazy" src="'+esc(mediaUrl(detail.thumbnail_url))+'" alt="'+esc(detail.title)+'">';}catch(error){if(error.name==='AbortError')return;}}}));
+    await Promise.all(Array.from({length:Math.min(4,pending.length)},async()=>{while(cursor<pending.length&&run===state.run&&!host.hidden){const {item,index}=pending[cursor++];try{const detail=await api('/detail/'+item.source+'/'+encodeURIComponent(item.id),undefined,'GET',state.controller.signal);if(run!==state.run||host.hidden)return;state.items[index]={...detail,favorite:item.favorite};const button=host.querySelector('[data-online-open="'+index+'"]');if(button&&detail.thumbnail_url)button.innerHTML='<img loading="lazy" src="'+esc(mediaUrl(detail.thumbnail_url))+'" alt="'+esc(detail.title)+'">';host.galleryUpdated?.(index);}catch(error){if(error.name==='AbortError')return;}}}));
   }
   async function inspect(item){const run=++state.detailRun;state.active=item;state.saveRequest=null;$("#onlineTitle").textContent=item.title;$("#onlineImage").removeAttribute("src");$("#onlinePrompt").textContent=item.prompt||"";$("#onlineDetailStatus").textContent="正在載入詳情…";window.SodaOnlineViewer?.loading();if(!dialog.open)dialog.showModal();
     try{const detail=await api("/detail/"+item.source+"/"+encodeURIComponent(item.id));if(run!==state.detailRun)return;state.active={...detail,favorite:item.favorite};$("#onlineImage").src=mediaUrl(detail.original_url||detail.thumbnail_url||"");$("#onlineImage").alt=detail.title;$("#onlineSourceLink").href=detail.source_url;$("#onlinePrompt").textContent=detail.prompt||"";$("#onlineMetadata").textContent=JSON.stringify(detail.metadata,null,2);$("#onlineFavorite").textContent=item.favorite?"取消收藏":"收藏";$("#onlineSendPrompt").disabled=!detail.prompt;$("#onlineSave").disabled=!detail.original_url;$("#onlineDataset").disabled=!detail.original_url;$("#onlineDetailStatus").textContent="";$("#onlineMediaChoices").innerHTML=(detail.media||[]).map((media,index)=>'<button type="button" data-online-media="'+index+'">'+(index+1)+'</button>').join("");window.SodaOnlineViewer?.show(state.active);await refreshRemoteFavorite(run);}
@@ -113,7 +114,7 @@
   $("#onlineFeed").addEventListener("change",()=>{state.page=1;capabilities();if($("#onlineFeed").value==="remote_favorites"&&!$("#onlineRemoteUser").value){$("#onlineStatus").textContent="填寫使用者名稱後載入遠端收藏。";return;}search();});
   $("#onlineCodex").addEventListener("change",()=>{state.page=1;state.codex=$("#onlineCodex").value;search();});
   $("#onlinePrevious").addEventListener("click",()=>{state.page=Math.max(1,state.page-1);search();});$("#onlineNext").addEventListener("click",()=>{state.page++;search();});
-  $("#onlineGrid").addEventListener("click",event=>{const button=event.target.closest("[data-online-open]");if(button)inspect(state.items[Number(button.dataset.onlineOpen)]);});
+  $("#onlineGrid").addEventListener("click",event=>{const button=event.target.closest("[data-online-open]");if(button){const index=Number(button.dataset.onlineOpen);if(host.gallerySelect&&button.classList.contains("gallery-image-button"))host.gallerySelect(index);else inspect(state.items[index]);}});
   $("#onlineClose").addEventListener("click",()=>{state.detailRun++;dialog.close();});dialog.addEventListener("cancel",()=>{state.detailRun++;});
   $("#onlineMediaChoices").addEventListener("click", event => {
     const button = event.target.closest("[data-online-media]");
@@ -130,7 +131,15 @@
     state.active.media_index = index;
     window.SodaOnlineViewer?.show(state.active);
   });
-  $("#onlineFavorite").addEventListener("click",event=>action(event.currentTarget,async()=>{const item=state.active;await api("/favorite",{source:item.source,id:item.id,favorite:!item.favorite},"PUT");item.favorite=!item.favorite;$("#onlineFavorite").textContent=item.favorite?"取消收藏":"收藏";window.SodaOnlineViewer?.favorite();}));
+  host.toggleFavorite=async item=>{
+    const favorite=!item.favorite;
+    await api("/favorite",{source:item.source,id:item.id,favorite},"PUT");
+    item.favorite=favorite;
+    const index=state.items.findIndex(x=>x.source===item.source&&x.id===item.id);
+    if(index>=0){state.items[index].favorite=favorite;host.galleryUpdated?.(index)}
+    if(state.active?.source===item.source&&state.active.id===item.id)state.active.favorite=favorite;
+  };
+  $("#onlineFavorite").addEventListener("click",event=>action(event.currentTarget,async()=>{const item=state.active;await host.toggleFavorite(item);$("#onlineFavorite").textContent=item.favorite?"取消收藏":"收藏";window.SodaOnlineViewer?.favorite();}));
   $("#onlineSendPrompt").addEventListener("click",event=>action(event.currentTarget,async()=>{const prompt=state.active.prompt;dialog.close();await window.SodaWorkbench.applySlots({body:prompt});}));
   $("#onlineSave").addEventListener("click",event=>action(event.currentTarget,save));
   $("#onlineDataset").addEventListener("click",event=>action(event.currentTarget,async()=>{const asset=await save();dialog.close();await window.SodaWorkbench.addToDataset([asset.asset_id]);}));

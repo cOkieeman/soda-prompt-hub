@@ -98,7 +98,7 @@ WORKSPACE_HTML = r"""
               <p id="datasetSourceCaptionResult" class="dataset-hint">默认只填空白内容，不改原 `.txt`，也不运行 WD14。</p>
             </div>
             <div class="dataset-curation-block" data-caption-profile="anima">
-              <strong>方案 B · WD14 生成 Anima 草稿</strong>
+              <strong>方案 B · 本地或联合打标生成 Anima 草稿</strong>
               <p class="dataset-hint">只在缺少 Anima 标签时使用。结果是待人工检查的草稿，不会直接进入交付版本。</p>
               <div class="dataset-thresholds"><label>打标模型<select id="datasetTaggerMode"><option value="wd14">WD14 本地模型</option><option value="model">使用模型</option></select></label><label id="datasetTaggerModelWrap" hidden>用于打标的模型<select id="datasetTaggerModel"><option value="">正在读取视觉模型……</option></select></label></div>
               <p id="datasetTaggerHint" class="dataset-hint">默认使用 WD14；也可以改用已连接的视觉模型生成 Booru 标签草稿。</p>
@@ -537,6 +537,18 @@ WORKSPACE_SCRIPT = r"""
   function startPolling() { clearInterval(state.poll); state.poll=setInterval(async()=>{ try { const running=await refreshJobs(); if (!running) clearInterval(state.poll); } catch(error) { console.error(error); clearInterval(state.poll); } },900); }
   async function updateReviews(items) { if (!state.active || !items.length) return; await api(`/api/dataset-workspaces/${state.active.workspace_id}/review`,jsonOptions({items})); await loadReport(); }
   async function clearDatasetSelection() { if (!state.active || !state.selected.size) { state.selected.clear(); renderGrid(); return; } const items=(state.report?.images || []).filter(item=>state.selected.has(item.relative_path)).map(item=>({relative_path:item.relative_path,status:item.review?.status || 'pending',selected:false,note:item.review?.note || ''})); await updateReviews(items); }
+  window.artistWorkspace = {
+    selectPaths:(id,paths)=>{
+      if(state.active?.workspace_id!==id) throw Error("请先切回原数据集");
+      const available=new Set(state.report.images.map(item=>item.relative_path));
+      state.selected=new Set(paths.filter(p=>available.has(p)));
+      renderGrid();
+      return state.selected.size;
+    },
+    selection: () => ({workspace_id:state.active?.workspace_id,paths:[...state.selected]}),
+    reload: loadWorkspaces,
+    thumbnail: path => state.report?.images?.find(image=>image.relative_path===path)?.thumbnail_url
+  };
   function selectedPaths(scope='selected') { if (scope==='filtered') return state.visible.map(item=>item.relative_path); return [...state.selected]; }
   async function queueWd14(scope) { if (!state.active) return; const paths=scope==='selected'?selectedPaths():[], tagger=$('#datasetTaggerMode').value, model=$('#datasetTaggerModel').value, localTagger=selectedLocalTagger(); if (scope==='selected' && !paths.length) return alert('请先选择要打标的图片。'); if (tagger==='model' && !model) return alert('请先选择用于打标的视觉模型。'); if(tagger==='wd14'&&!localTagger) return alert('请先选择与素材匹配的本地 Tagger。'); if(tagger==='wd14'&&!(await window.ensureLocalTagger(localTagger.id))) return; if (scope==='all' && !confirm('重新打标整个工作区会替换尚未人工确认的 Anima 草稿。继续吗？')) return; const result=await api(`/api/dataset-workspaces/${state.active.workspace_id}/wd14`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope,paths,tagger,model,tagger_model_id:$('#datasetLocalTaggerModel').value,provider:'cpu',overwrite:scope==='all',...captionSettings()})}); renderJob(result.job); startPolling(); }
   async function queueKrea2VLM(scope) { if (!state.active) return; const model=$('#datasetKrea2Model').value, paths=scope==='selected'?selectedPaths():[]; if (!model) return alert('请先在 LM Studio 中准备并加载一个视觉模型。'); if (scope==='selected' && !paths.length) return alert('请先选择要生成草稿的图片。'); const result=await api(`/api/dataset-workspaces/${state.active.workspace_id}/krea2-vlm`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope,paths,model,...captionSettings()})}); renderJob(result.job); $('#datasetKrea2QueueHint').textContent='队列已开始。模型结果只会进入待确认草稿。'; startPolling(); }

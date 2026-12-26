@@ -116,6 +116,8 @@ INDEX_HTML = INDEX_HTML.replace(
         for name in (
             "gallery_workbench.js",
             "online_gallery.js",
+            "artist_gallery.js",
+            "artist_pipeline.js",
             "prompt_review.js",
             "agent_clients.js",
             "agent.js",

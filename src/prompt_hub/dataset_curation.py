@@ -59,6 +59,30 @@ DEFAULT_CONFLICT_RULES = [
 ]
 
 
+def _matched_conflict(rule: Mapping[str, Any], tags: set[str]) -> list[str]:
+    matched = [tag for tag in rule["tags"] if tag in tags]
+    if not any(
+        rule["rule_id"] == r["rule_id"] and set(rule["tags"]) == set(r["tags"])
+        for r in DEFAULT_CONFLICT_RULES
+    ):
+        return matched
+    people = sorted(
+        t
+        for t in tags
+        if re.fullmatch(
+            r"(?:multiple[ _](?:girls|boys|others|people)|"
+            r"(?:[2-9]|[1-9]\d+)\+?(?:girls|boys|others))",
+            t,
+        )
+    )
+    singles = sorted(tags & {"1girl", "1boy", "1other"})
+    if people or len(singles) > 1:
+        if rule["rule_id"] == "count-solo-multiple":
+            return ["solo", *(people or singles)] if "solo" in tags else []
+        return []
+    return matched
+
+
 class DatasetCurationStore(DatasetCurationJobsMixin, DatasetExportMixin):
     def __init__(
         self,
@@ -144,7 +168,7 @@ class DatasetCurationStore(DatasetCurationJobsMixin, DatasetExportMixin):
             suspicious.update(tag for tag in tags if _suspicious_tag(tag))
             tag_set = set(tags)
             for rule in rules:
-                matched = [tag for tag in rule["tags"] if tag in tag_set]
+                matched = _matched_conflict(rule, tag_set)
                 if len(matched) > 1:
                     conflicts.append(
                         {
@@ -206,6 +230,7 @@ class DatasetCurationStore(DatasetCurationJobsMixin, DatasetExportMixin):
         profile_id: CaptionProfile,
         caption: str,
         status: Literal["draft", "reviewed"] = "reviewed",
+        expected_caption: str | None = None,
         caption_settings: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         self._known_record(workspace_id, relative_path)
@@ -222,6 +247,9 @@ class DatasetCurationStore(DatasetCurationJobsMixin, DatasetExportMixin):
             state = self.read_state(workspace_id)
             item = _state_item(state, relative_path)
             before = _current_caption(item, profile_id)
+            if expected_caption is not None and (before != expected_caption or not clean):
+                msg = "标注已变化或候选为空，已保留原标注"
+                raise DatasetWorkspaceError(msg)
             snapshot = self._write_snapshot(
                 workspace_id,
                 operation=f"edit-{profile_id}",
@@ -623,7 +651,7 @@ class DatasetCurationStore(DatasetCurationJobsMixin, DatasetExportMixin):
         for change in changes:
             tags = set(_split_tags(str(change.get("after", ""))))
             for rule in rules:
-                matched = [tag for tag in rule["tags"] if tag in tags]
+                matched = _matched_conflict(rule, tags)
                 if len(matched) > 1:
                     conflicts.append(
                         {

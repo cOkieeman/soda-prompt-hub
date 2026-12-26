@@ -119,6 +119,8 @@ def request_headers(url: str) -> dict[str, str]:
         headers["Accept"] = "application/json"
     if host == "aitag.win" or host.endswith(".10118899.xyz"):
         headers["Referer"] = "https://aitag.win/"
+    if host == "pximg.net" or host.endswith(".pximg.net"):
+        headers["Referer"] = "https://www.pixiv.net/"
     if host == "gelbooru.com" or host.endswith(".gelbooru.com"):
         headers.update(Referer="https://gelbooru.com/", Cookie="fringeBenefits=yup")
     return headers

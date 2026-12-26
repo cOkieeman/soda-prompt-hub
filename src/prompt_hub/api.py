@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from prompt_hub import __version__
 from prompt_hub.agent_workbench import AgentWorkbench, create_agent_router
+from prompt_hub.artist_pipeline import ArtistPipeline
 from prompt_hub.background_jobs import BackgroundJobRunner, BackgroundJobStore
 from prompt_hub.comfy_results import ComfyResultStore
 from prompt_hub.comfy_routes import create_comfy_router
@@ -302,9 +303,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         studio_store, ImageProviderStore(active_settings.library_root), workflow_store
     )
     studio_captioner = StudioCaptioner(studio_store, model_connections)
+    artist_pipeline = ArtistPipeline(
+        workspace_store, curation_store, job_store, model_connections, gallery_store
+    )
     job_runner = BackgroundJobRunner(
         job_store,
         {
+            "artist_pipeline": artist_pipeline.run,
             "dataset_scan": workspace_store.scan_job,
             "comfy_scan": comfy_store.scan_job,
             "gallery_scan": lambda payload, context: gallery_store.scan_root(
@@ -348,6 +353,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield
         finally:
             job_runner.stop()
+            artist_pipeline.browser.close()
 
     application = FastAPI(
         title="Soda Prompt Hub",
@@ -388,6 +394,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(
         create_dataset_router(active_settings, creative_store, model_connections)
     )
+    application.include_router(artist_pipeline.router(job_runner))
     application.include_router(
         create_workspace_router(
             workspace_store,

@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh-Hans"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>站点账号 · Soda Prompt Hub</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:5vh 20px;max-width:850px;background:#111419;color:#f5f6f8;font:15px/1.65 system-ui,sans-serif}
+small,p,summary{color:#b6c1d1}section{background:#1b2029;padding:22px;border:1px solid #353d4c;border-radius:16px;margin:16px 0}
+h1,h2,p{margin:0 0 10px}label{display:block}input{display:block;width:100%;padding:12px;background:#10141b;border:1px solid #424b5a;color:white;border-radius:8px;margin:6px 0 14px}
+button,a{color:#b5deff}button{background:#293444;border:0;padding:10px 15px;border-radius:8px;font:inherit;cursor:pointer;margin-right:8px}
+button:first-of-type{background:#a9e7d0;color:#132723;font-weight:600}button:disabled{opacity:.5}output{display:block;margin-top:10px;color:#a9e7d0}summary{cursor:pointer}
+</style><main><small>SODA PROMPT HUB　/　仅此电脑</small><h1>站点账号</h1>
+<p>仅填写你本人已登录的站点。保存时使用当前 Windows 用户加密，已有值不会回显。验证会访问对应官网。请勿发送截图或把值贴到聊天中。</p>
+<details open><summary>在 Chrome 或 Edge 中查看</summary><p>打开已登录的官网，按 F12 → 应用（Application）→ 存储（Storage）→ Cookies，点对应站点。按下方名称筛选，双击每行的 Value 并复制。只填值，不含名称和等号。填写后请清理剪贴板。</p></details>
+<div id="sites"></div><p>验证成功后即可关闭此页。清除只删除 Hub 保存的凭证，不会退出浏览器账号。</p></main>
+<script>
+for(const [site,title,url,fields] of [['pixiv','Pixiv','https://www.pixiv.net/',['PHPSESSID']],['twitter','X','https://x.com/',['auth_token','ct0']]]){
+ const box=document.createElement('section');
+ box.innerHTML='<h2>'+title+'</h2><p><a rel="noopener noreferrer" target="_blank" href="'+url+'">'+url+'</a></p>'+fields.map(k=>'<label>'+k+'<input type="password" autocomplete="off" spellcheck="false" maxlength="4096" name="'+k+'"></label>').join('')+'<button data-op="save">保存并验证</button><button data-op="verify">验证已保存凭证</button><button data-op="clear">清除</button><output aria-live="polite"></output>';
+ document.querySelector('#sites').append(box);
+ const inputs=[...box.querySelectorAll('input')],buttons=[...box.querySelectorAll('button')],out=box.querySelector('output');
+ const path='/api/artist-pipeline/accounts/'+site;
+ async function send(op,body={}){
+   const r=await fetch(path+(op?'/'+op:''),op?{method:'POST',headers:{'Content-Type':'application/json','X-Hub-Site':'local'},body:JSON.stringify(body),cache:'no-store'}:{cache:'no-store'});
+   const data=await r.json();if(!r.ok)throw Error(data.detail||'请求失败');return data;
+ }
+ async function run(op){
+  if(op==='clear'&&!confirm('清除 Hub 保存的 '+title+' 凭证？'))return;
+  buttons.forEach(b=>b.disabled=true);
+  try{
+   if(op==='save'){
+     if(inputs.some(el=>!el.value.trim()))throw Error('请填写本组所有字段');
+     await send('save',Object.fromEntries(inputs.map(el=>[el.name,el.value.trim()])));
+     inputs.forEach(el=>el.value='');op='verify';
+   }
+   if(op==='verify')out.textContent='已加密保存，正在连接官网…';
+   const data=await send(op);
+   if(op==='clear')inputs.forEach(el=>el.value='');
+   out.textContent=({connected:'已验证登录',unverified:'已保存，尚未确认登录。请核对值、网络和站点状态。',cleared:'已清除'})[data.state]||
+    (data.supported===false?'需要 Windows 本机加密支持':data.configured?'已加密保存，留空即可保留':'未配置');
+  }catch(e){out.textContent=e.message}finally{buttons.forEach(b=>b.disabled=false)}
+ }
+ buttons.forEach(b=>b.onclick=()=>run(b.dataset.op));run('');
+}
+</script></html>

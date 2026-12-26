@@ -1,0 +1,11 @@
+[build-system]
+requires=["setuptools>=68"]
+build-backend="setuptools.build_meta"
+[project]
+name="hub-lowmem-consensus"
+version="0.1.0"
+[project.scripts]
+booru-lowmem="hub_lowmem:main"
+
+[tool.setuptools]
+py-modules=["hub_lowmem","hub_pixai"]
