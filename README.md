@@ -1,115 +1,115 @@
 # Soda Prompt Hub
 
-把提示词、参考图、出图和训练集准备放在同一个本地工作台里。创作台提供 **ComfyUI、NovelAI、插件／Agent** 三种入口，图片汇入画廊，选入数据集后继续挑图、打标、审核和导出。
+在一个本地工作台里整理参考图和提示词，用 ComfyUI、NovelAI 或 Agent 创作，再把选中的作品做成训练集。
 
-**1.3.0 图文指南** · 深色／浅色／跟随系统 · 简体中文／繁體中文／English。外观与语言都从右上角「设置」切换。
+**[下载 Windows 桌面版 1.4.0](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe)** · [macOS](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Prompt-Hub-1.4.0-macOS-arm64.dmg) · [Linux 实验版](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/soda-prompt-hub-linux-x86_64-1.4.0-20261227.tar.gz) · [全部文件与更新说明](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)
 
-![1.3 创作台的 NovelAI 界面，左侧编辑提示词和参数，右侧查看结果](docs/images/1.3/creative-novelai.png)
+[第一次安装](#第一次安装) · [导入训练图](#导入训练图) · [批量打标](#批量打标) · [审核与导出](#审核与导出) · [创作台与提示词库](#创作台与提示词库) · [文档导航](#文档导航)
 
-> 本文截图来自 1.3.0 实际运行界面，使用独立示例资料库。画廊和提示词库中的画作为导入参考，打标框线与描述为手工示例。示例素材来源见文末。
+![林翩翩的角色训练集。左侧按状态筛选，中间挑选 8 张图片，右侧检查当前图片](docs/images/1.4/dataset.png)
 
-[安装与首次启动](#安装与首次启动) · [三种创作入口](#三种创作入口) · [提示词库](#提示词库) · [画廊](#画廊) · [数据集与打标器](#数据集与打标器) · [文档导航](#文档导航)
+这里用**林翩翩**的 8 张训练图，演示怎样从一组图片得到可用的训练包。跟着做时，准备几张自己的插画就行。打标全程在本机 CPU 上完成，无需单独配置显卡、ComfyUI 或付费 API。点击工作台截图可放大查看。
 
-## 安装与首次启动
+## 第一次安装
 
-**Windows 1.4.0 预发布版（2026-12-27）**　从 [1.4.0 发行页](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)下载安装包、源代码和 `SHA256SUMS.txt`。Windows 安装器尚未签名。其他平台请以发行页列出的附件和验证范围为准。
+### 从 GitHub 找到安装包
 
-1. Windows x64 单机下载 [Desktop 1.4.0 Setup](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe)。升级前备份个人资料并退出旧版服务，再运行安装器。
-2. 安装包包含 Python、Node、Git 和 CPU 打标运行依赖，并按需安装 VC++ Runtime 与 WebView2。另一台计算设备可下载独立的 [Compute Worker 1.4.0 Setup](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Compute-Worker-1.4.0-Setup.exe)。
-3. 打开 Soda Prompt Hub，等启动器显示 Core 就绪，再进入工作台。首次弹窗可勾选本地模型，也可以点「稍后再说」。
-4. 按使用方式接入 ComfyUI 或 API，再到「创作台」试一张图。个人资料默认位于 `%USERPROFILE%\Documents\Soda Prompt Hub\prompt-library`，模型位于同级 `models`。
+1. 打开[仓库首页](https://github.com/cOkieeman/soda-prompt-hub)，点击右侧的 **[Releases](https://github.com/cOkieeman/soda-prompt-hub/releases)** 标题。手机上可以直接点这里的链接。
+2. 找到 **[Soda Prompt Hub 1.4.0 · Windows / macOS / Linux](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)**。这一版标为 `Pre-release`，侧栏的绿色 `Latest` 可能指向较早的版本。
+3. Windows 10／11 x64 单机用户，打开「下载」表格，点第一行的 [`Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe`](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe)。它已包含本机 Worker、Python、Node、Git 和 CPU 打标依赖。`Code → Download ZIP` 下载的是源码。
 
-![首次启动时选择本地模型并查看大小和下载操作，安装路径已隐藏](docs/images/1.3/optional-models.png)
-
-本地模型按用途选择。WD14／真人打标生成标签，CLIP 用于相似图检索，PixAI 生成动漫标签，SAM3 LiteText 检测物件框，MiniLM 合并相似对象与关系。勾选 SAM3 会同时勾选 MiniLM。场景图描述还需接入视觉模型 API。下载支持进度、取消、续传和 SHA-256 校验，完整清单见[可选本地模型](docs/OPTIONAL_MODELS.md)。
-
-需要补装时打开「设置 → 设备连接 → 管理可选模型」。打标工作器默认使用 CPU，使用 NVIDIA GPU 时，在「设置 → 图片 API 与本机工具 → PixAI / KohakuGBC 标注工作器」指定已配置 CUDA 的 Python 环境并选择设备。批量打标由你在打标器提交。
-
-## 三种创作入口
-
-### ComfyUI 工作流
-
-1. 启动自己的 ComfyUI，在「创作台 → ComfyUI 工作流」导入 **API 格式 JSON 工作流**，选择工作流并核对服务地址。ComfyUI 中所需节点和模型需已安装。
-2. 分别填写「主题与风格、正文、负面词、后缀与署名」。常用参数与后处理按工作流呈现，节点映射可在「高级工作流设置」核对。在「收录成图的节点」选择最终输出，配置方法见[成图节点与输出目录](docs/WORKFLOWS.md#studio-成图节点与输出目录)。
-3. 需要批量变化时展开「随机词与批次」，选择手写、Wildcard 或 Raffle，管理词库并设置锁定项。先预览本批提示词，确认后点击「生成」，在队列和进度区查看状态。
-
-![ComfyUI 创作入口，分栏提示词、批次预览和常用参数](docs/images/1.3/creative-comfyui.png)
-
-例如在随机词库 `lighting` 中每行填一种光线，在正文写 `a quiet room, __lighting__`。可选择每张重新抽词，或固定一组词只改变出图种子。Raffle 使用「设置 → 图片 API 与本机工具」中配置的本机 ComfyUI 词池目录。
-
-### NovelAI
-
-点击创作台顶部「NovelAI」，再点右上角「登录 NovelAI」。支持 Token 登录和邮箱／密码登录，第三方 NovelAI 图片服务从账号窗口的「第三方 API 连接」进入配置。登录后选择模型，填写正面、负面和固定词，再调整尺寸、种子与采样参数。
-
-![NovelAI 账号窗口，提供 Token 和邮箱密码登录入口](docs/images/1.3/novelai-login.png)
-
-角色、图生图、局部重绘、扩图、风格迁移和精准参考在左侧展开；可用项随所选模型变化。参考图按对应区域加入，生成后可从结果区前往画廊。
-
-### 插件／Agent
-
-点击「插件／Agent」打开对话窗口。右侧「管理连接」可配置聊天／视觉模型和图片 API。聊天端点填写 Base URL、API Key 后可拉取模型，再勾选保存。图片服务在「设置 → 图片 API 与本机工具」填写，支持 GPT／Niu 类图片 API 和 NovelAI。
-
-![设置页中的聊天视觉模型入口、图片 API 表单和本机工具配置](docs/images/1.3/connections.png)
-
-![Agent 对话入口，左侧会话，中间消息与参考图，右侧预设和生图工具](docs/images/1.3/creative-agent.png)
-
-选择聊天模型，按需安装并勾选预设／Skill，再输入需求或加入参考图。Agent 可生成提示词，也可调用已接入的生图工具。Enter 发送，Shift+Enter 换行。预设提供提示指南，带工具的套件还需要相应运行依赖和连接配置，执行情况可在「工具执行记录」查看。
-
-## 提示词库
-
-Soda-Wildcards 支持按主线、子线和关键词看图选词，也可在 ComfyUI 创作台用 Wildcard V2 按模型抽取。接入步骤见[本地三模型词库](docs/STYLE_SOURCES.md#soda-wildcards)。
-
-按画风、角色、服饰与标签、完整提示词或修饰词筛选，点击卡片加入右侧组合。可调整权重与顺序、切换 NovelAI／SD 语法、复制原文，并选择字段「应用到创作台」。小图保留完整比例，查看详情后可打开大图。
-
-![紧凑提示词卡片和右侧组合编辑，可选择插入创作台的字段](docs/images/1.3/prompt-library.png)
-
-已有本地素材先在「设置 → 资料管理」接入，再通过「同步本地画风预览」更新。来源格式与支持的画风目录见[画风资料来源](docs/STYLE_SOURCES.md)。智能检索和角色库可从顶部导航进入。
-
-## 画廊
-
-ComfyUI、NovelAI、图片 API 和 Agent 的结果在本地画廊统一查看，可按生成来源筛选。也可添加图片或映射已有目录，整理作品、参考、图集和收藏。点击图片查看大图、提示词构成和可读取的生成记录。带 Hub 创作记录的图片可「送到创作台」，替换相应提示词字段。
-
-![本地画廊中筛选生成来源、查看图片并勾选加入数据集](docs/images/1.3/gallery.png)
-
-勾选图片后点「加入数据集」，选择已有数据集，或展开「建立新数据集」填写名称与训练目标。单图详情也有相同入口。
-
-<details><summary>查看画廊加入数据集的操作窗口</summary>
-
-![将所选图片加入已有数据集，或创建并命名新数据集](docs/images/1.3/gallery-to-dataset.png)
-
-</details>
-
-「在线画廊」提供 Danbooru、Safebooru、Gelbooru、AI TAG 与 QuickTagCloud 来源。使用 Danbooru 时，先选该来源，再展开下方「Danbooru 帐号」，填写用户名与 API Key，点击「验证并保存」。
-
-## 数据集与打标器
-
-1. 在「数据集」建立并命名项目，选择训练目标。可以从画廊选图、导入已有图片／文件夹／压缩包，也能前往创作台补图。
-2. 在「图片与挑选」逐张采用或淘汰，检查近似图片。在「任务与记录」查看生成和标注任务。
-3. 打开「标注与审核」，或从工作台主导航的「打标器」进入同一项目。选择标注方式和视觉模型，生成草稿后逐图核对。
-
-![数据集工作区，包含挑图、标注、导出和任务记录](docs/images/1.3/dataset-review.png)
-
-打标器左侧是图片列表，中间是可缩放画布，右侧是标签、描述、物件和关系。支持新增框线、拖动与缩放框、修改标签和关系、按置信度筛选、导入同名 TXT／JSON，以及导出标注 PNG。
-
-![打标器展示手工示例框线、全图标签、描述和关系](docs/images/1.3/tagger.png)
-
-使用 **PixAI tags + KohakuGBC** 时，先由 PixAI 提供标签，SAM3 LiteText 检测物件，再通过所选视觉 API 生成描述和关系。先安装对应本地模型并配置视觉 API，完成后检查框线和内容，勾选「已逐图审核并确认」并保存标注。
-
-在数据集「导出」选择格式并创建交付包，导出包含已采用且标注已确认的图片、标注与版本清单。
-
-| 训练工具／用途 | 导出选择 |
+| 点击 Releases 标题 | 在 1.4.0 发行页按系统选文件 |
 | --- | --- |
-| MOSS · KohakuMossTrainer | `MOSS 原生 GBC + JSON + TXT`，保留场景图并生成训练器数据配置 |
-| Anima · Anima LoRA Studio | 按训练配置使用 TXT caption，或同时留存 JSON |
-| Krea2／MiniMax H3 Image · Civitai | 按目标训练页面要求整理图片与 TXT caption |
+| [![GitHub 仓库右侧的 Releases 标题和旧版 Latest 链接](docs/images/1.4/github-releases.png)](https://github.com/cOkieeman/soda-prompt-hub/releases) | [![发行页下载表，第一行为 Windows Desktop，第二行为独立 Worker](docs/images/1.4/github-downloads.png)](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0) |
 
-TXT 保存文本说明，JSON 可保留标签、区域和关系等结构。MOSS 原生 GBC 使用专门的数据结构，Hub 会在导出时回读核对。交付包准备好后，交给对应训练工具配置训练参数。
+升级前备份个人资料并退出旧版。Windows 安装器尚未签名，Mac 包尚未公证，请先核对 [SHA256SUMS.txt](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/SHA256SUMS.txt)。另一台 Windows 电脑负责计算时才需要另装 [Compute Worker](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Compute-Worker-1.4.0-Setup.exe)。[其他平台与安装步骤](docs/QUICK_START.md)
 
-<details><summary>查看训练集导出界面</summary>
+### 打开工作台，装好第一个打标模型
 
-![选择 MOSS 原生 GBC 或 JSON、TXT 格式并创建交付包](docs/images/1.3/dataset-export.png)
+1. 运行 Desktop 安装器，完成后从开始菜单打开 **Soda Prompt Hub**。等启动器显示「本机工作台已经准备好」，点[「打开工作台」](docs/images/1.4/windows-launcher.png)。默认本机地址是 `http://127.0.0.1:8777/`。
+2. 首次弹出「选择需要的本地模型」时，勾选 **WD14 · 二次元打标**，点「下载所选模型」。如果已经点过「稍后再说」，从 **设置 → 设备连接 → 管理模型** 进入，点对应卡片的「下载并安装」。
+3. 等卡片显示 **可用**，并提示「文件校验和本机推理自检通过」。只想整理图片或写提示词，可以跳过下载。
+
+![WD14 安装完毕，状态为可用，本机推理自检通过](docs/images/1.4/wd14-ready.png)
+
+<details><summary>三栏怎么调，跳过的新手引导在哪里重看？</summary>
+
+第一次进入创作台会有五步引导。可以跳过，以后从「设置 → 新手引导」重看。拖动分隔线调节栏宽，用顶栏按钮收起侧栏或切换「专注」。每页分别记住布局，点「恢复默认」可重置。右上角「设置」可以切换深浅色、字体、字号和语言。
+
+![五步引导的第一步，三个创作入口和跳过按钮](docs/images/1.4/quick-tour.png)
 
 </details>
+
+## 导入训练图
+
+1. 打开 **画廊 → 本地画廊 → 全部**，展开「添加图片与目录」。在右侧点「选择文件」，选好图片，分类选「我的作品」，点「添加图片」。如果图片已按文件夹整理，左侧「映射已有目录」可以保留原文件的位置。
+
+![右侧一次选入 8 个文件，左侧也可以登记现有目录](docs/images/1.4/gallery-import.png)
+
+2. 回到图片列表，勾选缩略图下方的复选框，或点「选取本页」。确认数量，点 **加入数据集**，展开[「创建新数据集」](docs/images/1.4/new-dataset.png)，填写名称，训练目标选 **Anima**，再点「加入」和「打开数据集」。
+3. 在 **图片与挑选** 里点「查重」，再逐张「采用」或「淘汰」。本例的 8 张已经挑好，直接点「全部采用」。看到「8 张图片，8 张已采用」，就和本文开头的画面一致了。
+
+## 批量打标
+
+1. 点顶部的 **打标器**，找到刚建好的项目，点「打开打标器」。
+2. 展开 **打标设置**，把「标注方式」改成 **WD14 CPU**。
+3. 左侧点「全选待标注图片」，核对「本次批量打标」的数量，再点右上角的 **开始批量打标（已选 8 张）**。
+
+![开始前左上角显示已打标 0、未打标 8，打标设置选中 WD14 CPU](docs/images/1.4/tagger-start.png)
+
+**运行中**　下图已经完成 2 张，正在标注第 3 张。左侧的「已打标」和「未打标」随任务更新，底部显示进度，右下角可以展开任务详情。切走页面后，也可以回到 **数据集 → 任务与记录** 查看结果。
+
+![WD14 正在标注第 3 张，已打标 2，未打标 6，右下角显示 2 / 8 和 25%](docs/images/1.4/tagger-progress.png)
+
+## 审核与导出
+
+**已打标 8，未打标 0** 表示 8 张图都有了草稿。缩略图下面仍会写「待审核」。点左侧缩略图，核对中间的原图和右侧的「详细描述」「全图 tags」。
+
+「书房侧影」里，林翩翩手里确实拿着书。WD14 却给「窗边」也加了同样的标签。在「窗边」的「全图 tags」中，点标签旁的 × 删掉 `book` 和 `holding_book`，再从「详细描述」里删掉相同的词。**这两处要分别检查。** 这次还去掉了两个互相矛盾的眼睛颜色标签和一个不准确的窗形标签，最终保留 39 个标签。
+
+<details><summary>展开对照「窗边」修改前的标注草稿</summary>
+
+![自动打标后有 8 份草稿，窗边仍为待审核，右侧显示 44 个候选标签](docs/images/1.4/tagger-draft.png)
+
+</details>
+
+核对完一张，勾选 **已逐图审核并确认**，点 **保存标注**。左侧会变成「已确认」。逐张处理完后，这组图的 8 个缩略图都显示「已确认」。
+
+![窗边审核后保留 39 个标签，下方已勾选确认，左侧 8 张图片均为已确认](docs/images/1.4/tagger-reviewed.png)
+
+回到 **数据集 → 打开 → 导出**。先对照右栏「已采用 8 张，其中 8 张标注已确认」。**只要还有一张已采用的图没确认，就无法创建交付包。** 回到「标注与审核」补齐，或在「图片与挑选」中对不需要的图点「淘汰」。
+
+标注格式选 **JSON 与 TXT**，点「创建交付包」，再点「下载交付包 · 8 张图片」。解压后，`images/` 里每张图都配有同名的 `.txt` 和 `.json`，根目录的 `manifest.json` 记录本次导出。已有标注的训练集也能从「导入同名 TXT / JSON 标注」开始审核。
+
+![Anima 项目导出页面，右侧采用与确认数量一致，左下方有交付包下载链接](docs/images/1.4/export.png)
+
+<details><summary>需要物件框、关系或 MOSS 原生格式</summary>
+
+选择 PixAI + KohakuGBC 前，先按[可选模型说明](docs/OPTIONAL_MODELS.md)安装模型并配置视觉 API。在打标器里用「新增框线」标记物件，拖动框线调整位置。下图的柏树和麦田是手工标注示例。MOSS 项目选「MOSS 原生 GBC + JSON + TXT」可导出 KohakuMossTrainer 数据集和配置。
+
+![麦田与柏树的两个手工物件框，右侧为全图描述、标签及物件编辑区](docs/images/1.4/region-editor.png)
+
+</details>
+
+## 创作台与提示词库
+
+**提示词库**　点卡片看详情，点「放入『前缀』槽」加入组合，也可直接点卡片上的「＋ 前缀」。右边可以调整目标槽位和语法，选「追加」或「替换」，再点「按槽位发到 ComfyUI 创作台」。从「设置 → 资料管理」接入自己的词库，或看 [Soda-Wildcards 用法](docs/STYLE_SOURCES.md#soda-wildcards)。
+
+![浅色主题下的提示词库，将麦田与柏树的示例词条放入右侧前缀槽](docs/images/1.4/prompt-library.png)
+
+**多图反推**　展开创作台的「反推」，添加两张图，给不同栏位指定参考图。下图用海浪作场景参考，用油画作画风参考。选择已接入的视觉模型，按需点「全部栏位」或「只取画风」，再点「反推提示词」。得到结果后可以「追加到正文」或「分栏套用」。
+
+| 场景取自《神奈川冲浪里》 | 画风取自《麦田与柏树》 |
+| --- | --- |
+| ![场景栏选择神奈川冲浪里](docs/images/1.4/reverse-scene.png) | ![画风栏选择麦田与柏树](docs/images/1.4/reverse-style.png) |
+
+| 创作入口 | 第一次怎样用 |
+| --- | --- |
+| ComfyUI 工作流 | 启动自己的 ComfyUI，核对地址和所需节点、模型。点「导入工作流」选择 API 格式 JSON，填写主题、正文、负面词与后缀，核对[成图节点](docs/WORKFLOWS.md#studio-成图节点与输出目录)再点「生成」。手写、Wildcard 和 Raffle 可在「随机词与批次」选择。 |
+| NovelAI | 点「登录 NovelAI」，选好账号或第三方图片连接，打开[「NovelAI 出图参数」](docs/images/1.4/novelai-settings.png)选择模型和采样参数。左侧可添加角色、图生图、局部重绘、风格迁移和精准参考。 |
+| 插件／Agent | 从[对话页](docs/images/1.4/agent.png)点「管理连接」，填写接口地址与密钥，拉取模型，勾选后保存。选聊天模型，按需加入参考图和预设。调用生图工具还需单独配置图片服务。 |
+
+**画廊**　回看成图和可读取的生成记录，点「送到创作台」继续调整。想按作者找参考，打开「在线画廊」，在「画师采集」输入画师名或主页，核对账号后点「探测新作」。详见[画师采集与联合打标](docs/ARTIST_PIPELINE.md)。
 
 ## 文档导航
 
@@ -126,14 +126,14 @@ TXT 保存文本说明，JSON 可保留标签、区域和关系等结构。MOSS 
 ```bash
 git clone --branch v1.4.0 https://github.com/cOkieeman/soda-prompt-hub.git
 cd soda-prompt-hub
-uv sync
+uv sync --locked
 uv run --no-sync prompt-hub serve --host 127.0.0.1 --port 8765
 ```
 
-在浏览器打开 `http://127.0.0.1:8765`。可通过 `PROMPT_HUB_LIBRARY_ROOT` 和 `PROMPT_HUB_MODELS_ROOT` 指定资料与模型目录。源码运行的 PixAI／KohakuGBC 工作器及 MOSS 原生导出需安装对应可选依赖，见[模型与依赖说明](docs/OPTIONAL_MODELS.md)。本轮 Windows 1.4 安装包包含 CPU 依赖，Mac 需另行配置计算端，Linux 由社区实验性适配提供。
+打开 `http://127.0.0.1:8765/`。`PROMPT_HUB_LIBRARY_ROOT` 和 `PROMPT_HUB_MODELS_ROOT` 分别指定资料与模型目录。源码版的打标与 MOSS 导出环境见[可选依赖](docs/OPTIONAL_MODELS.md)。
 
 ## 许可证与示例素材
 
-代码采用 [MIT License](LICENSE)。第三方图片、提示词、模型、工作流和数据集沿用各自来源的许可证与使用条款。
+代码采用 [MIT License](LICENSE)。图片、提示词、模型和数据集的使用权由各自来源决定。林翩翩训练图仅用于界面演示，仓库不附训练原图或权重。工作台截图来自 1.4.0 独立示例库，启动器使用随包提供的就绪预览。
 
-截图中的公共领域画作来自 The Metropolitan Museum of Art 的开放资源，包括[麦田与柏树](https://www.metmuseum.org/art/collection/search/436535)、[柏树](https://www.metmuseum.org/art/collection/search/437980)、[戴草帽的自画像](https://www.metmuseum.org/art/collection/search/436532)与[神奈川冲浪里](https://www.metmuseum.org/art/collection/search/45434)。截图中的示例词条、手工标注与空白连接供操作演示使用。
+提示词库和物件框示例使用大都会艺术博物馆开放的公共领域作品，包括[麦田与柏树](https://www.metmuseum.org/art/collection/search/436535)、[神奈川冲浪里](https://www.metmuseum.org/art/collection/search/45434)、[柏树](https://www.metmuseum.org/art/collection/search/437980)、[鸢尾花](https://www.metmuseum.org/art/collection/search/436528)、[戴草帽的自画像](https://www.metmuseum.org/art/collection/search/436532)、[玫瑰](https://www.metmuseum.org/art/collection/search/436534)、[花园里的莫奈一家](https://www.metmuseum.org/art/collection/search/436965)和[摇篮曲](https://www.metmuseum.org/art/collection/search/437984)。

@@ -1,35 +1,42 @@
 # 快速开始
 
-先选择使用方式。Windows 1.3.0 安装包以 Pre-release 发布，已验证覆盖升级、随包运行环境和资料保留，完整全新系统安装与卸载生命周期及平台签名仍待完成。新版页面与模型选择步骤见[图文指南](../README.md)。
+第一次使用可以跟着 [README 图文教程](../README.md#第一次安装) 导入几张图，完成一次本地打标和导出。
 
-- [Windows 1.3.0](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.3.0) 单机使用 Desktop Setup，另一台计算设备使用 Compute Worker Setup。
-- [Mac 1.2.0](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.2.0-ui-20261012) 使用现有 DMG，配套 Worker 与版本信息见该发行页。
+## 下载安装包
 
-下载 Assets 中的安装器并核对 `SHA256SUMS`。遇到安全阻止或“已损坏”提示，先查看
-[安装说明](COMMERCIAL_RELEASE.md)与[排错](TROUBLESHOOTING.md)，不要关闭系统安全保护。
+打开 [1.4.0 发行页](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)。本次为预发布版，点击页面「下载」表中的对应文件名，或展开下方的 `Assets`。仓库侧栏的 `Latest` 可能仍指向旧版本。
+
+- **Windows 10／11 x64** 下载 [Desktop Setup](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe)。只有另一台 Windows 设备负责计算时，才在那台设备安装 [Compute Worker Setup](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Compute-Worker-1.4.0-Setup.exe)。
+- **Apple Silicon Mac** 下载 [macOS arm64 DMG](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Prompt-Hub-1.4.0-macOS-arm64.dmg)。多机计算请同步更新 Windows Worker。
+- **Linux x86_64** 下载[实验性源码包](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/soda-prompt-hub-linux-x86_64-1.4.0-20261227.tar.gz)。解压后进入 `soda-prompt-hub`，按 [Linux 指南](linux/README.md) 运行 `./deploy/linux/install.sh`。需要 `uv` 和网络。
+
+Windows 安装器尚未签名，Mac 包采用临时签名，尚未公证。请核对 [SHA256SUMS.txt](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/SHA256SUMS.txt) 中对应的文件名和哈希。Windows 用户在下载目录打开 PowerShell，运行以下命令即可查看哈希。
+
+```powershell
+Get-FileHash .\Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe -Algorithm SHA256
+```
+
+遇到安全阻止或“已损坏”提示，先查看[安装说明](COMMERCIAL_RELEASE.md)和[排错](TROUBLESHOOTING.md)，请保留系统安全保护。
 
 ## 安装前准备
 
-- Windows 10/11 x64；双机模式另需 macOS Apple Silicon 设备；
-- 可访问 GitHub 和公开提示词仓库的网络；
-- 至少预留数 GB 空间。带图片的视觉资料库会占用更多空间；
-- ComfyUI 需自行安装并启动；模型和 API Key 不包含在应用中；
-- 升级前备份个人数据并正常退出旧服务。普通用户不使用 Source code ZIP 安装。
+- 升级前先备份个人资料，退出旧版并停止本机服务。Windows 新用户的默认资料目录是 `%USERPROFILE%\Documents\Soda Prompt Hub\prompt-library`。
+- 预留数 GB 空间。资料库、模型和训练集另占空间，首次下载需要网络。
+- 本地整理图片和 WD14 打标可以独立使用。通过 ComfyUI 出图时需要另行准备服务、节点和模型。使用外部 API 时请准备相应账号和密钥。
 
-## Windows 单机：第一次安装
+## Windows 单机首次启动
 
-1. 运行 `Soda-Prompt-Hub-Desktop-1.2.0-Setup.exe`，安装到所选用户程序目录。
-2. 启动自己的 ComfyUI，确认其本机网页可打开。
-3. 从开始菜单打开 `Soda Prompt Hub`。启动器自动准备本地任务目录并管理 Core / Worker；无需共享授权。
-4. 在启动器设置填写 ComfyUI 地址（默认 `http://127.0.0.1:8188`），就绪后打开工作台。
-5. 在“设置 → 设备连接”确认本机 Worker 和 ComfyUI 状态；模型 URL / Key 在“模型服务”中配置。
+1. 运行 `Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe`。安装包自带 Python、Node、Git 和 CPU 打标依赖。
+2. 从开始菜单打开 **Soda Prompt Hub**，等待 Core 就绪，点「打开工作台」。浏览器默认地址为 `http://127.0.0.1:8777/`。
+3. 要给插画打标，在首次模型窗口勾选「WD14 · 二次元打标」后点「下载所选模型」。跳过后可从「设置 → 设备连接 → 管理模型」补装。等状态显示「可用」，再按[演示](../README.md#导入训练图)导入图片。
+4. 需要 ComfyUI 时先启动它，确认网页能打开，再把实际地址填进启动器的本机设置。使用其他端口时请同时改掉默认的 `8188`。
+5. 在「设置 → 设备连接」查看本机 Worker 与 ComfyUI 状态。接入聊天或视觉模型时，到「模型服务」填写接口地址与密钥，拉取并勾选模型，再保存。
 
-自包含安装包内置 Python、依赖与私有 Git，不需要用户安装 Python、Git、`uv` 或 SDK。
 安装包放在 D 盘不会自动迁移已安装应用和个人资料。具体位置见[程序与个人数据](COMMERCIAL_RELEASE.md#程序与个人数据)。
 
 ## Mac 管理 Windows：第一次安装
 
-1. 打开 `Soda-Prompt-Hub-1.2.0-macOS-arm64.dmg`。
+1. 打开 `Soda-Prompt-Hub-1.4.0-macOS-arm64.dmg`。
 2. 把 `Soda Prompt Hub.app` 拖入 Applications。
 3. 按上面的校验与系统安全提示说明确认来源；当前包没有 Developer ID 签名或 Apple 公证。
 4. App 会使用包内 Python 3.12 和固定依赖启动 Core，不需要安装 Homebrew、Python 或 `uv`。
@@ -79,11 +86,11 @@ Prompt Hub 不保存 token，也不会把下载数据放进 GitHub 仓库。点�
 
 ## 怎样确认安装正确
 
-- 首页右侧能看到当前程序版本和数据结构版本；
-- “提示词库”能打开，不出现空白错误页；
-- “数据集”可以选择一个本地图片目录并进行只读扫描；
-- 单机“设备连接”不要求配对另一台设备；双机未配对时显示配置引导，配对后要检查实时状态，不能只看上次自检。
+- 启动器提示工作台已就绪，点击「打开工作台」后能看到主导航。
+- 点击「提示词库」能看到检索和组合区域。
+- 进入「画廊 → 本地画廊 → 全部」，可展开「添加图片与目录」并选择文件。
+- 单机可直接进入工作台。双机配对后，在「设备连接」检查实时状态。
 
-本次验证范围见[1.2.0 发行验证](acceptance/release-1.2.0-20261005.md)。完整安装生命周期可按[两模式手动验收清单](acceptance/manual-1.1.1-pre1-20260914.md)继续验证。
+本次验证范围见 [1.4.0 发行说明](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)。历史记录见 [1.2.0 发行验证](acceptance/release-1.2.0-20261005.md)。完整安装生命周期可按[两模式手动验收清单](acceptance/manual-1.1.1-pre1-20260914.md)继续验证。
 
 若不符合，按[常见问题与排错](TROUBLESHOOTING.md)处理。
