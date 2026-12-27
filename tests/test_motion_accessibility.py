@@ -48,7 +48,12 @@ def test_motion_is_local_lightweight_and_reduced_motion_safe() -> None:
 
     assert "function prefersReducedMotion()" in BASE_JS
     assert "function restartCssMotion(element, className)" in BASE_JS
-    assert "function playViewEnter(view)" in BASE_JS
+    assert "function playViewEnter(view, customTarget)" in BASE_JS
+    enter = BASE_JS.split("function playViewEnter(", 1)[1].split(
+        "window.playPromptHubViewEnter", 1
+    )[0]
+    assert "if (prefersReducedMotion()) return;" in enter
+    assert "customTarget || viewMotionTarget(view)" in enter
     assert "target.animate(" in BASE_JS
     assert "offsetWidth" not in BASE_JS
     assert "window.playPromptHubStatusPulse" in BASE_JS

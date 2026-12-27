@@ -5662,7 +5662,7 @@ input[type="checkbox"][data-endpoint-model-vision]:checked::after,
 .lora-chip-group > strong {
   flex: 1 0 100%;
   margin: 4px 0 2px !important;
-  color: var(--text-tertiary, var(--muted)) !important;
+  color: var(--muted) !important;
   font-size: 0.75rem !important;
   font-weight: 700 !important;
   letter-spacing: 0.03em;
@@ -5705,7 +5705,7 @@ label.dataset-inline-check::before {
   height: 6px;
   flex: 0 0 6px;
   border-radius: 999px;
-  border: 1.5px solid var(--text-tertiary, #7a7d72);
+  border: 1.5px solid var(--muted, #7a7d72);
   background: transparent;
   transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }

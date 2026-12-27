@@ -542,7 +542,7 @@ def _apply_loras(graph: dict[str, Any], additions: list[dict[str, Any]]) -> None
                 msg = f"LoraManager 無法區分同名 LoRA「{name}」，請只啟用其中一個"
                 raise StudioError(msg)
             aliases = {name.casefold(), normalized}
-            existing = next(
+            existing: dict[str, Any] | None = next(
                 (
                     row
                     for row in entries

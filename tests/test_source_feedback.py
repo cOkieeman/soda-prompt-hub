@@ -137,7 +137,8 @@ const $=key=>{
   querySelectorAll:()=>[],removeAttribute(){}
  });return elements.get(key);
 };
-const document={querySelectorAll:()=>[]};
+const document={querySelectorAll:()=>[],querySelector:()=>null};
+const CSS={escape:value=>String(value)};
 const window={};
 const formatNumber=value=>String(Number(value)||0);
 const escapeHtml=s=>String(s??'');

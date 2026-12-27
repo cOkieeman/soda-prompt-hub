@@ -27,9 +27,10 @@ def inspect_image(path: Path) -> tuple[Data, Image.Image]:
         width, height = image.size
         image.draft("RGB", (192, 128))
         sample = image.resize((192, 128)).convert("RGBA")
-        has_alpha = alpha and sample.getextrema()[3][0] < OPAQUE
+        alpha_channel = sample.getchannel("A")
+        has_alpha = alpha and alpha_channel.histogram()[OPAQUE] < sample.width * sample.height
         white = Image.new("RGB", sample.size, "white")
-        white.paste(sample, mask=sample.getchannel("A"))
+        white.paste(sample, mask=alpha_channel)
         edges = white.convert("L").filter(ImageFilter.FIND_EDGES).histogram()
         pixels = white.width * white.height
         colors = white.quantize(16).getcolors() or []

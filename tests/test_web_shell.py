@@ -56,7 +56,9 @@ def test_web_shell_exposes_persistent_interface_language_switcher() -> None:
 
 
 def test_tagger_has_a_main_navigation_entry_and_route_host() -> None:
-    assert 'data-view="tagger">打标器</button>' in INDEX_HTML
+    nav = re.search(r'<button[^>]*data-view="tagger"[^>]*>(.*?)</button>', INDEX_HTML, re.DOTALL)
+    assert nav is not None
+    assert re.sub(r"<[^>]+>", "", nav[1]).strip() == "打标器"
     assert 'id="workbenchTagger"' in INDEX_HTML
     assert 'id="workbenchTaggerStudioHost"' in INDEX_HTML
     assert '"tagger"' in INDEX_HTML

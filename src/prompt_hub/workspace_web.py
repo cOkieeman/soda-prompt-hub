@@ -97,7 +97,7 @@ WORKSPACE_HTML = r"""
             </div>
             <div class="dataset-curation-block" data-caption-profile="anima">
               <strong>自动打标（Anima）</strong>
-              <div class="dataset-thresholds"><label>打标方式<select id="datasetTaggerMode"><option value="wd14">WD14 本地</option><option value="model">视觉模型</option></select></label><label id="datasetTaggerModelWrap" hidden>视觉模型<select id="datasetTaggerModel"><option value="">加载中…</option></select></label></div>
+              <div class="dataset-thresholds"><label>打标模型<select id="datasetTaggerMode"><option value="wd14">WD14 本地</option><option value="model">视觉模型</option></select></label><label id="datasetTaggerModelWrap" hidden>视觉模型<select id="datasetTaggerModel"><option value="">加载中…</option></select></label></div>
               <p id="datasetTaggerHint" class="dataset-hint"></p>
               <div class="dataset-thresholds" id="datasetWd14Thresholds"><label>本地模型<select id="datasetLocalTaggerModel"><option value="">加载中…</option></select></label><p class="dataset-hint" id="datasetWd14Calibration"></p></div>
               <div class="dataset-action-row"><button data-wd14-scope="selected">打标已选图片</button><button data-wd14-scope="untagged">补全未打标</button><button data-wd14-scope="failed">重试失败</button><button class="dataset-advanced-only" data-wd14-scope="all">全部重跑</button></div>

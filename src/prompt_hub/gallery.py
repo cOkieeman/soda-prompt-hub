@@ -37,6 +37,11 @@ REFERENCE_PURPOSES = {"style", "composition", "action", "lighting", "scene", "al
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_ANALYSIS_BYTES = 100_000
 SCAN_PROGRESS_INTERVAL = 0.2
+_OFFLINE_ASSET = (
+    "EXISTS (SELECT 1 FROM gallery_origins o WHERE o.asset_id = gallery_assets.asset_id) "
+    "AND NOT EXISTS (SELECT 1 FROM gallery_origins o "
+    "WHERE o.asset_id = gallery_assets.asset_id AND o.missing = 0)"
+)
 # The local gallery grid needs only display fields and the recorded resources for its badges.
 CARD_COLUMNS = """
     asset_id, kind, title, favorite, albums_json,
@@ -256,60 +261,9 @@ class GalleryStore:
         limit: int = 48,
         card_view: bool = False,
     ) -> dict[str, Any]:
-        conditions = ["1 = 1"]
-        values: list[Any] = []
-        if availability == "online":
-            conditions.append(
-                "(EXISTS (SELECT 1 FROM gallery_origins o "
-                "WHERE o.asset_id = gallery_assets.asset_id AND o.missing = 0) "
-                "OR NOT EXISTS (SELECT 1 FROM gallery_origins o "
-                "WHERE o.asset_id = gallery_assets.asset_id))"
-            )
-        elif availability == "offline":
-            conditions.append(
-                "(EXISTS (SELECT 1 FROM gallery_origins o "
-                "WHERE o.asset_id = gallery_assets.asset_id) "
-                "AND NOT EXISTS (SELECT 1 FROM gallery_origins o "
-                "WHERE o.asset_id = gallery_assets.asset_id AND o.missing = 0))"
-            )
-        if root_id:
-            if folder:
-                escaped_folder = (
-                    folder.strip()
-                    .replace("\\", "/")
-                    .strip("/")
-                    .replace("\\", "\\\\")
-                    .replace("%", "\\%")
-                    .replace("_", "\\_")
-                )
-                conditions.append(
-                    "EXISTS (SELECT 1 FROM gallery_origins o "
-                    "WHERE o.asset_id = gallery_assets.asset_id AND o.root_id = ? "
-                    "AND o.missing = 0 AND o.relative_path LIKE ? ESCAPE '\\')"
-                )
-                values.extend([root_id, f"{escaped_folder}/%"])
-            else:
-                conditions.append(
-                    "EXISTS (SELECT 1 FROM gallery_origins o "
-                    "WHERE o.asset_id = gallery_assets.asset_id AND o.root_id = ? "
-                    "AND o.missing = 0)"
-                )
-                values.append(root_id)
-        if backend:
-            if backend == "agent":
-                conditions.append(
-                    "(json_extract(image_json, '$.hub_generation.recipe.creation_origi"
-                    "n') = 'agent' OR EXISTS (SELECT 1 FROM json_each(image_json,'$.hu"
-                    "b_generations') WHERE json_extract(value,'$.recipe.creation_origi"
-                    "n')='agent'))"
-                )
-            else:
-                conditions.append(
-                    "(json_extract(image_json, '$.hub_generation.backend') = ? OR EXIS"
-                    "TS (SELECT 1 FROM json_each(image_json,'$.hub_generations') WHERE"
-                    " json_extract(value,'$.backend')=?))"
-                )
-                values.extend([backend, backend])
+        conditions, values = _source_filters(
+            availability=availability, root_id=root_id, folder=folder, backend=backend
+        )
         if kind != "all":
             conditions.append("kind = ?")
             values.append(_valid_kind(kind))
@@ -359,10 +313,7 @@ class GalleryStore:
         with self.connect() as connection:
             connection.execute("BEGIN")
             counts = connection.execute(
-                f"SELECT COUNT(*), "
-                "(SELECT COUNT(*) FROM gallery_assets "
-                "WHERE EXISTS (SELECT 1 FROM gallery_origins o WHERE o.asset_id = gallery_assets.asset_id) "
-                "AND NOT EXISTS (SELECT 1 FROM gallery_origins o WHERE o.asset_id = gallery_assets.asset_id AND o.missing = 0)) "
+                f"SELECT COUNT(*), (SELECT COUNT(*) FROM gallery_assets WHERE {_OFFLINE_ASSET}) "
                 f"FROM gallery_assets WHERE {clause}",
                 values,
             ).fetchone()
@@ -635,9 +586,7 @@ class GalleryStore:
             )
             rows = connection.execute(
                 "SELECT asset_id, favorite, note, analysis_json, image_json "
-                "FROM gallery_assets "
-                "WHERE EXISTS (SELECT 1 FROM gallery_origins o WHERE o.asset_id = gallery_assets.asset_id) "
-                "AND NOT EXISTS (SELECT 1 FROM gallery_origins o WHERE o.asset_id = gallery_assets.asset_id AND o.missing = 0)"
+                f"FROM gallery_assets WHERE {_OFFLINE_ASSET}"
             ).fetchall()
             to_delete: list[tuple[str, str]] = []
             kept_marked = 0
@@ -651,32 +600,11 @@ class GalleryStore:
                 ):
                     kept_marked += 1
                     continue
-                try:
-                    image_meta = json.loads(row["image_json"] or "{}")
-                except ValueError:
-                    image_meta = {}
-                has_mark = False
-                if not include_marked:
-                    if int(row["favorite"] or 0) != 0 or str(row["note"] or "").strip():
-                        has_mark = True
-                    else:
-                        try:
-                            analysis = json.loads(row["analysis_json"] or "{}")
-                        except ValueError:
-                            analysis = {}
-                        if isinstance(analysis, Mapping) and bool(analysis):
-                            has_mark = True
-                        elif isinstance(image_meta, Mapping) and image_meta.get("hub_generation"):
-                            has_mark = True
-                if has_mark:
+                image_meta = _metadata_map(row["image_json"])
+                if not include_marked and _has_saved_details(row, image_meta):
                     kept_marked += 1
                     continue
-                thumb_name = (
-                    str(image_meta.get("thumbnail_name") or "")
-                    if isinstance(image_meta, Mapping)
-                    else ""
-                )
-                to_delete.append((asset_id, thumb_name))
+                to_delete.append((asset_id, str(image_meta.get("thumbnail_name") or "")))
             if to_delete:
                 ids = [(asset_id,) for asset_id, _ in to_delete]
                 connection.executemany("DELETE FROM gallery_origins WHERE asset_id = ?", ids)
@@ -1401,6 +1329,76 @@ def _iter_images(
                 yield path
         if not recursive:
             break
+
+
+def _source_filters(
+    *, availability: str, root_id: str, folder: str, backend: str
+) -> tuple[list[str], list[Any]]:
+    conditions = ["1 = 1"]
+    values: list[Any] = []
+    if availability == "online":
+        conditions.append(
+            "(EXISTS (SELECT 1 FROM gallery_origins o "
+            "WHERE o.asset_id = gallery_assets.asset_id AND o.missing = 0) "
+            "OR NOT EXISTS (SELECT 1 FROM gallery_origins o "
+            "WHERE o.asset_id = gallery_assets.asset_id))"
+        )
+    elif availability == "offline":
+        conditions.append(_OFFLINE_ASSET)
+    if root_id:
+        if folder:
+            escaped_folder = (
+                folder.strip()
+                .replace("\\", "/")
+                .strip("/")
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
+            conditions.append(
+                "EXISTS (SELECT 1 FROM gallery_origins o "
+                "WHERE o.asset_id = gallery_assets.asset_id AND o.root_id = ? "
+                "AND o.missing = 0 AND o.relative_path LIKE ? ESCAPE '\\')"
+            )
+            values.extend([root_id, f"{escaped_folder}/%"])
+        else:
+            conditions.append(
+                "EXISTS (SELECT 1 FROM gallery_origins o "
+                "WHERE o.asset_id = gallery_assets.asset_id AND o.root_id = ? "
+                "AND o.missing = 0)"
+            )
+            values.append(root_id)
+    if backend == "agent":
+        conditions.append(
+            "(json_extract(image_json, '$.hub_generation.recipe.creation_origin') = 'agent' "
+            "OR EXISTS (SELECT 1 FROM json_each(image_json,'$.hub_generations') "
+            "WHERE json_extract(value,'$.recipe.creation_origin')='agent'))"
+        )
+    elif backend:
+        conditions.append(
+            "(json_extract(image_json, '$.hub_generation.backend') = ? "
+            "OR EXISTS (SELECT 1 FROM json_each(image_json,'$.hub_generations') "
+            "WHERE json_extract(value,'$.backend')=?))"
+        )
+        values.extend([backend, backend])
+    return conditions, values
+
+
+def _metadata_map(raw: str | None) -> Mapping[str, Any]:
+    try:
+        value = json.loads(raw or "{}")
+    except ValueError:
+        return {}
+    return value if isinstance(value, Mapping) else {}
+
+
+def _has_saved_details(row: sqlite3.Row, image_meta: Mapping[str, Any]) -> bool:
+    return bool(
+        int(row["favorite"] or 0)
+        or str(row["note"] or "").strip()
+        or image_meta.get("hub_generation")
+        or _metadata_map(row["analysis_json"])
+    )
 
 
 def _valid_kind(kind: str) -> str:

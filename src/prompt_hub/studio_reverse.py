@@ -93,7 +93,13 @@ def scores(path: Path, root: Path) -> tuple[np.ndarray, list[tuple[str, int]]]:
     )
     x = np.ascontiguousarray(x.transpose(0, 3, 1, 2))
     y = t.session.run([t.output_meta.name], {t.input_meta.name: x})[0]
-    if y.shape != (1, len(t.labels)) or not np.isfinite(y).all() or y.min() < 0 or y.max() > 1:
+    if (
+        not isinstance(y, np.ndarray)
+        or y.shape != (1, len(t.labels))
+        or not np.isfinite(y).all()
+        or y.min() < 0
+        or y.max() > 1
+    ):
         msg = "Expected probabilities"
         raise StudioError(msg)
     return y[0], t.labels

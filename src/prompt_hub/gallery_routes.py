@@ -119,7 +119,7 @@ def create_gallery_router(
             raise HTTPException(status_code=422, detail=str(error)) from error
 
     @router.post("/api/gallery/roots/{root_id}/scan", status_code=status.HTTP_202_ACCEPTED)
-    def scan_root(root_id: str, prune_unmarked: bool = False) -> dict[str, Any]:
+    def scan_root(root_id: str, *, prune_unmarked: bool = False) -> dict[str, Any]:
         try:
             store.require_root(root_id)
         except KeyError as error:
@@ -130,7 +130,7 @@ def create_gallery_router(
         return job_runner.submit("gallery_scan", payload)
 
     @router.post("/api/gallery/prune-offline")
-    def prune_offline(include_marked: bool = False) -> dict[str, Any]:
+    def prune_offline(*, include_marked: bool = False) -> dict[str, Any]:
         return store.prune_offline(include_marked=include_marked)
 
     @router.get("/api/gallery/albums")
