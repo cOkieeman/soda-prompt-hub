@@ -210,7 +210,7 @@ INDEX_HTML = INDEX_HTML.replace(
     "".join(
         f"<script>{read_web_asset(name + '.js')}</script>" for name in ("columns", *_COLUMN_MODULES)
     )
-    + f'<script>{read_web_asset("activity_dock.js")}</script>'
+    + f"<script>{read_web_asset('activity_dock.js')}</script>"
     + "</body>",
     1,
 )

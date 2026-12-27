@@ -37,9 +37,10 @@ def test_loras_reach_preview_and_submitted_graph(client, monkeypatch, title):
         },
         "3": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}},
     }
-    base = "/api/studio/projects/" + client.post(
-        "/api/studio/projects", json={"title": "LoRA QA"}
-    ).json()["project_id"]
+    base = (
+        "/api/studio/projects/"
+        + client.post("/api/studio/projects", json={"title": "LoRA QA"}).json()["project_id"]
+    )
     imported = client.post("/api/studio/workflows?target=anima", json=original).json()
     loras = [
         {
@@ -102,12 +103,14 @@ def test_lora_wildcard_v2_preserves_impact_body_and_rejects_ambiguous_names():
         "2": {"class_type": "KSampler", "inputs": {"positive": ["1", 0]}},
         "3": {"class_type": "Lora Loader (LoraManager)", "inputs": {"loras": {"__value__": []}}},
     }
-    recipe = normalize_recipe({
-        "wildcard_v2": {"enabled": True},
-        "loras": [
-            {"relative_path": "a/file.safetensors", "trigger_words": ["word"], "strength": 0}
-        ],
-    })
+    recipe = normalize_recipe(
+        {
+            "wildcard_v2": {"enabled": True},
+            "loras": [
+                {"relative_path": "a/file.safetensors", "trigger_words": ["word"], "strength": 0}
+            ],
+        }
+    )
     row = {"prefix": "", "body": "draw", "suffix": "", "positive": "word, draw"}
     result = compile_graph(graph, recipe, row)
     assert result["1"]["inputs"]["text"] == "word, draw"

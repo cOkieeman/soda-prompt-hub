@@ -275,8 +275,12 @@ class GalleryStore:
         if root_id:
             if folder:
                 escaped_folder = (
-                    folder.strip().replace("\\", "/").strip("/")
-                    .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                    folder.strip()
+                    .replace("\\", "/")
+                    .strip("/")
+                    .replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_")
                 )
                 conditions.append(
                     "EXISTS (SELECT 1 FROM gallery_origins o "
@@ -639,9 +643,12 @@ class GalleryStore:
             kept_marked = 0
             for row in rows:
                 asset_id = str(row["asset_id"])
-                if has_studio_images and connection.execute(
-                    "SELECT 1 FROM studio_images WHERE asset_id = ? LIMIT 1", (asset_id,)
-                ).fetchone():
+                if (
+                    has_studio_images
+                    and connection.execute(
+                        "SELECT 1 FROM studio_images WHERE asset_id = ? LIMIT 1", (asset_id,)
+                    ).fetchone()
+                ):
                     kept_marked += 1
                     continue
                 try:
@@ -664,7 +671,11 @@ class GalleryStore:
                 if has_mark:
                     kept_marked += 1
                     continue
-                thumb_name = str(image_meta.get("thumbnail_name") or "") if isinstance(image_meta, Mapping) else ""
+                thumb_name = (
+                    str(image_meta.get("thumbnail_name") or "")
+                    if isinstance(image_meta, Mapping)
+                    else ""
+                )
                 to_delete.append((asset_id, thumb_name))
             if to_delete:
                 ids = [(asset_id,) for asset_id, _ in to_delete]

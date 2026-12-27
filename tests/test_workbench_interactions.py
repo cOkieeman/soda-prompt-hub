@@ -89,10 +89,12 @@ def test_upload_partial_failure_and_tagger_batch_use_the_open_project(hub, setti
     page.wait_for_function("id => SodaStudio.current().project?.project_id === id", arg=project)
     image = BytesIO()
     Image.new("RGB", (64, 64), "blue").save(image, format="PNG")
-    page.locator("#studioCandidateFiles").set_input_files([
-        {"name": "good.png", "mimeType": "image/png", "buffer": image.getvalue()},
-        {"name": "bad.png", "mimeType": "image/png", "buffer": b"invalid"},
-    ])
+    page.locator("#studioCandidateFiles").set_input_files(
+        [
+            {"name": "good.png", "mimeType": "image/png", "buffer": image.getvalue()},
+            {"name": "bad.png", "mimeType": "image/png", "buffer": b"invalid"},
+        ]
+    )
     page.wait_for_function("SodaStudio.current().images.length === 1")
     assert page.locator("#sodaActivityDock").get_attribute("data-state") == "failed"
     page.evaluate("() => { window.ensureCaptionModels = async () => true; }")
@@ -103,8 +105,11 @@ def test_upload_partial_failure_and_tagger_batch_use_the_open_project(hub, setti
     jobs = BackgroundJobStore(settings.database_path).list_jobs(project_id=project)
     assert jobs[0]["payload"]["method"] == "wd14"
     assert jobs[0]["payload"]["item_ids"] == [store.images(project, "candidate")[0]["item_id"]]
-    page.evaluate("""id => window.setPromptHubView('datasets',
-        {route:{view:'datasets', project:id, step:'caption'}})""", other)
+    page.evaluate(
+        """id => window.setPromptHubView('datasets',
+        {route:{view:'datasets', project:id, step:'caption'}})""",
+        other,
+    )
     page.wait_for_function("id => SodaStudio.current().project?.project_id === id", arg=other)
     assert page.locator("#studioCaptionMethod").input_value() == "vision"
 
@@ -234,8 +239,12 @@ def test_library_tracks_keep_single_body_multiple_styles_and_separate_character(
 def test_catalog_mounts_on_comfy_and_saves_only_enabled_triggers(hub):
     page, client, _, mocks = hub
     item = {
-        "lora_id": "test", "name": "Test", "relative_path": "Anima/test.safetensors",
-        "model_family": "anima", "trigger_words": ["first", "second"], "tags": [],
+        "lora_id": "test",
+        "name": "Test",
+        "relative_path": "Anima/test.safetensors",
+        "model_family": "anima",
+        "trigger_words": ["first", "second"],
+        "tags": [],
     }
     mocks["/api/windows-loras/status"] = {"available": True}
     mocks["/api/windows-loras"] = {"total": 1, "results": [item]}
