@@ -1,12 +1,8 @@
 # Soda Prompt Hub 跨平台桌面产品计划书
 
-> 文档状态（2026-09-14）：桌面基础与三端安装包已实施并发布1.1.1预发布候选；高成本原生手验待完成，签名延后。
-> 下载与当前行为见[快速开始](QUICK_START.md)，验收见[两模式清单](acceptance/manual-1.1.1-pre1-20260914.md)。
-> 历史方案中的A–E阶段、签名目标和检查框不等于当前全部完成；不将历史预期改写为验收证据。
+> 这份计划记录 2026 年 9 月 macOS Desktop、Windows Desktop 和 Windows Compute Worker 的设计与实施过程。下文的 1.1.1、阶段目标和验收项均保留当时的状态。
 >
-> 适用范围：macOS Desktop、Windows Desktop、Windows Compute Worker
->
-> 当前代码版本：`1.1.1`；下文保留早期“不改版本号”的历史决策，不作为当前版本说明
+> 当前 1.4.0 的安装、Linux 实验版和验证范围见[快速开始](QUICK_START.md)、[发行说明](RELEASES.md)和[手动验收](../MANUAL_ACCEPTANCE_GUIDE.md)。
 
 ## 2026-09-12 使用方式收敛
 

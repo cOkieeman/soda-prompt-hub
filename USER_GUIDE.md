@@ -1,14 +1,9 @@
 # Soda Prompt Hub 用户指南
 
-用户文档已经按使用目的重新分层。这个文件作为旧链接的兼容入口保留：
+[第一次安装](README.md#下载安装) · [快速开始](docs/QUICK_START.md) · [使用手册](docs/USER_MANUAL_DRAFT.md)
 
-- 下载和第一次安装：[两种使用方式快速开始](docs/QUICK_START.md)
-- 绘图、结果回流和数据集：[核心工作流](docs/WORKFLOWS.md)
-- 启动、备份、恢复和更新：[Mac 使用与维护](docs/MAC_GUIDE.md)
-- Windows 单机：[Desktop安装](docs/QUICK_START.md#windows-单机第一次安装)，不另开独立Worker
-- Mac管理Windows的执行端：[Windows Worker 完整指南](docs/WINDOWS_WORKER.md)
-- 单机与双机的数据位置：[设备与文件关系](docs/ARCHITECTURE.md)
-- 新包手动验收：[两模式验收清单](docs/acceptance/manual-1.1.0-20260913.md)
-- 常见错误：[常见问题与排错](docs/TROUBLESHOOTING.md)
-
-如果只想快速开始，先读第一份；不需要从头读完全部文档。
+- 画一张图，跟着[海边汽水店](docs/WORKFLOWS.md#海边汽水店)导入工作流、设置参数，再从画廊找回提示词。
+- 整理训练集，跟着[林翩翩的 8 张插画](README.md#制作训练集)选图、打标、审核和导出。
+- 查启动和安装步骤，按设备选择 [Windows 单机](docs/QUICK_START.md#windows-单机首次启动)、[Mac](docs/MAC_GUIDE.md)、[独立 Windows Worker](docs/WINDOWS_WORKER.md)或 [Linux 实验版](docs/linux/README.md)。
+- 换电脑之前先看[资料位置](docs/ARCHITECTURE.md)和[备份与恢复](docs/USER_MANUAL_DRAFT.md#备份与恢复)。
+- 如果遇到问题，先按[常见问题与排错](docs/TROUBLESHOOTING.md)核对设置。

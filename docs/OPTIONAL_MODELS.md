@@ -1,8 +1,8 @@
 # 可选本地模型
 
-1.3 首次进入工作台会显示模型选择窗口。按需要勾选后点击「下载所选模型」，也可以「稍后再说」。后续从「设置 → 设备连接 → 管理可选模型」重新打开。
+第一次打开 1.4.0 时，按需要勾选模型并点「下载所选模型」，也可以选「稍后再说」。之后去「设置 → 设备连接 → 管理模型」，点「下载并安装」。只做[林翩翩示例中的插画打标](../README.md#批量打标)，先装 WD14 即可。
 
-![首次模型选择窗口，安装路径已在文档截图中隐藏](images/1.3/optional-models.png)
+![WD14 状态为可用，文件校验和本机推理自检通过](images/1.4/wd14-ready.png)
 
 ## 按用途选择
 
@@ -27,14 +27,14 @@ SAM3 LiteText L 使用固定版本的 `vil-uob/sam3-litetext-l`。如果自行�
 
 需要可访问 Hugging Face 的网络和足够磁盘空间。下载器使用清单中固定版本的模型文件。发现已有文件时会先检查，版本不匹配的自定义模型可以继续通过工作器设置接入。
 
-Windows 1.3 完整安装包包含 CPU 打标运行依赖。PixAI、SAM3 和 MiniLM 安装验证完成后，会补全工作器中尚未填写的对应路径。请在「设置 → 图片 API 与本机工具 → PixAI / KohakuGBC 标注工作器」核对 Python、模型目录和设备。
+Windows 1.4.0 桌面版包含 CPU 打标运行依赖。PixAI、SAM3 和 MiniLM 安装验证完成后，会补全工作器中尚未填写的对应路径。请在「设置 → 图片 API 与本机工具 → PixAI / KohakuGBC 标注工作器」核对 Python、模型目录和设备。
 
 ## 源码运行依赖
 
 在项目根目录运行以下命令安装 PixAI／KohakuGBC 工作器依赖与 MOSS 原生导出依赖。
 
 ```bash
-uv sync --extra captioning --extra moss
+uv sync --locked --extra captioning --extra moss
 uv run --no-sync prompt-hub serve --host 127.0.0.1 --port 8765
 ```
 

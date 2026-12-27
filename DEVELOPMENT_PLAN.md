@@ -1,14 +1,10 @@
 # Soda Prompt Hub 开发计划
 
-> 状态更新（2026-09-13）：软件保持1.1.0，P2分层和桌面启动器已落地，两套桌面Pre-release已发布；
-> 完整新包原生手验仍待完成，平台签名延后。发布事实见[CHANGELOG](CHANGELOG.md)和[版本体系](docs/RELEASES.md)，
-> 当前操作见[快速开始](docs/QUICK_START.md)。本文件主体保留阶段路线，不代表全部阶段已经验收通过；
-> `completion_audit.md`、`FINAL_TEST_REPORT.md` 是1.0历史记录，不能作为当前证明。
+> 下文保留项目早期的阶段计划、设计取舍和当时的验收状态。当前版本 1.4.0 的三栏工作台、在线画廊与创作台变更见[更新记录](CHANGELOG.md)。桌面版和实验性 Linux 版本的安装说明见[快速开始](docs/QUICK_START.md)，各平台的验证范围见[发行说明](docs/RELEASES.md)。
 
 ## 1. 产品定位
 
-Soda Prompt Hub 是运行在Mac或Windows上的本地AI绘图创作与知识中枢。当前支持Mac管理Windows与Windows单机两种方式；
-下文旧路线中的“Mac事实源”只适用于双机模式。它不替代ComfyUI或OC Manager，而是把三类资料组织成创作结果：
+最初的产品规划以 Mac 管理 Windows 和 Windows 单机为主。下文中的「Mac 事实源」仅适用于双机模式。工作台围绕三类资料组织创作。
 
 - OC Manager 中的角色、世界观和角色专属 Prompt；
 - 本地提示词库、标签库、画风库和视觉参考图；

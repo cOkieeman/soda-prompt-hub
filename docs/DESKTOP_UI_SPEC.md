@@ -1,9 +1,8 @@
 # Soda Prompt Hub Desktop 产品形态与美术 UI 规格
 
-> 状态：历史视觉评审稿，保留设计推导和示意布局；不是2026-09-13安装包的实机截图。
-> 当前产品只保留Mac管理Windows、Windows单机两种用法；Windows启动即管理本机Core/Worker，没有三模式选择向导。
-> 下文“切换运行模式/连接另一台计算设备”为旧原型，不是当前承诺。实现边界见[产品计划的模式收敛](DESKTOP_PRODUCT_PLAN.md#2026-09-12-使用方式收敛)。
-> 本次文档同步不包含PR #16的动效开发；当前测试按[新包清单](acceptance/manual-1.1.1-pre1-20260914.md)，不要以草图代替验收。
+> 这是桌面启动器的历史视觉评审稿，保留当时的原型、模式选择和动效设计。Windows 单机版启动时已自动管理 Core 与本机 Worker，使用方式见[桌面产品计划](DESKTOP_PRODUCT_PLAN.md#2026-09-12-使用方式收敛)。
+>
+> 1.4.0 的三栏工作台实拍见[界面预览](../README.md#界面预览)，安装及平台验证见[快速开始](QUICK_START.md)和[手动验收](../MANUAL_ACCEPTANCE_GUIDE.md)。
 >
 > 关联计划：[跨平台桌面产品计划书](DESKTOP_PRODUCT_PLAN.md)
 >

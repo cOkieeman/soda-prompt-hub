@@ -68,6 +68,8 @@ Windows“退出并停止本机服务/Worker”是原生托盘行为，不是Mac
 
 ## Status model
 
+下方状态示例来自 Mac 启动台。Windows Desktop 的本机 Core 默认用 `127.0.0.1:8777`。
+
 ```json
 {
   "phase": "checking | starting | ready | attention | stopping",
@@ -80,7 +82,7 @@ Windows“退出并停止本机服务/Worker”是原生托盘行为，不是Mac
   "libraryDetail": "Documents / Soda Prompt Hub",
   "computeState": "OPTIONAL",
   "computeDetail": "可以稍后连接 Windows",
-  "version": "1.1.0",
+  "version": "1.4.0",
   "releaseChannel": "Stable · Local first",
   "checkedAt": "12:33:13",
   "canOpenWorkspace": false,

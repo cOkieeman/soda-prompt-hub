@@ -1,12 +1,10 @@
 # Windows Worker 交付说明
 
-这份旧路径继续保留，公开用户应阅读 [Windows Worker 完整指南](docs/WINDOWS_WORKER.md)。
+Mac 管理另一台 Windows 电脑时，从 [1.4.0 发行页](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)下载 `Soda-Compute-Worker-1.4.0-Setup.exe`。安装后从开始菜单打开控制台，按[Windows Worker 指南](docs/WINDOWS_WORKER.md)配置 ComfyUI 和共享任务目录。
 
-普通用户从[Mac + Windows Worker Release](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.1.1-mac-windows-20260914)
-下载Worker Setup，安装后从开始菜单打开控制台，在设置中确认ComfyUI和共享任务目录。
-Windows单机应使用[Desktop](docs/QUICK_START.md#windows-单机第一次安装)，不另开这份独立Worker。
+[Windows 单机版](docs/QUICK_START.md#windows-单机首次启动)已经管理本机 Worker，不用单独安装这份执行器。
 
-仅维护人员使用纯脚本Worker ZIP时，按包内离线教程 `README-WINDOWS.md` 的顺序：
+使用纯脚本便携包的维护人员可按[离线教程](deploy/windows-worker/README-WINDOWS.md)操作。
 
 ```text
 校验发行包 → 0-首次配置.bat → 启动 ComfyUI → 1-先自检.bat → 2-启动Worker.bat

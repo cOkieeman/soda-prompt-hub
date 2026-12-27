@@ -1,6 +1,6 @@
 # Linux 更新指南
 
-> 本文描述如何安全更新本机 Linux 上的 Soda Prompt Hub，并保证用户数据不被改动。
+通过 Git 克隆的程序可以使用更新脚本。解压 tar.gz 安装的程序请选择[从发行包更新](#从发行包更新)。升级前请等任务写入结束，备份个人资料，记下原端口、数据路径和 Worker 配置。
 
 ## 更新做了什么
 
@@ -40,25 +40,18 @@ soda-prompt-hub update
 uv run --no-sync prompt-hub backup --destination ~/soda-backup
 ```
 
-## 从手动发行包更新
+## 从发行包更新
 
-维护者确认对应 `linux/main` 已通过 Linux CI 后，可以手动制作发行包。发行包只替换程序本体，不碰用户数据：
+发行包没有 Git 历史。把新包解压到单独的程序目录，旧目录先保留，便于核对和回退。
 
-```bash
-sha256sum -c SHA256SUMS
-tar -xzf soda-prompt-hub-linux-x86_64-<新版本>-<日期>.tar.gz
-rsync -a --delete soda-prompt-hub/src/ <程序目录>/src/
-rsync -a soda-prompt-hub/deploy/ <程序目录>/deploy/
-rsync -a soda-prompt-hub/scripts/ <程序目录>/scripts/
-cp soda-prompt-hub/pyproject.toml soda-prompt-hub/uv.lock soda-prompt-hub/RELEASE.json <程序目录>/
-cd <程序目录> && ./deploy/linux/install.sh --force
-```
+1. 从目标版本的发行页下载 tar.gz 和 `SHA256SUMS.txt`，在新目录[校验并解压](INSTALL.md#方式-b从-targz-发行包安装)。核对新包名和校验结果。
+2. 确认没有运行中的任务，先停用正在运行的本机 Worker，再用 `soda-prompt-hub stop` 停止 Core。
+3. 进入新解压的 `soda-prompt-hub` 目录，执行 `./deploy/linux/install.sh`，脚本会沿用已有安装记录中的数据位置。原来启用了 Worker 或使用其他安装选项的，请保留相应参数。不要把自定义资料路径改成默认路径。
+4. 用 `soda-prompt-hub status` 检查新服务，在浏览器里核对项目、画廊和模型。如有 Worker，也要核对其进程和配置。确认新版本正常后再整理旧程序目录。
 
-源码 tar.gz 不包含 Git 历史，所以包安装使用上面的覆盖方式；只有 `git clone` 安装才使用
-`soda-prompt-hub update`。重复运行 `install.sh --force` 会刷新依赖、systemd unit、便利命令、应用菜单入口
-和图标，不会删除资料库、数据库或模型。
+压缩包安装要回退时，返回保留的旧程序目录，按原安装参数重新运行安装脚本。跨版本回退前先确认旧程序能读取当前资料格式，备份不要覆盖。
 
-## 回滚
+## Git 安装的回滚
 
 ```bash
 cd <程序目录>
@@ -69,7 +62,7 @@ systemctl --user restart soda-prompt-hub
 curl http://127.0.0.1:8765/api/health
 ```
 
-用户数据与程序版本无关，回滚程序不需要动数据。
+程序版本与个人数据分开保存。回退前先核对资料格式是否兼容，必要时在新目录验证升级前的备份。
 
 ## 常见问题
 

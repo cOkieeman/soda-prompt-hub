@@ -6,9 +6,7 @@ WebView2 bootstrapper 签名。
 
 ## 构建要求
 
-普通用户无需执行本节。当前下载按[Mac+Worker](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.1.1-mac-windows-20260914)
-与[Windows单机](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.1.1-windows-standalone-20260914)分组，
-每套附独立SHA256SUMS和手动验收说明。2026-09-14构建为1.1.1 Pre-release，不代表生命周期手验全通过。
+普通用户请按[快速开始](../../docs/QUICK_START.md)安装。[1.4.0 发行页](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)同时提供 Windows Desktop、Compute Worker 和统一的 `SHA256SUMS.txt`。本次发行标为 Pre-release，Windows 安装器尚未签名。维护者另见[手动验收](../../MANUAL_ACCEPTANCE_GUIDE.md)。
 
 - Windows 10/11 x64 构建机
 - PowerShell 5.1 或更高版本

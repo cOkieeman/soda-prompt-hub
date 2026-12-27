@@ -1,7 +1,6 @@
 # Linux 安装指南
 
-> 状态：**Experimental**（实验性，非官方构建）。核心功能可用，Compute Worker 不在此范围内。
-> 支持范围与证据见 [兼容性审计](COMPATIBILITY_AUDIT.md)，开发环境见 [开发环境](DEV_ENVIRONMENT.md)。
+> Linux x86_64 目前为实验版。首次使用推荐按[快速开始](README.md#快速开始)下载发行包。可选的本机执行端见 [Linux Compute Worker](WORKER.md)。
 
 ## 前置条件
 
@@ -14,7 +13,7 @@
 | `git` | 更新功能需要；仅安装可不装 |
 | `curl` | 安装后的健康检查需要 |
 
-先自检：
+解压或克隆项目后，在程序根目录运行环境检查。
 
 ```bash
 scripts/linux/check-env.sh
@@ -22,10 +21,12 @@ scripts/linux/check-env.sh
 
 该脚本只检查不安装，缺失项会给出处理建议。
 
-## 方式 A：从源码安装（推荐）
+## 方式 A：从 Git 仓库安装
+
+想跟随 main 更新可以使用 Git。希望固定在 1.4.0 时，可直接用下方的发行包。
 
 ```bash
-git clone https://github.com/TPSROG/soda-prompt-hub.git
+git clone https://github.com/cOkieeman/soda-prompt-hub.git
 cd soda-prompt-hub
 ./deploy/linux/install.sh
 ```
@@ -50,23 +51,29 @@ cd soda-prompt-hub
 | `--library-root <路径>` | 资料库根目录，默认 `$XDG_DATA_HOME/soda-prompt-hub/library` |
 | `--models-root <路径>` | 模型根目录，默认 `<资料库父目录>/models` |
 | `--no-service` | 只准备依赖与目录，不安装 systemd 服务 |
-| `--enable-linger` | 额外执行 `loginctl enable-linger`（注销后服务继续运行） |
-| `--force` | 已存在安装记录时允许改配置（不会删除数据） |
+| `--enable-linger` | 注销后继续运行用户服务，按需启用 |
+| `--with-worker` | 额外准备本机 Compute Worker，详见 [Worker 指南](WORKER.md) |
+| `--force` | 允许覆盖安装配置，使用过自定义路径或端口时先核对参数 |
 
-重复执行 `install.sh` 是安全的：它会沿用既有数据目录，只更新服务配置并重启。
+再次安装时先核对已有配置。没有指定新目录时，脚本通常沿用先前的数据位置。
 
 ## 方式 B：从 tar.gz 发行包安装
 
+从 [1.4.0 发行页](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)下载 [Linux x86_64 压缩包](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/soda-prompt-hub-linux-x86_64-1.4.0-20261227.tar.gz)和 [SHA256SUMS.txt](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/SHA256SUMS.txt)。把两份文件放在同一个空目录，在该目录校验并解压。核对输出中有这个 tar.gz 的 `OK` 再继续。
+
 ```bash
-sha256sum -c SHA256SUMS
-tar -xzf soda-prompt-hub-linux-x86_64-<版本>-<日期>.tar.gz
+sha256sum --check --ignore-missing SHA256SUMS.txt
+```
+
+```bash
+tar -xzf soda-prompt-hub-linux-x86_64-1.4.0-20261227.tar.gz
 cd soda-prompt-hub
 ./deploy/linux/install.sh
 ```
 
-发行包内已包含 `deploy/`、`scripts/`、`docs/` 与程序本体，安装方式与源码一致。
+安装成功后保留程序目录。需要安装本机 Worker 时，将最后一行换成 `./deploy/linux/install.sh --with-worker`。
 
-维护者可从已通过 CI 的 `linux/main` 构建可复现的源码包：
+维护者可从通过 Linux CI 的版本构建源码包。脚本单独生成 `SHA256SUMS`，GitHub 发行页上合并后的清单名为 `SHA256SUMS.txt`。
 
 ```bash
 uv run python scripts/build_linux_release.py \
@@ -153,7 +160,6 @@ systemd 服务已通过 `Environment=` 注入这两个变量；手工前台运�
 | 状态显示 `unavailable` | 当前会话连不上 `systemd --user`；在 WSL2 中确认 `/etc/wsl.conf` 有 `[boot] systemd=true` |
 | `uv` 下载很慢 | 可改用发行源或镜像安装 `uv`，安装脚本本身不下载 `uv` |
 
-## 与官方版本的关系
+## 版本和许可
 
-本 Linux 构建**由社区维护，不是官方发行**。上游项目、许可证与全部平台说明见仓库根目录
-`README.md` 与 `LICENSE`。
+本指南对应本仓库 1.4.0 的 Linux 实验包。其他平台见[仓库首页](../../README.md)，代码采用 [MIT License](../../LICENSE)。

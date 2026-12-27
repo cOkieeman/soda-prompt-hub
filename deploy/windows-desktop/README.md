@@ -4,12 +4,11 @@
 在同一台Windows上管理Prompt Hub Core，默认自动准备并启动本机Compute Worker。用户可手动停止本机Worker，
 但不需要再开独立的Soda Compute Worker，也不经过SMB配对。
 
-普通用户请从[Windows单机Release](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.1.1-windows-standalone-20260914)
-下载Setup，按[快速开始](../../docs/QUICK_START.md)安装；下方构建命令仅供维护人员。
+普通用户从 [1.4.0 发行页](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)下载 `Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe`。安装步骤见[快速开始](../../docs/QUICK_START.md)，下方构建命令供维护人员使用。
 
 ## 产品行为
 
-- 双击 `Soda Prompt Hub.exe`，自动检查并启动 `127.0.0.1:8765` 的 Core。
+- 双击 `Soda Prompt Hub.exe`，自动检查并启动 `127.0.0.1:8777` 的 Core。
 - 商业安装版始终使用包内 Python 3.12 和固定依赖，不创建 `.venv`，也不在首次启动时联网安装。
 - 便携开发包缺少包内 runtime 时，才会尝试复用 Python 3.12 并在程序目录创建 `.venv`；进度写入
   `setup.log`。

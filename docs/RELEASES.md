@@ -35,17 +35,9 @@ Soda Prompt Hub 使用 `主版本.次版本.修订版本`：
 
 ## 桌面发行包
 
-普通用户使用三个标准产物：
+[1.4.0 发行页](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)提供 Windows Desktop、Windows Compute Worker、Apple Silicon Mac DMG、Linux x86_64 实验性源码包和全平台源码 ZIP。文件名、平台要求和个人资料路径见[安装说明](COMMERCIAL_RELEASE.md)。
 
-- Mac Apple Silicon：自包含 DMG；
-- Windows Desktop：per-user Setup；
-- Windows Compute Worker：独立 per-user Setup。
-
-三个组件组成两套下载：Mac + 独立 Worker，以及 Windows 单机 Desktop（已管理本机 Worker）。
-均把程序与个人数据分离。当前 1.1.0 桌面验收构建暂未做正式平台签名，首次运行的系统提示、系统要求、
-文件大小和 SHA-256 必须随 Release 一起公布。详细边界见[商业分发与安装说明](COMMERCIAL_RELEASE.md)。
-
-便携 ZIP 继续作为维护和排错选项，不作为普通用户的首选安装路径。
+Windows Desktop 自带本机 Worker。使用另一台 Windows 电脑计算时才需单独安装 Compute Worker。下方的纯脚本便携包用于维护。
 
 ### Windows Worker 便携发行包
 
@@ -78,13 +70,21 @@ ZIP 内文件时间和权限使用固定值；同一提交、同一工具链重�
 7. 在 Windows 实机验证覆盖安装、包内 Python、Core health、卸载保留数据和重装。
 8. 扫描发行文件中的凭据、真实配置、个人绝对路径、`.venv`、`__pycache__`、`.pyc` 和大文件。
 9. 生成统一发布清单和 SBOM；公布未签名状态、系统要求、文件大小与 SHA-256。
-10. 在桌面和手机视口检查首页版本、数据结构版本与设备兼容状态。
+10. 在桌面和手机视口检查创作台、引导、版本信息和设备兼容状态。
 11. 平台签名启用后，重新验证签名、notarization、安装、升级和卸载，不复用签名前的 hash。
 12. 经维护者明确确认后才 commit、push、合并、打 tag 和创建 GitHub Release。
 
 ## Git 标签与 Release
 
-正式版本使用 `v<版本>` 标签，例如 `v1.1.0`。已发布标签和附件不移动、不覆盖；通常后续修复使用新的修订版本。
+版本使用 `v<版本>` 标签。已经发布的标签和附件保留原样，后续修复另发新版本。
+
+### 2026-12-27 · 1.4.0
+
+- [v1.4.0](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0) 将桌面安装包、Linux 实验版与源码放在同一页，共用 `SHA256SUMS.txt`。另附构建来源、SBOM 和各平台清单。
+- Core 和 Worker 都是 `1.4.0`，协议为 `soda-compute-bridge-v2`。应用显示 `stable` 表示运行时版本通道，安装包仍标为 GitHub `Pre-release`。
+- Windows 安装器尚未签名，Mac 使用 ad-hoc 签名，尚未公证。功能更新见[更新记录](../CHANGELOG.md)，平台验证范围以本次发行说明为准。
+
+## 历史构建
 
 ### 2026-11-17：Windows 1.3.0
 

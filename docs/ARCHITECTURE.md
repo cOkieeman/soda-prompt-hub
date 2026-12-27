@@ -1,15 +1,18 @@
 # 设备与文件关系
 
-## 一句话理解
+## 资料保存在什么地方
 
-运行WebUI服务的设备是资料和审核中枢；Worker领取任务，ComfyUI执行绘图。
-产品支持Mac管理Windows和Windows单机两种方式，不要求Windows单机再配对另一台设备。
+运行工作台服务的电脑保存个人资料库、项目和审核记录。ComfyUI 负责出图，Worker 负责领取交给它的任务。[安装说明](COMMERCIAL_RELEASE.md#程序与个人数据)列出了桌面程序、配置和资料的位置。
 
 ## Windows 单机
 
-Soda Prompt Hub启动器在同台Windows上管理Core与本机Worker，使用本地bridge目录交换任务，不需要SMB。
-项目、Prompt、结果、审核和冻结版本保存在Windows个人资料目录。ComfyUI由用户自行启动。
-数据集可直接打开本地文件夹或下载ZIP，不显示跨设备复制入口。
+Windows 桌面版在本机启动 Core 和 Worker，网页默认使用 `http://127.0.0.1:8777/`，无需配置 SMB。使用 ComfyUI 时先启动它，按[示例](WORKFLOWS.md#导入并出图)核对创作台中的服务地址。
+
+通过「添加图片」导入的文件由资料库管理。映射图库和已核验的本机 ComfyUI 正式输出可直接引用原文件，预览图仍可在资料库中显示。迁移时请把[外部原图单独备份](USER_MANUAL_DRAFT.md#备份与恢复)。
+
+## Linux 本机
+
+[Linux x86_64 实验版](linux/README.md)默认用 `127.0.0.1:8765`，资料和模型默认在 `~/.local/share/soda-prompt-hub/`。可选的本机 Worker 使用本地任务目录。
 
 ## Mac 管理 Windows
 
@@ -60,9 +63,9 @@ Checkpoint 和 LoRA 文件很大，也应由 Windows 的模型管理工具维护
 
 ## 数据集怎样交付
 
-Mac 从只读来源图片建立审核记录，冻结时创建独立版本副本并生成 `hashes.sha256`。复制到 Windows
-时先写临时目录、校验完整目录后再原子改名。Windows 收到的是可训练输入，不会反向修改 Mac 的
-项目或原始数据集。
+在「数据集 → 打开 → 导出」按训练器要求选格式，创建并下载交付包。文件夹导入和审核不会改写原图。普通 JSON 与 TXT 导出的目录结构见[图文示例](../README.md#审核与导出)。
+
+使用冻结版本的跨设备交付时，Mac 创建独立副本和 `hashes.sha256`，复制到 Windows 临时目录，校验后再改名。Windows 上的训练工具读取交付文件，原始数据集和审核记录留在资料库。
 
 ## 更新怎样隔离数据
 

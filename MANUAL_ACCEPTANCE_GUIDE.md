@@ -1,34 +1,17 @@
-# Prompt Hub · 人工验收入口
+# Soda Prompt Hub 1.4.0 手动验收
 
-当前桌面构建请使用[1.1.1 pre1 两模式手动验收清单](docs/acceptance/manual-1.1.1-pre1-20260914.md)。
-这份旧路径保留为导航，不再维护一套重复操作步骤。
+以 [1.4.0 发行页](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)的文件名和 `SHA256SUMS.txt` 确定被测版本。记录系统、架构、安装方式和实际操作结果。未跑的项目标「未测」。以下是检查步骤。
 
-## 先选测试模式
+| 检查项 | 操作和预期 |
+| --- | --- |
+| 安装和启动 | 按[安装说明](docs/COMMERCIAL_RELEASE.md)在隔离环境安装。Windows Desktop 打开 `8777`，Mac 默认 `8765`。Linux 实验版按[对应指南](docs/linux/README.md)单独检查 |
+| 首次进入 | 工作台直接进入创作台，可跳过新手引导，也能从设置重看。拖动、收起左右栏，切页再返回，刷新后检查各页布局 |
+| 本机创作 | 备好 ComfyUI 和模型后按[演示](docs/WORKFLOWS.md#海边汽水店)生成一张图，检查出图参数、图片数量、画廊记录与「发送到创作台」 |
+| 训练集 | 用自己的小样本按[图文操作](README.md#制作训练集)打标，确认能查看进度、改掉误标、逐图确认并拿到图文匹配的交付包 |
+| 资料管理 | 验证本地映射、索引刷新和[个人资料备份](docs/USER_MANUAL_DRAFT.md#备份与恢复)。恢复时使用空目录，检查原始文件保持不变 |
+| 多机计算 | 只在双机环境测试[共享授权和心跳](docs/WINDOWS_WORKER.md)，核对投递、返回与断开恢复 |
+| 覆盖升级和卸载 | 在独立测试资料库中检查停服、覆盖、重启、卸载及重装。核对资料、原图、配置和旧任务仍然可读 |
 
-| 模式 | 启动方式 | 验收步骤 |
-| --- | --- | --- |
-| Windows 单机 | 只开 Soda Prompt Hub，自动管理本机 Core / Worker；ComfyUI 自行开启 | W1–W6 |
-| Mac 管理 Windows | Mac 开 Prompt Hub；Windows 开独立 Soda Compute Worker 和 ComfyUI | M1–M6 |
+问题记录可用[使用手册里的模板](docs/USER_MANUAL_DRAFT.md#退出升级和排错)。提交前遮住密钥、账户与私人路径。检查结果应区分自动化测试、安装包构建和实机操作。
 
-两种模式分开测试，避免同时运行两种 Windows 启动器。项目和审核记录保存在运行 WebUI 服务的设备，
-不是无论什么模式都保存在 Mac。
-
-## 验收范围
-
-1. 按新清单完成安装前备份、退出旧服务、核对包名/日期/hash。
-2. 先走启动、设备状态、AI补全、出图、保存、退出重开的核心闭环。
-3. 再测试资料更新、清单更新、扫描、打标、审核、ZIP交付和已安装的可选模型。
-4. 双机模式额外测首次共享授权、实时心跳、断开恢复和跨设备复制。
-5. 每项记录“通过 / 失败 / 未测”，失败按清单中的模板反馈；截图不要含 Key 或密码。
-
-2026-09-14的1.1.1包以 Pre-release 发布，尚未正式平台签名。
-代码测试和打包校验不代表新包完整原生人工验收完成；不能只用打开窗口或出过一张图代替全部验收。
-
-## 操作参考
-
-- [下载与快速开始](docs/QUICK_START.md)
-- [核心工作流](docs/WORKFLOWS.md)
-- [安装、升级与数据边界](docs/COMMERCIAL_RELEASE.md)
-- [常见问题与排错](docs/TROUBLESHOOTING.md)
-
-`FINAL_TEST_REPORT.md`、`completion_audit.md` 是历史版本证据，保留原结论，不作为本次验收通过证明。
+[1.1.1 手动清单](docs/acceptance/manual-1.1.1-pre1-20260914.md)与 [1.2.0 发行验证](docs/acceptance/release-1.2.0-20261005.md)保留各自版本的记录。

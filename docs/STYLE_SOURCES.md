@@ -1,9 +1,8 @@
 # 画风与构图资料来源
 
-本轮根据《ComfyUI 画风、构图与 LoRA 配置指南》筛选资料源，并于 2026-10-05 核对上游数据。
-Prompt Hub 负责检索、收藏、记录和组织提示词；ComfyUI 节点在绘图设备端运行。
+下面列出了已适配的画风和构图资料。来源规模按 2026-10-05 核对时的记录保留，实际可检索条数以「设置 → 资料管理」里的索引为准。ComfyUI 节点在绘图设备端运行。
 
-## 已接入的新增来源
+## 已接入的来源
 
 | 来源 | 导入内容 | 模型与预览 |
 | --- | --- | --- |
@@ -30,11 +29,10 @@ Git 来源链接包含导入时的 commit。只读本地映射记录目录文本
 
 选定来源后可以收藏当前网址。例如 `?view=prompts&source=neons-local-moss` 打开本机 MOSS 画风，`?view=prompts&source=soda-wildcards` 打开 Soda 词库。链接只指定来源，另一台设备需要先接入相应资料。
 
-1. 使用包含本次改动的 Core，打开“提示词库”上方的资料来源更新区域。
-2. 找到 **Krea2 Style Explorer** 或 **Neons Style Explorer**，分别点击“拉取”。
-3. 拉取结束后自动建立索引，在来源筛选中选择对应资料库。
-4. 搜索并收藏条目。Krea2 本地预览文件存在时可用“只看带图”；Neons 没有预览，查看它时需关闭此筛选。
-5. 后续使用“检查并更新”同步上游，或在来源数据已准备好时重建索引。
+1. 打开「设置 → 资料管理」，找到 Krea2 Style Explorer 或 Neons Style Explorer，点「下载资料库」。
+2. 等索引建好，点「浏览词库」，也可以回到「提示词库」按来源筛选。
+3. Krea2 在本地有预览时可筛选带图条目。Neons 没有预览，浏览时先关掉带图筛选。
+4. 已安装的公开来源可点「检查更新」。本地映射的目录改动后，点「刷新本地资料」。
 
 Krea2 图库包含较多 WebP 图片，首次拉取需要网络和磁盘空间；应用首次资料库安装操作也会包含新增来源。
 来源文件损坏、格式不支持、重复 ID 或已索引来源扫描为空时，会报告失败并保留该来源原有索引。
@@ -65,13 +63,13 @@ Krea2 图库包含较多 WebP 图片，首次拉取需要网络和磁盘空间�
 
 ## 复用已有本地图库
 
-Mac 体验验收版可在“设置 → 资料管理”中操作：
+在「设置 → 资料管理」选择要接入的来源。
 
-1. 在对应资料库旁点“使用已有文件夹”或“更换目录”。
-2. 填写当前电脑能访问的绝对目录；Mac 共享目录须先挂载。
-3. 保存映射，再点“刷新本地资料”建立索引。保存路径本身不会下载或重建资料。
+1. 在对应资料库旁点「选择来源」，选「本地映射」。
+2. 填写运行工作台的电脑能读取的绝对路径。Mac 上的共享目录需要先挂载。
+3. 点「保存来源设置」，再点「刷新本地资料」建立索引。仅保存路径不会自动导入内容。
 
-这个入口支持下列九个已适配来源，不会把任意图片文件夹当成提示词库。
+此处需要选择兼容的资料库目录。普通图片文件夹请从「画廊」映射。
 AnimaDex 的外部资料目录可在同一表单设置。
 全部使用本地映射时，隐藏全局联网更新按钮；每个来源仍可查看路径和原始来源。
 
@@ -81,13 +79,13 @@ AnimaDex 的外部资料目录可在同一表单设置。
 {
   "format": "soda-local-sources-v1",
   "sources": {
-    "anima-style-explorer": {"path": "E:\\个人开发项目\\画风库\\repositories\\Anima-Style-Explorer"},
-    "krea2-style-explorer": {"path": "E:\\个人开发项目\\画风库\\repositories\\Krea2-Style-Explorer"}
+    "anima-style-explorer": {"path": "D:\\Art\\repositories\\Anima-Style-Explorer"},
+    "krea2-style-explorer": {"path": "D:\\Art\\repositories\\Krea2-Style-Explorer"}
   }
 }
 ```
 
-全部九个内置来源都支持这种映射。AnimaDex 的条目还可指定绝对 `data_path` 指向包含 `import/characters.csv`、`import/artists.csv` 和缩略图的外部资料目录。映射目录可以没有 `.git`；程序读取目录数据并建立自己的索引，
+可用的本地来源以「选择来源」里列出的选项为准。AnimaDex 的条目还可指定绝对 `data_path` 指向包含 `import/characters.csv`、`import/artists.csv` 和缩略图的外部资料目录。映射目录可以没有 `.git`；程序读取目录数据并建立自己的索引，
 不复制完整图片，不执行第三方代码，不运行 Git fetch、merge 或 clone。点击刷新仅重建索引。
 目录断开、配置无效时报告错误并保留原有索引，不会自动重新下载。Mac 须使用已挂载共享的绝对路径，
 例如 `/Volumes/PromptHub-5060Ti/Public-Style-Libraries/repositories/Anima-Style-Explorer`。

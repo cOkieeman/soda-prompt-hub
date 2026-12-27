@@ -1,0 +1,128 @@
+{
+  "1": {
+    "inputs": {
+      "unet_name": "Anima\\Anima-Original_原版\\anima-aesthetic-v1.1.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Anima Aesthetic v1.1"
+    }
+  },
+  "2": {
+    "inputs": {
+      "clip_name": "qwen_3_06b_base.safetensors",
+      "type": "stable_diffusion",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Qwen 3 · 0.6B"
+    }
+  },
+  "3": {
+    "inputs": {
+      "vae_name": "qwen_image_vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Qwen Image VAE"
+    }
+  },
+  "4": {
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "text": "masterpiece, best quality, safe, no humans, watercolor (medium), gouache (medium)\n\norange tabby cat, soda, lemon slice, ice cubes, drinking straw, seaside cafe, ocean, sailboat, blue sky, cumulus clouds, summer, sunlight. A fluffy ginger cat rests its chin on a sunlit wooden counter beside a tall glass of sparkling blue lemonade. One paw touches the melting ice on the counter. Bright turquoise water and a tiny white sailboat fill the view through the open window. A red and white striped awning frames the top. Golden rim light, vivid washes of color, textured paper."
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "正面提示词"
+    }
+  },
+  "5": {
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "text": "worst quality, low quality, artist name, blurry, jpeg artifacts, chromatic aberration, text, watermark, logo, signature"
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "负面词"
+    }
+  },
+  "6": {
+    "inputs": {
+      "width": 1024,
+      "height": 1024,
+      "batch_size": 1
+    },
+    "class_type": "EmptySD3LatentImage",
+    "_meta": {
+      "title": "方形画布"
+    }
+  },
+  "7": {
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "positive": [
+        "4",
+        0
+      ],
+      "negative": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "6",
+        0
+      ],
+      "seed": 27122026,
+      "steps": 34,
+      "cfg": 4.0,
+      "sampler_name": "er_sde",
+      "scheduler": "sgm_uniform",
+      "denoise": 1.0
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "采样"
+    }
+  },
+  "8": {
+    "inputs": {
+      "samples": [
+        "7",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "解码"
+    }
+  },
+  "9": {
+    "inputs": {
+      "images": [
+        "8",
+        0
+      ],
+      "filename_prefix": "Anima/SodaHub_LemonSoda"
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "保存成图"
+    }
+  }
+}
