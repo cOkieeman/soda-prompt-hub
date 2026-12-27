@@ -10,7 +10,7 @@
 /Applications/Soda Prompt Hub.app
 ```
 
-这是一个自包含应用，内置了 Python 和依赖，不需要提前装 Python，也不用首次运行安装脚本或自己准备外部 `.venv`。
+应用自带 Python 3.12 和运行依赖，不需要预装 Python，也不用运行安装脚本或创建 `.venv`。
 个人资料默认保存在 `~/Documents/Soda Prompt Hub/prompt-library`。如果是旧安装沿用下来的目录，可能会继续使用原位置，具体以启动器“打开数据目录”显示的为准。日志入口指向 `~/Library/Logs/Soda Prompt Hub`。
 
 - 双击应用会检查 Core、显示启动状态并提供工作台入口。
@@ -32,12 +32,12 @@
 1. 备份个人资料并确认没有正在写入的任务，外部原图请单独备份。
 2. 下载目标构建的 DMG，核对日期、标签和 SHA-256。双机使用时，同时确认 Windows Worker 的版本。
 3. 从当前启动器选择“退出并停止服务”，失败时先按日志排查原因。
-4. 用 DMG 中的新 App 覆盖 Applications 中的旧 App，不拖动个人资料目录。
+4. 将 DMG 里的新版应用拖进 Applications，覆盖旧 `.app` 即可升级。个人资料目录留在原处。
 5. 从 Applications 启动新版，核对项目、个人配置和旧图。双机用户再看「设置 → 设备连接」中的实时状态。
 
-覆盖 DMG 中的应用前请自己备份，旧版源码更新器的自动回滚不适用于这个安装方式。删除 App 会卸载程序，个人资料保留在原目录。
+DMG 安装方式没有源码更新器的自动回滚功能，请保留升级前的备份。卸载时删除 `.app` 就可以了，个人资料仍留在原目录。
 
-1.4.0 是预发布包，使用 ad-hoc 签名，尚未做 Developer ID 签名和 Apple 公证。Apple Silicon 构建环境已完成打包验证，实体 Mac 上的图形界面升级仍待验证。系统拦截时先看[排错](TROUBLESHOOTING.md)。
+1.4.0 是预发布包，采用 ad-hoc 签名，尚未 Developer ID 签名，也未通过 Apple 公证。Apple Silicon 构建环境已完成打包验证，实体 Mac 上的图形界面升级仍待验证。系统拦截时先看[排错](TROUBLESHOOTING.md)。
 
 ## 备份与恢复
 
