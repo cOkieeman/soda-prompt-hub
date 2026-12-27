@@ -282,7 +282,7 @@ def create_studio_router(  # noqa: C901, PLR0915 - FastAPI route registration ag
         if recipe["backend"] == "comfyui":
             graph = service.workflows.read_graph(recipe["workflow_id"])
             output_node = final_output_node(graph, recipe.get("comfy_output_node", ""))
-            if wildcard_v2_active(recipe):
+            if wildcard_v2_active(recipe) or any(item["enabled"] for item in recipe["loras"]):
                 compile_graph(graph, recipe, snapshot["rows"][0])
             encoded = json.dumps(graph, ensure_ascii=False, sort_keys=True).encode()
             graph_digest = hashlib.sha256(encoded).hexdigest()

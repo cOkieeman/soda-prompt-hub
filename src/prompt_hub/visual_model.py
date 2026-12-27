@@ -312,7 +312,9 @@ def _walk_onnx(
     for entry in entries:
         if len(results) >= MAX_SCAN_RESULTS:
             return
-        if entry.is_dir() and not entry.name.startswith(".") and not entry.is_symlink():
+        if entry.is_symlink() or entry.is_junction():
+            continue
+        if entry.is_dir() and not entry.name.startswith("."):
             _walk_onnx(root, entry, depth + 1, results)
         elif entry.is_file() and entry.suffix.lower() == ".onnx":
             try:

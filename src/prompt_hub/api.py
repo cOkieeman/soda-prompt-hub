@@ -313,7 +313,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "dataset_scan": workspace_store.scan_job,
             "comfy_scan": comfy_store.scan_job,
             "gallery_scan": lambda payload, context: gallery_store.scan_root(
-                str(payload["root_id"]), context=context
+                str(payload["root_id"]),
+                context=context,
+                prune_unmarked=bool(payload.get("prune_unmarked", False)),
             ),
             ARCHIVE_JOB_TYPE: workspace_store.import_archive_job,
             "dataset_wd14": curation_store.tag_job,

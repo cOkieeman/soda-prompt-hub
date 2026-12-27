@@ -943,7 +943,7 @@
     const view = selectedOcSeedValue('ocSeedView', 'front');
     const rating = selectedOcSeedValue('ocSeedRating', 'sfw');
     const parts = [];
-    if ($('#ocSeedAppearance').checked) parts.push(seed.appearance?.[view]?.[rating] || seed.basic_character || '');
+    parts.push(mergeSlotValue(seed.basic_character, $('#ocSeedAppearance').checked ? seed.appearance?.[view]?.[rating] : ''));
     const outfit = selectedOcOutfit(seed); if (outfit) parts.push(outfit[view] || outfit.front || '');
     $('#ocSeedPreview').textContent = parts.filter(Boolean).join('\n\n') || '没有可用的分层外观。';
   }
@@ -968,13 +968,16 @@
     ];
     toggles.forEach(([id, checked, enabled]) => { const input = $('#' + id); input.checked = checked; input.disabled = !enabled; });
     $('#ocSeedPromptList').innerHTML = seed.prompts.length ? seed.prompts.map(prompt => `<label class="oc-seed-prompt"><input type="checkbox" value="${escapeHtml(prompt.id)}"><span><strong>${escapeHtml(prompt.label)}</strong><small>${escapeHtml(prompt.text)}</small></span></label>`).join('') : '<p class="oc-seed-empty">这个角色还没有 Prompt 快照。</p>';
-    $('#ocSeedNote').textContent = '已锁定的槽位不会被覆盖；确认前不会修改当前项目。';
+    $('#ocSeedNote').textContent = '确认后将外观与服装追加到创作台正文。已锁定的角色和服装槽位会保留。';
     updateOcSeedPreview();
     window.promptHubI18n?.translateTree($('#ocSeedModal'), {staticText:true});
   }
 
+  let ocSeedRun = 0;
   async function startFromCharacter(item) {
+    const run = ++ocSeedRun;
     const seed = await creativeJson('/api/oc-manager/characters/' + encodeURIComponent(item.character_id) + '/creative-seed');
+    if (run !== ocSeedRun || document.body.dataset.appView !== 'characters') return;
     creativeState.ocSeed = seed;
     renderOcSeed(seed);
     $('#ocSeedModal').hidden = false;
@@ -1012,8 +1015,11 @@
     const seed = creativeState.ocSeed; if (!seed) return;
     const button = $('#applyOcSeed'); button.disabled = true; button.textContent = '正在准备创作项目…';
     try {
-      await ensureCreativeProject();
-      const project = collectCreative();
+      // The legacy project list also contains Studio drafts and datasets. Never
+      // pick its most recent entry as an implicit destination for an OC.
+      const active = creativeState.project;
+      const separate = !active || active.generation?.studio || (active.character_id && active.character_id !== seed.character_id);
+      const project = separate ? blankProject() : collectCreative();
       const view = selectedOcSeedValue('ocSeedView', 'front');
       const rating = selectedOcSeedValue('ocSeedRating', 'sfw');
       const appearanceText = $('#ocSeedAppearance').checked ? seed.appearance?.[view]?.[rating] || '' : '';
@@ -1046,11 +1052,23 @@
 
       project.references = (project.references || []).filter(ref => !(ref.source_id === 'oc-manager' && ref.kind === 'character'));
       if ($('#ocSeedGallery').checked && seed.gallery.length) project.references.push({key:`oc:${seed.character_id}`, slot:'character', source_id:'oc-manager', external_id:seed.character_id, title:seed.name, kind:'character', visuals:seed.gallery.map(image => ({thumbnail_url:image.thumbnail_url, original_url:image.original_url}))});
-      creativeState.project = project;
+      const visual = [
+        !project.slot_locks?.character && characterText,
+        outfit && !project.slot_locks?.outfit && project.slots.outfit,
+      ].filter(Boolean).join('\n');
+      if (separate) {
+        if (!creativeState.loadedMeta) await loadCreativeMeta();
+        if (creativeState.ocSeed !== seed) return;
+        await createCreativeProject(project);
+      } else {
+        creativeState.project = project;
+        renderCreativeProject();
+        await saveCreative();
+      }
       closeOcSeed();
-      renderCreativeProject();
-      await saveCreative();
-      await setView('creative');
+      if (visual && window.SodaWorkbench) {
+        await window.SodaWorkbench.applySlots({body:visual}, {manualBody:true});
+      } else await setView('creative');
       $('#creativeSaveState').textContent = locked.length ? `已导入 OC；已保护锁定槽位：${[...new Set(locked)].join('、')}` : '已导入 OC 选择并保存';
     } finally {
       button.disabled = false; button.textContent = '确认并进入创作台';

@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const pending = new WeakMap();
+  const cardItems = new WeakMap();
   let observer, drawer;
   const array = value => Array.isArray(value) ? value.filter(Boolean) : [];
   const text = value => escapeHtml(value);
@@ -105,6 +106,7 @@
     }
     root.querySelectorAll('[data-character-index]').forEach(element => {
       const item = items[Number(element.dataset.characterIndex)];
+      cardItems.set(element, item);
       if (!item?.avatar && !item?.gallery_count) return;
       if (observer) observer.observe(element);
       else fillPortrait(element, item);
@@ -244,5 +246,22 @@
     }
   }
 
-  window.SodaCharacters = {card, prepare, attach, open, leave};
+  async function preview(card) {
+    const item = cardItems.get(card);
+    if (!item) return null;
+    const full = await read(item);
+    return {
+      name: full.name || item.name, story: full.story,
+      identity: [full.world, full.faction, full.identity || full.race].filter(Boolean).join(' · '),
+      portrait: portraits(full).find(image => !image.host)?.src,
+      prompts: array(full.prompts).filter(prompt => prompt.text)
+    };
+  }
+
+  window.SodaCharacters = {card, prepare, attach, open, leave, preview,
+    showProfile(card) {
+      const item = cardItems.get(card);
+      if (item && card.isConnected) return open(item, card);
+    }
+  };
 })();

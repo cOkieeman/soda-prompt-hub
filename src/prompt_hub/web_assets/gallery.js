@@ -1,11 +1,16 @@
 (() => {
   const q=selector=>document.querySelector(selector);
   const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+  const savedFolder=(()=>{try{return JSON.parse(localStorage.getItem('soda-gallery-folder-v1')||'{}')||{};}catch{return {};}})();
   const state={
     kind:'all', offset:0, renderedKind:'all', renderedOffset:0, renderedQuery:'', loading:false, managing:false, filtered:false,
-    limit:36,total:0,items:[],roots:[],jobs:[],projects:[],models:[],facets:{models:[],loras:[]},
+    rootId:String(savedFolder.rootId||''), folder:String(savedFolder.folder||''), availability:'online', offlineCount:0,
+    limit:20,total:0,items:[],roots:[],jobs:[],projects:[],models:[],albums:[],facets:{models:[],loras:[]},
     active:null,analysis:null,evidence:null,run:0,detailRun:0,jobTimer:null,opener:null,deleteTarget:null,deleteBusy:false,
   };
+  function saveFolderPref() {
+    try { localStorage.setItem('soda-gallery-folder-v1', JSON.stringify({rootId:state.rootId, folder:state.folder})); } catch {}
+  }
   const kindLabel=kind=>kind==='work'?'我的作品':'收集参考';
   const assetOffline=asset=>asset?.availability==='offline'||asset?.offline===true;
   const activeJob=job=>['queued','running'].includes(job.status);
@@ -74,20 +79,27 @@
     const valueMarkup=value=>value===null||value===undefined||value===''?'<span>未记录</span>':`<b data-i18n-ignore>${esc(value)}</b>`;
     const loraWeights=item=>{
       const model=item.strength_model??item.model_strength??item.strength??item.weight,clip=item.strength_clip??item.clip_strength;
-      return [model,clip].every(value=>value===null||value===undefined||value==='')?'':`<span>Model ${valueMarkup(model)} · CLIP ${valueMarkup(clip)}</span>`;
+      if([model,clip].every(value=>value===null||value===undefined||value==='')) return '';
+      if(clip===null||clip===undefined||clip===''||clip===model) return `<span class="gallery-lora-weight">${valueMarkup(model)}</span>`;
+      return `<span class="gallery-lora-weight">Model ${valueMarkup(model)} · CLIP ${valueMarkup(clip)}</span>`;
     };
-    const loraHtml=evidence.loras.length?`<ul class="gallery-resource-list">${groupLoraRecords(evidence.loras).map(group=>`<li><strong data-i18n-ignore>${esc(group.name)}</strong>${group.records.length===1?loraWeights(group.records[0]):''}</li>`).join('')}</ul>`:`<p class="gallery-note">${evidence.loraSourceStatus==='recorded_empty'?'图片保存的记录为空，未记录使用 LoRA。':'无法确认已使用的 LoRA'}</p>`;
+    const loraHtml=evidence.loras.length?`<ul class="gallery-resource-list gallery-lora-table">${groupLoraRecords(evidence.loras).map(group=>`<li><strong data-i18n-ignore>${esc(group.name)}</strong>${group.records.length===1?loraWeights(group.records[0]):''}</li>`).join('')}</ul>`:`<p class="gallery-note">${evidence.loraSourceStatus==='recorded_empty'?'图片保存的记录为空，未记录使用 LoRA。':'无法确认已使用的 LoRA'}</p>`;
     const loraNotice=evidence.loraSourceStatus==='partial'?'<p class="gallery-note">保存记录不完整，仅展示已识别的 LoRA。</p>':'';
     const promptHtml=Object.entries({positive:'最终正向 Prompt',negative:'最终负向 Prompt'}).map(([kind,label])=>{
       const prompt=evidence.prompts[kind],text=prompt.text;
       const content=text===null?'<p class="gallery-note">无法确认最终 Prompt</p>':text===''?'<p class="gallery-note">已记录为空</p>':`<pre>${esc(text)}</pre>`;
       const title = prompt.submitted ? (kind === 'positive' ? '提交的正向 Prompt' : '提交的负向 Prompt')
         : prompt.assembled ? (kind === 'positive' ? '组合的正向 Prompt' : '组合的负向 Prompt') : label;
-      return `<section class="gallery-prompt-record"><div><h4>${title}</h4><button type="button" data-gallery-copy-prompt="${kind}" ${text===null?'disabled':''}>复制</button></div>${prompt.savedExport?'<p class="gallery-note">图片保存的 Prompt（无法核对编码输入）</p>':''}${content}</section>`;
+      return `<section class="gallery-prompt-record${text===null?' is-empty':''}"><div><h4>${title}</h4><button type="button" data-gallery-copy-prompt="${kind}" ${text===null?'disabled':''}>复制</button></div>${prompt.savedExport?'<p class="gallery-note">图片保存的 Prompt（无法核对编码输入）</p>':''}${content}</section>`;
     }).join('');
-    const sampleFields=[['seed','Seed'],['steps','Steps'],['cfg','CFG'],['sampler','Sampler'],['scheduler','Scheduler'],['denoise','Denoise']];
-    const samplingHtml=evidence.sampling.length?evidence.sampling.map((sample,index)=>`<article class="gallery-sampling-record">${evidence.sampling.length>1?`<h4>采样记录 ${index+1}</h4>`:''}<dl><div><dt>${evidence.structured?'基础生成尺寸':'元数据尺寸（未核对）'}</dt><dd>${valueMarkup(sample.width&&sample.height?`${sample.width} × ${sample.height}`:null)}</dd></div>${sampleFields.map(([key,label])=>`<div><dt>${label}</dt><dd>${valueMarkup(sample[key]??(key==='sampler'?sample.sampler_name:undefined))}</dd></div>`).join('')}</dl></article>`).join(''):'<p class="gallery-note">未记录采样参数</p>';
-    q('#galleryGenerationContent').innerHTML=`${promptHtml}<section><h4>已使用 LoRA</h4><p class="gallery-note"><strong>图片保存的 LoRA 记录</strong></p>${loraNotice}${loraHtml}</section>${evidence.models.length?`<section><h4>最终阶段模型</h4>${modelHtml}</section>`:''}${evidence.sampling.length?`<section><h4>最终阶段采样参数</h4>${samplingHtml}</section>`:''}`;
+    const sampleFields=[['steps','STEPS'],['sampler','SAMPLER'],['cfg','CFG SCALE'],['seed','SEED'],['scheduler','SCHEDULER'],['denoise','DENOISE']];
+    const samplingHtml=evidence.sampling.length?evidence.sampling.map((sample,index)=>{
+      const sizeVal=sample.width&&sample.height?`${sample.width}×${sample.height}`:null;
+      const tiles=sampleFields.map(([key,label])=>[label,sample[key]??(key==='sampler'?sample.sampler_name:undefined)]).filter(([,v])=>v!==null&&v!==undefined&&v!=='');
+      if(sizeVal) tiles.push(['SIZE',sizeVal]);
+      return `<article class="gallery-sampling-record">${evidence.sampling.length>1?`<h4>采样记录 ${index+1}</h4>`:''}<dl class="gallery-param-tiles">${tiles.map(([label,val])=>`<div><dt>${label}</dt><dd>${valueMarkup(val)}</dd></div>`).join('')}</dl></article>`;
+    }).join(''):'<p class="gallery-note">未记录采样参数</p>';
+    q('#galleryGenerationContent').innerHTML=`${evidence.models.length?`<section class="gallery-gen-block"><h4>模型</h4>${modelHtml}</section>`:''}<section class="gallery-gen-block"><h4>已使用 LoRA</h4><p class="gallery-note gallery-lora-caption">图片保存的 LoRA 记录</p>${loraNotice}${loraHtml}</section>${evidence.sampling.length?`<section class="gallery-gen-block"><h4>参数</h4>${samplingHtml}</section>`:''}${promptHtml}`;
     q('#galleryEvidenceWarnings').innerHTML='';
     q('#galleryEvidenceWarnings').hidden=true;
     const snapshot=asset.project_snapshot||asset.metadata?.project_snapshot;
@@ -121,7 +133,7 @@
     } else if (state.filtered) {
       grid.innerHTML = '<div class="gallery-empty"><h2>没有符合筛选条件的图片</h2></div>';
     } else {
-      grid.innerHTML = '<div class="gallery-empty"><h2>把值得留下的画面放在一起</h2><p>这里可以整理自己的作品与收集参考。展开“添加图片与目录”，映射已有图库或选择图片。</p><button type="button" data-gallery-add>添加图片与目录</button></div>';
+      grid.innerHTML = '<div class="gallery-empty"><h2>画廊暂无图片</h2><p>展开「添加图片与目录」映射本地图库或直接导入图片。</p><button type="button" data-gallery-add>添加图片与目录</button></div>';
     }
     layoutWall();
     const from=state.total?state.renderedOffset+1:0,to=Math.min(state.renderedOffset+state.items.length,state.total);
@@ -207,10 +219,13 @@
     state.offset = state.renderedOffset = Number(params.get('offset'));
     state.items = result.items || [];
     state.total = Number(result.total) || 0;
+    if (result.offline_count !== undefined) state.offlineCount = Number(result.offline_count) || 0;
     state.renderedQuery = params.toString();
     state.filtered = params.get('favorite') === 'true' ||
-      ['q', 'album', 'model', 'lora', 'backend'].some(key => Boolean(params.get(key)));
+      ['q', 'album', 'model', 'lora', 'backend', 'root_id', 'folder'].some(key => Boolean(params.get(key))) ||
+      params.get('availability') === 'offline';
     renderGrid();
+    renderFolderTree();
     message('');
   }
   async function loadAssets({focusFirst = false} = {}) {
@@ -220,6 +235,11 @@
     pagingStatus.textContent = focusFirst ? '正在翻页…' : '';
     const params=new URLSearchParams({kind:state.kind,q:q('#galleryQuery').value.trim(),album:q('#galleryAlbum').value,model:q('#galleryModelFilter').value,lora:q('#galleryLoraFilter').value,favorite:String(q('#galleryFavoriteOnly').checked),offset:String(state.offset),limit:String(state.limit)});
     params.set('backend',q('#galleryBackend')?.value || '');
+    params.set('availability', state.availability || 'online');
+    if (state.rootId && state.availability !== 'offline') {
+      params.set('root_id', state.rootId);
+      if (state.folder) params.set('folder', state.folder);
+    }
     params.set('view', 'card');
     setGridBusy(true);
     try {
@@ -275,10 +295,12 @@
   }
   async function loadAlbums() {
     const albums=await api('/api/gallery/albums');
+    state.albums=Array.isArray(albums)?albums:[];
     const select=q('#galleryAlbum'), current=select.dataset.restoreValue || select.value;
-    select.innerHTML='<option value="">全部图集</option>'+(albums||[]).map(album=>`<option data-i18n-ignore value="${esc(album)}">${esc(album)}</option>`).join('');
-    if(albums.includes(current)) select.value=current;
+    select.innerHTML='<option value="">全部图集</option>'+state.albums.map(album=>`<option data-i18n-ignore value="${esc(album)}">${esc(album)}</option>`).join('');
+    if(state.albums.includes(current)) select.value=current;
     delete select.dataset.restoreValue;
+    renderAlbumQuickPicks();
   }
   async function loadFacets() {
     state.facets=await api('/api/gallery/facets');
@@ -289,15 +311,66 @@
       delete select.dataset.restoreValue;
     }
   }
+  function ensureFolderTreeHost() {
+    let host = q('#galleryFolderTree');
+    if (!host) {
+      host = document.createElement('section');
+      host.id = 'galleryFolderTree';
+      host.className = 'gallery-folder-tree';
+      const tabs = q('#galleryPage .gallery-kind-tabs');
+      if (tabs) tabs.after(host);
+    }
+    return host;
+  }
+  function renderFolderTree() {
+    const host = ensureFolderTreeHost();
+    if (!host) return;
+    const allActive = state.availability !== 'offline' && !state.rootId;
+    const rootItems = state.roots.map(root => {
+      const busy = state.jobs.some(job => job.payload?.root_id === root.root_id && activeJob(job));
+      const rootSelected = state.availability !== 'offline' && state.rootId === root.root_id && !state.folder;
+      const subfolders = (root.subfolders || []).map(sub => {
+        const subSelected = state.availability !== 'offline' && state.rootId === root.root_id && state.folder === sub.folder;
+        return `<button type="button" class="gallery-folder-item is-sub" data-gallery-folder-root="${esc(root.root_id)}" data-gallery-folder-sub="${esc(sub.folder)}" aria-pressed="${subSelected}"><span data-i18n-ignore>${esc(sub.name)}</span><small data-i18n-ignore>${Number(sub.count)||0}</small></button>`;
+      }).join('');
+      return `<div class="gallery-folder-group">
+        <div class="gallery-folder-row">
+          <button type="button" class="gallery-folder-item" data-gallery-folder-root="${esc(root.root_id)}" data-gallery-folder-sub="" aria-pressed="${rootSelected}" title="${esc(root.path)}"><span data-i18n-ignore>${esc(root.label || root.path)}</span><small data-i18n-ignore>${Number(root.online_count)||0}</small></button>
+          <button type="button" class="gallery-folder-rescan" data-gallery-scan="${esc(root.root_id)}" title="同步扫描此目录并清理已删除原图" ${busy?'disabled':''}>${busy?'…':'↻'}</button>
+        </div>
+        ${subfolders ? `<div class="gallery-folder-children">${subfolders}</div>` : ''}
+      </div>`;
+    }).join('');
+    const offlineRow = state.offlineCount > 0
+      ? `<div class="gallery-offline-row">
+          <button type="button" class="gallery-folder-item is-offline-tab" data-gallery-offline-only aria-pressed="${state.availability === 'offline'}"><span>已失联原图</span><small data-i18n-ignore>${state.offlineCount}</small></button>
+          <button type="button" class="gallery-prune-btn" data-gallery-prune-offline title="清理已删除原图的离线记录">清理</button>
+        </div>`
+      : '';
+    host.innerHTML = `<div class="gallery-folder-head"><span>映射目录</span><button type="button" id="gallerySyncAllBtn" class="gallery-sync-inline" title="重扫全部目录并清理硬盘已删的幽灵图">同步</button></div>
+      <button type="button" class="gallery-folder-item" data-gallery-folder-root="" data-gallery-folder-sub="" aria-pressed="${allActive}"><span>全部目录</span></button>
+      ${rootItems}${offlineRow}`;
+  }
   function renderRoots() {
     q('#galleryRoots').innerHTML=state.roots.length?`<h3>已登记的目录</h3>${state.roots.map(root=>{ const busy=state.jobs.some(job=>job.payload?.root_id===root.root_id&&activeJob(job)); return `<article class="gallery-root"><div><strong>${esc(root.label||root.path)}</strong><small>${esc(root.path)} · ${kindLabel(root.kind)}${root.recursive?' · 含子目录':''}</small></div><button type="button" data-gallery-scan="${esc(root.root_id)}" ${busy?'disabled':''}>${busy?'扫描中…':'重新扫描'}</button></article>`; }).join('')}`:'';
+    renderFolderTree();
   }
   function renderJobs() {
     const labels={queued:'等待扫描',running:'正在扫描',completed:'已完成',failed:'扫描失败',canceled:'已暂停',cancelled:'已暂停'};
-    q('#galleryJobs').innerHTML=state.jobs.slice(0,6).map(job=>{ const progress=job.progress||{},current=Number(progress.current??job.progress_current)||0,total=Number(progress.total??job.progress_total)||0,result=job.result||{}; return `<article class="gallery-job"><div><strong>${esc(labels[job.status]||job.status)}</strong><p>${esc(job.message||progress.message||job.progress_message||'')}${total?` · ${current} / ${total}`:''}</p>${job.status==='completed'?`<p>新增或更新 ${Number(result.indexed??result.imported??result.scanned)||0} 张${result.skipped_unchanged?`，复用 ${Number(result.skipped_unchanged)} 张`:''}</p>`:''}${job.error?`<p>${esc(job.error)}</p>`:''}</div>${activeJob(job)?`<button type="button" data-gallery-job="cancel" data-job-id="${esc(job.job_id)}">暂停</button>`:['failed','canceled','cancelled'].includes(job.status)?`<button type="button" data-gallery-job="retry" data-job-id="${esc(job.job_id)}">继续</button>`:''}</article>`; }).join('');
+    q('#galleryJobs').innerHTML=state.jobs.slice(0,6).map(job=>{ const progress=job.progress||{},current=Number(progress.current??job.progress_current)||0,total=Number(progress.total??job.progress_total)||0,result=job.result||{}; return `<article class="gallery-job"><div><strong>${esc(labels[job.status]||job.status)}</strong><p>${esc(job.message||progress.message||job.progress_message||'')}${total?` · ${current} / ${total}`:''}</p>${job.status==='completed'?`<p>新增或更新 ${Number(result.indexed??result.imported??result.scanned)||0} 张${result.pruned_offline?`，已清理 ${Number(result.pruned_offline)} 张已删除原图`:''}${result.skipped_unchanged?`，复用 ${Number(result.skipped_unchanged)} 张`:''}</p>`:''}${job.error?`<p>${esc(job.error)}</p>`:''}</div>${activeJob(job)?`<button type="button" data-gallery-job="cancel" data-job-id="${esc(job.job_id)}">暂停</button>`:['failed','canceled','cancelled'].includes(job.status)?`<button type="button" data-gallery-job="retry" data-job-id="${esc(job.job_id)}">继续</button>`:''}</article>`; }).join('');
     renderRoots();
   }
-  async function loadRoots() { state.roots=await api('/api/gallery/roots'); renderRoots(); }
+  async function loadRoots() {
+    state.roots=await api('/api/gallery/roots');
+    if (state.rootId) {
+      const root = state.roots.find(r => r.root_id === state.rootId);
+      if (!root || (state.folder && !root.subfolders?.some(sub => sub.folder === state.folder))) {
+        if (!root) state.rootId = '';
+        state.folder = ''; state.offset = 0; saveFolderPref();
+      }
+    }
+    renderRoots();
+  }
   function scheduleJobs(delay=1200) {
     clearTimeout(state.jobTimer);
     if(q('#galleryPage').hidden) return;
@@ -306,13 +379,25 @@
   async function refreshJobs() {
     const previous=state.jobs;
     state.jobs=(await api('/api/jobs?limit=100')).filter(job=>job.job_type==='gallery_scan'); renderJobs();
-    if(state.jobs.some(job=>job.status==='completed'&&previous.some(old=>old.job_id===job.job_id&&activeJob(old)))) await Promise.all([loadAssets(),loadAlbums(),loadRoots(),loadFacets()]);
+    if(state.jobs.some(job=>job.status==='completed'&&previous.some(old=>old.job_id===job.job_id&&activeJob(old)))) await Promise.all([loadRoots().then(()=>loadAssets()),loadAlbums(),loadFacets()]);
     if(state.jobs.some(activeJob)) scheduleJobs(); else clearTimeout(state.jobTimer);
   }
   async function scanRoot(rootId) {
-    const job=await send(`/api/gallery/roots/${encodeURIComponent(rootId)}/scan`,{});
+    const job=await send(`/api/gallery/roots/${encodeURIComponent(rootId)}/scan?prune_unmarked=true`,{});
     state.jobs=[job,...state.jobs.filter(old=>old.job_id!==job.job_id)]; renderJobs(); scheduleJobs();
-    message('目录扫描已开始，可以继续浏览；只会读取原图并建立画廊索引。');
+    message('目录同步扫描已开始，硬盘已删的无标记图片会自动清理。');
+  }
+  async function syncAllRoots() {
+    const onlineRoots=state.roots.filter(r=>r.availability!=='offline');
+    if(!onlineRoots.length){ message('暂无可扫描的在线目录，请先在「添加图片与目录」映射目录。'); return; }
+    for(const root of onlineRoots) await scanRoot(root.root_id);
+  }
+  async function pruneOfflineRecords() {
+    if (!confirm('清理全部目录的失联记录？收藏、备注、分析和生成记录也会一并移除。项目仍在引用的图片会保留，原图不会删除。')) return;
+    const res=await send('/api/gallery/prune-offline?include_marked=true',{});
+    if(state.availability==='offline') state.availability='online';
+    await Promise.all([loadRoots().then(()=>loadAssets()),loadAlbums(),loadFacets()]);
+    message(`已清理 ${Number(res.deleted)||0} 条失联记录，保留 ${Number(res.kept_marked)||0} 条项目引用。`);
   }
   async function loadModelsAndProjects() {
     const results=await Promise.allSettled([api('/api/creative/projects'),api('/api/models')]);
@@ -360,6 +445,97 @@
     }
     return values;
   }
+  function renderChipBox(boxSelector, inputSelector, hiddenSelector, kind) {
+    const box=q(boxSelector), textInput=q(inputSelector), hidden=q(hiddenSelector);
+    if(!box||typeof box.querySelectorAll!=='function'||typeof document==='undefined'||!textInput||!hidden) return;
+    const values=commaList(hidden.value);
+    box.querySelectorAll('.gallery-edit-chip').forEach(node=>node.remove());
+    for(const val of values) {
+      const chip=document.createElement('span');
+      chip.className='gallery-edit-chip';
+      chip.innerHTML=`<span data-i18n-ignore>${esc(val)}</span><button type="button" data-chip-remove="${kind}" data-chip-value="${esc(val)}" aria-label="移除 ${esc(val)}">×</button>`;
+      textInput.before(chip);
+    }
+  }
+  function renderAlbumQuickPicks() {
+    const host=q('#galleryAlbumQuickPicks'), hidden=q('#galleryAssetAlbums');
+    if(!host||typeof host.querySelectorAll!=='function'||typeof state==='undefined'||!hidden) return;
+    const selected=new Set(commaList(hidden.value));
+    const list=[...new Set([...(state.albums||[]), ...selected])].filter(Boolean);
+    host.hidden=!list.length;
+    if(!list.length) { host.innerHTML=''; return; }
+    host.innerHTML='<span class="gallery-quick-pick-label">已有图集</span>'+list.slice(0,24).map(album=>`<button type="button" class="gallery-album-pick-btn" data-album-toggle="${esc(album)}" aria-pressed="${selected.has(album)}" data-i18n-ignore>${esc(album)}</button>`).join('');
+  }
+  function renderChipEditors() {
+    renderChipBox('#galleryTagsChipBox','#galleryTagChipInput','#galleryAssetTags','tags');
+    renderChipBox('#galleryAlbumsChipBox','#galleryAlbumChipInput','#galleryAssetAlbums','albums');
+    renderAlbumQuickPicks();
+  }
+  function setChipValues(hiddenSelector, list) {
+    const hidden=q(hiddenSelector);
+    if(!hidden) return;
+    hidden.value=[...new Set(list.map(v=>String(v||'').trim()).filter(Boolean))].join('，');
+    renderChipEditors();
+  }
+  function addChipValues(hiddenSelector, rawText) {
+    const incoming=commaList(rawText);
+    if(!incoming.length) return;
+    const hidden=q(hiddenSelector);
+    if(!hidden) return;
+    setChipValues(hiddenSelector, [...commaList(hidden.value), ...incoming]);
+  }
+  function commitPendingChipInputs() {
+    for(const [inputSel, hiddenSel] of [['#galleryTagChipInput','#galleryAssetTags'],['#galleryAlbumChipInput','#galleryAssetAlbums']]) {
+      const input=q(inputSel);
+      if(input&&input.value.trim()) {
+        addChipValues(hiddenSel, input.value);
+        input.value='';
+      }
+    }
+  }
+  function bindChipEditor(boxSelector, inputSelector, hiddenSelector) {
+    const box=q(boxSelector), input=q(inputSelector);
+    if(!box||!input) return;
+    box.addEventListener('click', event => {
+      const rm=event.target.closest('[data-chip-remove]');
+      if(rm) {
+        const targetVal=rm.dataset.chipValue;
+        const hidden=q(hiddenSelector);
+        setChipValues(hiddenSelector, commaList(hidden?.value||'').filter(v=>v!==targetVal));
+        return;
+      }
+      if(event.target===box) input.focus();
+    });
+    input.addEventListener('keydown', event => {
+      if(event.key==='Enter'||event.key===','||event.key==='，') {
+        if(input.value.trim()) {
+          event.preventDefault();
+          addChipValues(hiddenSelector, input.value);
+          input.value='';
+        } else if(event.key==='Enter') {
+          event.preventDefault();
+        }
+      } else if(event.key==='Backspace'&&!input.value) {
+        const hidden=q(hiddenSelector);
+        const vals=commaList(hidden?.value||'');
+        if(vals.length) { vals.pop(); setChipValues(hiddenSelector, vals); }
+      }
+    });
+    input.addEventListener('paste', event => {
+      const text=event.clipboardData?.getData('text')||'';
+      if(/[,，\n]/.test(text)) {
+        event.preventDefault();
+        addChipValues(hiddenSelector, (input.value?input.value+'，':'')+text);
+        input.value='';
+      }
+    });
+    input.addEventListener('blur', () => {
+      if(input.value.trim()) {
+        addChipValues(hiddenSelector, input.value);
+        input.value='';
+      }
+    });
+  }
   function fillAssetForm(asset, submitted) {
     const display = {...asset, title:asset.title || asset.filename || '', favorite:Boolean(asset.favorite),
       source_url:safeLink(asset.source_url), tags:(asset.tags || []).join('，'), albums:(asset.albums || []).join('，')};
@@ -374,6 +550,9 @@
         control.dataset.savedValue = String(value);
       }
     }
+    if(q('#galleryTagChipInput')) q('#galleryTagChipInput').value='';
+    if(q('#galleryAlbumChipInput')) q('#galleryAlbumChipInput').value='';
+    renderChipEditors();
   }
   function changedAssetFields(values) {
     const changes = {};
@@ -388,6 +567,27 @@
     }
     return changes;
   }
+  function syncDetailMeta(asset) {
+    const chips=q('#galleryDetailChips');
+    if(chips) {
+      const items=[];
+      if(asset.width&&asset.height) items.push(`<span class="gallery-chip is-spec" data-i18n-ignore>${Number(asset.width)} × ${Number(asset.height)}</span>`);
+      for(const album of (asset.albums||[]).slice(0,4)) items.push(`<span class="gallery-chip" data-i18n-ignore>${esc(album)}</span>`);
+      for(const tag of (asset.tags||[]).slice(0,8)) items.push(`<span class="gallery-chip" data-i18n-ignore>${esc(tag)}</span>`);
+      chips.innerHTML=items.join('');
+      chips.hidden=!items.length;
+    }
+    const notePreview=q('#galleryDetailNotePreview');
+    if(notePreview) {
+      notePreview.textContent=asset.user_note||'';
+      notePreview.hidden=!asset.user_note;
+    }
+    const favBtn=q('#galleryQuickFavorite');
+    if(favBtn) {
+      favBtn.setAttribute('aria-pressed',String(Boolean(asset.favorite)));
+      favBtn.textContent=asset.favorite?'♥ 已收藏':'♡ 收藏';
+    }
+  }
   async function openAsset(assetId,opener) {
     const run=++state.detailRun; state.opener=opener||document.activeElement;
     let asset;
@@ -395,14 +595,21 @@
     catch(err) { if(run===state.detailRun) message(`读取图片详情失败：${err.message}`); throw err; }
     if(run!==state.detailRun) return;
     state.active=asset; state.analysis=null;
-    q('#galleryDetailTitle').textContent=asset.title||asset.filename||'图片详情'; q('#galleryDetailKind').textContent=kindLabel(asset.kind);
+    q('#galleryDetailTitle').textContent=artworkTitle(asset)||asset.title||asset.filename||'图片详情'; q('#galleryDetailKind').textContent=kindLabel(asset.kind);
     q('#galleryDetailImage').dataset.fallbackUsed=assetOffline(asset)?'true':'';
     q('#galleryDetailImage').src=(assetOffline(asset)?asset.thumbnail_url:asset.original_url)||asset.thumbnail_url||''; q('#galleryDetailImage').alt=asset.title||asset.filename||'画廊图片';
+    q('.gallery-detail-stage')?.classList.remove('is-zoomed');
     q('#galleryDetailAvailability').textContent=assetOffline(asset)?'当前无法读取原图，显示的是已保存的缩略图。请检查原文件和目录，必要时重新扫描。':`${Number(asset.width)||'?'} × ${Number(asset.height)||'?'} · ${asset.filename||''}`;
     q('#galleryOpenOriginal').href=asset.original_url||''; q('#galleryOpenOriginal').hidden=!asset.original_url||assetOffline(asset);
     fillAssetForm(asset);
+    syncDetailMeta(asset);
+    if(q('#galleryEditAccordion')) q('#galleryEditAccordion').open=false;
+    if(q('#galleryRefAnalysisAccordion')) q('#galleryRefAnalysisAccordion').open=false;
     const metadata=asset.metadata||{}; q('#galleryMetadata').textContent=Object.keys(metadata).length?JSON.stringify(metadata,null,2):'无生成元数据。'; renderGeneration(asset);
-    renderAnalysis(asset.analysis); message(asset.analysis_stale||asset.analysis?.stale?'旧分析已过期，不会用于 AI 场景与画风建议。请连接原目录，重新分析并确认保存。':'',true); if(!q('#galleryDetailDialog').open) q('#galleryDetailDialog').showModal(); window.dispatchEvent(new CustomEvent('soda-gallery-opened',{detail:asset})); await loadModelsAndProjects();
+    renderAnalysis(asset.analysis); message(asset.analysis_stale||asset.analysis?.stale?'旧分析已过期，不会用于 AI 场景与画风建议。请连接原目录，重新分析并确认保存。':'',true);
+    if(!q('#galleryDetailDialog').open) q('#galleryDetailDialog').showModal();
+    q('#galleryDetailClose')?.focus({preventScroll:true});
+    window.dispatchEvent(new CustomEvent('soda-gallery-opened',{detail:asset})); await loadModelsAndProjects();
   }
   function closeAsset() {
     if (state.deleteBusy) return;
@@ -502,8 +709,9 @@
       return select.value || select.dataset.restoreValue;
     });
     const options = Promise.all([loadAlbums(),loadFacets()]);
-    const page = waitForOptions ? options.then(() => loadAssets()) : loadAssets();
-    await Promise.all([page,options,loadRoots(),refreshJobs()]);
+    const roots = loadRoots();
+    const page = Promise.all([waitForOptions && options, state.rootId && roots]).then(() => loadAssets());
+    await Promise.all([page,options,roots,refreshJobs()]);
   };
   window.SodaGallery={open:openAsset,close:closeAsset,items:()=>state.items,renderGeneration,artworkTitle};
   const appNav = q('.app-nav');
@@ -531,9 +739,44 @@
   });
   q('#galleryClearFilters').addEventListener('click', () => {
     for (const select of q('#gallerySearchForm').querySelectorAll('select')) delete select.dataset.restoreValue;
+    state.rootId = ''; state.folder = ''; state.availability = 'online'; saveFolderPref();
     q('#gallerySearchForm').reset();
     q('#galleryFilterToggle').focus();
     q('#gallerySearchForm').requestSubmit();
+  });
+  const refreshBtn = q('#galleryRefresh');
+  if (refreshBtn && !q('#gallerySyncRoots')) {
+    const syncBtn = document.createElement('button');
+    syncBtn.type = 'button';
+    syncBtn.id = 'gallerySyncRoots';
+    syncBtn.textContent = '同步目录';
+    syncBtn.title = '重新扫描全部已映射目录，并自动清理硬盘上已删除的无标记图片';
+    refreshBtn.before(syncBtn);
+    syncBtn.addEventListener('click', () => syncAllRoots().catch(error));
+  }
+  // Mount before the columns module records the original positions for mobile.
+  ensureFolderTreeHost();
+  q('#galleryPage')?.addEventListener('click', event => {
+    if (event.target.closest('#gallerySyncAllBtn')) { syncAllRoots().catch(error); return; }
+    const prune = event.target.closest('[data-gallery-prune-offline]');
+    if (prune) { pruneOfflineRecords().catch(error); return; }
+    const scanBtn = event.target.closest('#galleryFolderTree [data-gallery-scan]');
+    if (scanBtn) { scanRoot(scanBtn.dataset.galleryScan).catch(error); return; }
+    if (event.target.closest('[data-gallery-offline-only]')) {
+      state.availability = state.availability === 'offline' ? 'online' : 'offline';
+      state.offset = 0;
+      loadAssets().catch(error);
+      return;
+    }
+    const folderBtn = event.target.closest('[data-gallery-folder-root]');
+    if (folderBtn) {
+      state.availability = 'online';
+      state.rootId = folderBtn.dataset.galleryFolderRoot || '';
+      state.folder = folderBtn.dataset.galleryFolderSub || '';
+      saveFolderPref();
+      state.offset = 0;
+      loadAssets().catch(error);
+    }
   });
 
   q('#gallerySearchForm').addEventListener('submit',event=>{ event.preventDefault(); state.offset=0; loadAssets().catch(error); });
@@ -597,6 +840,18 @@
     try { for(let index=0;index<files.length;index++) { const file=files[index]; message(`正在添加 ${index+1} / ${files.length}：${file.name}`); await api(`/api/gallery/import?${new URLSearchParams({filename:file.name,kind})}`,{method:'POST',headers:{'Content-Type':file.type||'application/octet-stream'},body:file}); } q('#galleryUploadFiles').value=''; state.offset=0; await Promise.all([loadAssets(),loadFacets()]); } catch(err) { error(err); } finally { button.disabled=false; }
   });
   q('#galleryDetailClose').addEventListener('click',closeAsset);
+  q('#galleryDetailImage')?.addEventListener('click',()=>q('.gallery-detail-stage')?.classList.toggle('is-zoomed'));
+  q('#galleryQuickEdit')?.addEventListener('click',()=>{ const acc=q('#galleryEditAccordion'); if(acc){ acc.open=true; acc.scrollIntoView({block:'nearest',behavior:'smooth'}); q('#galleryAssetTitle')?.focus({preventScroll:true}); } });
+  q('#galleryQuickAnalyze')?.addEventListener('click',()=>{ const acc=q('#galleryRefAnalysisAccordion'); if(acc){ acc.open=true; acc.scrollIntoView({block:'nearest',behavior:'smooth'}); } });
+  q('#galleryQuickFavorite')?.addEventListener('click',async event=>{
+    const button=event.currentTarget;
+    if(!state.active||button.disabled) return;
+    button.disabled=true;
+    try {
+      const updated=await updateActive({favorite:!state.active.favorite});
+      if(updated){ fillAssetForm(updated); syncDetailMeta(updated); message(updated.favorite?'已收藏这张作品。':'已取消收藏。',true); }
+    } catch(err){ error(err,true); } finally { button.disabled=false; }
+  });
   q('#galleryDelete').addEventListener('click',()=>requestDelete());
   q('#galleryDeleteCancel').addEventListener('click',cancelDelete);
   q('#galleryDeleteConfirm').addEventListener('click',confirmDelete);
@@ -604,18 +859,30 @@
   q('#galleryDetailImage').addEventListener('error',event=>{ const image=event.currentTarget; if(!image.dataset.fallbackUsed&&state.active?.thumbnail_url) { image.dataset.fallbackUsed='true'; image.src=state.active.thumbnail_url; q('#galleryDetailAvailability').textContent='原图暂时无法读取，这里展示已保存的缩略图。请检查原目录连接。'; } });
   q('#galleryDetailDialog').addEventListener('cancel',event=>{ event.preventDefault(); closeAsset(); });
   q('#galleryDetailDialog').addEventListener('click',event=>{ if(event.target===q('#galleryDetailDialog')) { const rect=event.target.getBoundingClientRect(); if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom) closeAsset(); } });
+  bindChipEditor('#galleryTagsChipBox','#galleryTagChipInput','#galleryAssetTags');
+  bindChipEditor('#galleryAlbumsChipBox','#galleryAlbumChipInput','#galleryAssetAlbums');
+  q('#galleryAlbumQuickPicks')?.addEventListener('click', event => {
+    const btn=event.target.closest('[data-album-toggle]');
+    if(!btn) return;
+    const album=btn.dataset.albumToggle, hidden=q('#galleryAssetAlbums');
+    const list=commaList(hidden?.value||'');
+    const next=list.includes(album)?list.filter(item=>item!==album):[...list,album];
+    setChipValues('#galleryAssetAlbums', next);
+  });
   q('#galleryAssetForm').addEventListener('submit',async event=>{
-    event.preventDefault(); const button=event.currentTarget.querySelector('button'); button.disabled=true;
+    event.preventDefault(); commitPendingChipInputs();
+    const button=event.currentTarget.querySelector('button[type="submit"]'); if(button) button.disabled=true;
     const run=state.detailRun;
     try {
       const submitted=readAssetForm();
       const asset=await updateActive(changedAssetFields(submitted));
       if(run!==state.detailRun) return;
       fillAssetForm(asset,submitted);
-      q('#galleryDetailTitle').textContent=asset.title||asset.filename;
+      syncDetailMeta(asset);
+      q('#galleryDetailTitle').textContent=artworkTitle(asset)||asset.title||asset.filename;
       await loadAlbums();
       if(run===state.detailRun) message('整理已保存。',true);
-    } catch(err) { if(run===state.detailRun) error(err,true); } finally { button.disabled=false; }
+    } catch(err) { if(run===state.detailRun) error(err,true); } finally { if(button) button.disabled=false; }
   });
   q('#galleryAnalyze').addEventListener('click',()=>analyzeActive().catch(err=>error(err,true)));
   q('#galleryGenerationContent').addEventListener('click',async event=>{ const button=event.target.closest('[data-gallery-copy-prompt]'); if(!button) return; const text=promptRecordText(state.evidence,button.dataset.galleryCopyPrompt); if(text===null) return; try { await navigator.clipboard.writeText(text); message('Prompt 已复制。',true); } catch(err) { error(err,true); } });

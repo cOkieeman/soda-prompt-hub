@@ -17,7 +17,7 @@
     return ["请用下面的 NovelAI 画风配方构思三个画面。保留画师、权重和所属栏位，选定方案后再分栏写词。", ...fields].join("\n");
   }
 
-  function create({host, toolbar, side, inspect, sendRecipe, notice}) {
+  function create({host, toolbar, side, inspect, sendRecipe, notice, closeModal}) {
     const more = $("#naiOpenFilters"), historyHost = $("#naiHistory");
     const filters = $("#naiRecipeFilters");
     const tools = document.createElement("div");
@@ -44,6 +44,7 @@
       timer = setTimeout(() => { target.textContent = ""; }, 4500);
     }
     function close() {
+      closeModal?.();
       if (!drawer.open) return;
       drawer.close();
       host.insertBefore(side, drawer);
@@ -52,6 +53,7 @@
     }
     function open(which, trigger) {
       if (filters.hidden) return;
+      if (window.SodaLibraryColumns?.showRecipe(which)) return;
       focusFrom = trigger || document.activeElement;
       drawer.dataset.panel = which;
       $("#naiDrawerTitle").textContent = t(which === "detail" ? "画风详情" : "当前组合");
@@ -105,8 +107,6 @@
       onArtist: byArtist, notice: alertUser, onSend: sendRecipe,
       onInspect(item) {
         inspect(item);
-        if (filters.hidden) $("#libraryDetail").scrollIntoView({block:"start"});
-        else open("detail", compareButton);
       },
     });
     compareButton.addEventListener("click", () => compare.open());
@@ -172,7 +172,7 @@
       caption();
       const group = document.createElement("div");
       group.className = "nai-group-editor";
-      detail.querySelector(".library-toolbar").after(group);
+      (detail.querySelector(".library-toolbar") || detail.querySelector(".library-modal-actions") || controls).after(group);
       history.mountGroup(group, item);
     }
     function setRecipeMode(source) {

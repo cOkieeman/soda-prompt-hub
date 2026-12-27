@@ -12,7 +12,6 @@
   $(".agent-sidebar .workbench-heading").prepend($("#agentNewChat"));
   $(".agent-sidebar h2").textContent = "會話";
   const label = $("#agentComposer > label");
-  label.classList.remove("sr-only");
   label.textContent = "訊息與參考圖";
   new MutationObserver(() => {
     const jobs = [...$("#agentMessages").querySelectorAll("[data-agent-job], [data-agent-tool-result]")].map(element => element.textContent).filter(Boolean);

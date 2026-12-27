@@ -12,7 +12,7 @@
     <button type="button" data-studio-step="export">匯出</button>
   </nav>
   <p id="studioStatus" class="studio-notice" role="status"></p>
-  <div id="studioDraftRecovery" hidden><p>找到另一份未保存的本機草稿，可恢復後繼續編輯。</p><button type="button" id="studioRestoreDraft">恢復草稿</button><button type="button" id="studioDiscardDraft">使用已保存版本</button></div>
+  <div id="studioDraftRecovery" hidden><p>发现未保存的本地草稿。</p><button type="button" id="studioRestoreDraft">恢复草稿</button><button type="button" id="studioDiscardDraft">放弃草稿</button></div>
   <section data-studio-panel="references">
     <header class="studio-section-heading"><div><h2>參考素材</h2><p>為每張圖片指定用途，生圖頁會按所選後端提供輸入。</p></div><label class="studio-upload-button">加入參考圖<input type="file" id="studioReferenceFiles" accept="image/png,image/jpeg,image/webp" multiple></label></header>
     <div id="studioReferences" class="studio-image-grid"></div>
@@ -28,9 +28,19 @@
           <input type="file" id="studioWorkflowFile" accept=".json,application/json" hidden>
         </div>
         <label id="studioComfyUrlField">ComfyUI 地址<input data-recipe="comfy_url" type="url" placeholder="http://127.0.0.1:8190"></label>
+        <section id="studioLoraPanel" class="studio-lora-panel" aria-label="附加 LoRA">
+          <div class="studio-lora-head">
+            <button type="button" id="studioLoraCollapseToggle" class="studio-lora-title" aria-expanded="true"><span class="studio-lora-chevron" aria-hidden="true"></span><strong>附加 LoRA</strong><span id="studioLoraCount" class="studio-lora-count">0</span></button>
+            <div class="studio-lora-head-actions">
+              <button type="button" id="studioOpenLoraPicker">+ 挑选 LoRA</button>
+              <button type="button" id="studioOpenLoraHub">完整 LoRA 库 ↗</button>
+            </div>
+          </div>
+          <div id="studioLoraList" class="studio-lora-list"></div>
+        </section>
         <div class="studio-material-actions"><button type="button" id="studioChooseMaterial">從素材庫選詞</button><button type="button" id="studioOpenWordlists">管理隨機詞庫</button></div>
         <div class="studio-prompt-fields">
-          <section class="studio-prompt-field"><header><label for="studioPrefix">主題與風格</label><label class="studio-lock"><input type="checkbox" data-lock="prefix">鎖定</label></header><textarea id="studioPrefix" data-recipe="prefix" rows="3" placeholder="填寫這一批共用的主題、品質詞與畫風"></textarea><button type="button" id="studioToggleRows">分行啟停與排序</button><div id="studioPrefixRows" hidden></div></section>
+          <section class="studio-prompt-field"><header><label for="studioPrefix">主題與風格</label><label class="studio-lock"><input type="checkbox" data-lock="prefix">鎖定</label></header><textarea id="studioPrefix" data-recipe="prefix" rows="3" placeholder="共用主题、质量词与画风"></textarea><button type="button" id="studioToggleRows">分行管理</button><div id="studioPrefixRows" hidden></div></section>
           <section class="studio-prompt-field"><header><label for="studioBody">正文</label><label class="studio-lock"><input type="checkbox" data-lock="body">鎖定抽取結果</label></header><textarea id="studioBody" data-recipe="body" rows="7" placeholder="填寫角色、服裝、姿勢與場景。可插入 __詞庫名稱__"></textarea><button type="button" id="studioWildcardV2Edit" hidden>調整 Wildcard V2 槽位</button><div class="studio-control-row"><label>抽詞方式<select data-recipe="text_mode"><option value="manual">手寫</option><option value="wildcard">Wildcard</option><option value="raffle">Raffle</option></select></label><label>插入詞庫<select id="studioWordlistInsert"><option value="">選擇詞庫</option></select></label><button type="button" id="studioDrawOnce">抽一次</button><button type="button" id="studioLockDraw">鎖定這組詞</button></div></section>
           <section class="studio-prompt-field"><header><label for="studioNegative">負面詞</label><label class="studio-lock"><input type="checkbox" data-lock="negative">鎖定</label></header><textarea id="studioNegative" data-recipe="negative" rows="3"></textarea></section>
           <section class="studio-prompt-field"><header><label for="studioSuffix">後綴與簽名</label><label class="studio-lock"><input type="checkbox" data-lock="suffix">鎖定</label></header><textarea id="studioSuffix" data-recipe="suffix" rows="2"></textarea></section>
@@ -82,16 +92,16 @@
             <button type="button" id="studioWorkflowParametersToggle" aria-controls="studioWorkflowParameters" aria-expanded="false">工作流常用參數</button>
           </div>
           <div id="studioWorkflowParameters" hidden></div>
-          <label>收錄成圖的節點<select id="studioOutputNode" data-recipe="comfy_output_node"></select></label>
+          <label>输出节点<select id="studioOutputNode" data-recipe="comfy_output_node"></select></label>
           <details class="studio-workflow-advanced">
-            <summary>高級工作流設置</summary>
+            <summary>高级工作流设置</summary>
             <div id="studioWorkflowBindings" class="studio-workflow-bindings"></div>
             <details>
-              <summary>其他節點參數</summary>
+              <summary>更多节点参数</summary>
               <div id="studioWorkflowOverrides" class="studio-details-content"></div>
             </details>
             <details>
-              <summary>底層節點狀態 JSON</summary>
+              <summary>原始节点 JSON</summary>
               <div id="studioWorkflowStateOverrides" class="studio-details-content"></div>
             </details>
             <p id="studioWorkflowUnconnected" class="studio-workflow-unconnected" hidden></p>
@@ -120,15 +130,15 @@
       </div>
       <select id="studioReviewFilter" aria-label="图片审核状态"><option value="all">全部圖片</option><option value="pending">待挑選</option><option value="approved">已採用</option><option value="excluded">已淘汰</option></select>
       <input id="studioReviewSearch" type="search" aria-label="筛选文件名" placeholder="筛选文件名">
-      <button type="button" id="studioFindDuplicates">檢查近似圖片</button>
-      <button type="button" id="studioApproveVisible">採用目前顯示的圖片</button>
+      <button type="button" id="studioFindDuplicates">查重</button>
+      <button type="button" id="studioApproveVisible">全部采用</button>
     </div>
     <div id="studioDuplicateResults"></div>
     <div id="studioCandidates" class="studio-image-grid studio-candidate-grid"></div>
   </section>
   <section data-studio-panel="caption" hidden>
-    <header class="studio-section-heading tagger-caption-heading"><div><h2>標注與審核</h2><p>選擇圖片編輯標注，確認後加入交付包。</p></div><div class="tagger-run-controls"><details class="tagger-run-settings"><summary>批量打標設置</summary><div class="studio-control-row"><label>標注方式<select id="studioCaptionMethod"><option value="vision">視覺模型 API</option><option value="wd14">WD14 CPU</option><option value="pixai">PixAI 工作器</option><option value="gbc">KohakuGBC 工作器</option><option value="pixai_gbc">PixAI tags + KohakuGBC (SAM3 LiteText + VLM)</option></select></label><label id="studioCaptionModelField">視覺模型<select id="studioCaptionModel"></select></label></div></details><button type="button" id="studioCaptionBatch">為已採用圖片生成草稿</button></div></header>
-    <details class="tagger-import-tools"><summary>匯入同名 TXT／JSON 標注</summary><label class="studio-upload-button">選擇標注檔案<input id="studioAnnotationFiles" type="file" accept=".json,.txt" multiple></label><p>可匯入 PixAI、KohakuGBC 及人工審核後的結果，新增結果會作為待審核草稿。</p></details><div class="studio-caption-layout"><div class="tagger-image-column"><div id="taggerRunSettingsHost"></div><div id="taggerImageFilters" hidden><div class="tagger-filter-tabs" role="group" aria-label="圖片標注狀態"><button type="button" data-graph-filter="all" aria-pressed="true">全部 <span id="taggerAllCount">0</span></button><button type="button" data-graph-filter="captioned" aria-pressed="false">已打標 <span id="taggerCaptionedCount">0</span></button><button type="button" data-graph-filter="uncaptioned" aria-pressed="false">未打標 <span id="taggerUncaptionedCount">0</span></button></div><input type="search" id="taggerImageSearch" placeholder="篩選檔名" aria-label="篩選檔名"><p id="taggerImageCount"></p></div><div id="taggerSelectionHost"><div id="studioTaggerSelection" class="workbench-actions" hidden><output id="studioBatchCount" aria-live="polite"><span>本次批量打标</span> <b>0</b></output><button type="button" id="studioTaggerSelectVisible">筛选结果全选</button><button type="button" id="studioTaggerSelectAll">全選待標註圖片</button><button type="button" id="studioTaggerClear">清除選擇</button><span>未選擇時處理全部待標註圖片</span></div></div><div id="studioCaptionImages" class="studio-caption-list"></div></div><div class="studio-caption-editor" id="studioCaptionEditor"><p class="studio-empty">先選擇一張已採用的圖片。</p></div></div>
+    <header class="studio-section-heading tagger-caption-heading"><div><h2>标注与审核</h2><p>选择图片编辑标注，确认后即可导出训练集。</p></div><div class="tagger-run-controls"><details class="tagger-run-settings"><summary>打标设置</summary><div class="studio-control-row"><label>标注方式<select id="studioCaptionMethod"><option value="vision">视觉模型 API</option><option value="wd14">WD14 CPU</option><option value="pixai">PixAI</option><option value="gbc">KohakuGBC</option><option value="pixai_gbc">PixAI + KohakuGBC (SAM3 + VLM)</option></select></label><label id="studioCaptionModelField">视觉模型<select id="studioCaptionModel"></select></label></div></details><button type="button" id="studioCaptionBatch">开始自动打标</button></div></header>
+    <details class="tagger-import-tools"><summary>导入同名 TXT / JSON 标注</summary><label class="studio-upload-button">选择标注文件<input id="studioAnnotationFiles" type="file" accept=".json,.txt" multiple></label><p>支持导入 PixAI、KohakuGBC 及人工标注文件。</p></details><div class="studio-caption-layout"><div class="tagger-image-column"><div id="taggerRunSettingsHost"></div><div id="taggerImageFilters" hidden><div class="tagger-filter-tabs" role="group" aria-label="圖片標注狀態"><button type="button" data-graph-filter="all" aria-pressed="true">全部 <span id="taggerAllCount">0</span></button><button type="button" data-graph-filter="captioned" aria-pressed="false">已打標 <span id="taggerCaptionedCount">0</span></button><button type="button" data-graph-filter="uncaptioned" aria-pressed="false">未打標 <span id="taggerUncaptionedCount">0</span></button></div><input type="search" id="taggerImageSearch" placeholder="篩選檔名" aria-label="篩選檔名"><p id="taggerImageCount"></p></div><div id="taggerSelectionHost"><div id="studioTaggerSelection" class="workbench-actions" hidden><output id="studioBatchCount" aria-live="polite"><span>本次批量打标</span> <b>0</b></output><button type="button" id="studioTaggerSelectVisible">筛选结果全选</button><button type="button" id="studioTaggerSelectAll">全選待標註圖片</button><button type="button" id="studioTaggerClear">清除選擇</button><span>未選擇時處理全部待標註圖片</span></div></div><div id="studioCaptionImages" class="studio-caption-list"></div></div><div class="studio-caption-editor" id="studioCaptionEditor"><p class="studio-empty">先選擇一張已採用的圖片。</p></div></div>
     <section id="studioTaggerJobs" hidden><h2>標注任務進度</h2></section>
   </section>
   <section data-studio-panel="export" hidden>
@@ -138,7 +148,7 @@
 <section id="studioSettingsPage" class="studio-page" hidden>
   <header class="studio-page-heading"><div><h1>設定</h1><p>圖片 API 與本機工具。</p></div></header>
   <p id="studioSettingsStatus" class="studio-notice" role="status"></p>
-  <div class="studio-appearance"><label>外觀<select data-theme-select aria-label="設定頁外觀"><option value="dark">深色</option><option value="light">淺色</option><option value="system">跟隨系統</option></select></label></div>
+  <div class="studio-appearance"><label>外观<select data-theme-select aria-label="设置页外观"><option value="dark">深色</option><option value="light">浅色</option><option value="system">跟随系统</option></select></label><label>界面字体<select data-font-select aria-label="设置页界面字体"><option value="editorial">人文衬线（标题衬线 + 无衬线界面）</option><option value="serif">书卷全衬线（沉浸阅读）</option><option value="modern">现代无衬线（Inter + 思源黑体）</option><option value="system">系统默认</option></select></label><label>界面字号<select data-font-size-select aria-label="设置页界面字号"><option value="compact">紧凑（92%）</option><option value="standard">标准（100%）</option><option value="large">偏大（114%）</option><option value="xlarge">大号（128%）</option><option value="xxlarge">超大（142%）</option></select></label></div>
   <section class="studio-chat-connections"><h2>聊天與視覺模型</h2><p>DeepSeek 等聊天與看圖模型在此接入。</p><button type="button" id="studioManageChatModels">管理聊天／視覺模型</button></section>
   <div class="studio-settings-layout">
     <section><h2>圖片服務</h2><div id="studioConnectionList"></div><form id="studioProviderForm" class="studio-settings-form">

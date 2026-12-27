@@ -43,8 +43,7 @@
   function read() {
     const parameters = new URLSearchParams(window.location.search);
     if (parameters.has("view")) return normalize(Object.fromEntries(parameters));
-    try { return normalize(JSON.parse(localStorage.getItem(storageKey) || '{"view":"home"}')); }
-    catch { return {view: "home"}; }
+    return normalize({view: "creative"});
   }
 
   function commit(value, mode = "push", options = {}) {

@@ -250,9 +250,18 @@
     populateRecipe();
   }
 
+  function syncOtherDrafts() {
+    const panel = $("#studioOtherDrafts");
+    if (!panel) return;
+    const hasOther = Boolean(state.project && otherDrafts(state.project).length > 0);
+    panel.hidden = !hasOther;
+    if (!hasOther) panel.open = false;
+  }
+
   function bindOtherDrafts() {
     const panel = document.createElement("details");
     panel.id = "studioOtherDrafts";
+    panel.hidden = true;
     panel.innerHTML = '<summary>找回其他標籤頁的草稿</summary><label>本機草稿<select></select></label><button type="button">選擇這份草稿</button>';
     $("#studioDraftRecovery").after(panel);
     const select = panel.querySelector("select"), button = panel.querySelector("button");
@@ -276,6 +285,8 @@
       showDraftChoice(record.raw, false);
       $("#studioRestoreDraft").focus();
     }));
+    window.addEventListener?.("storage", () => syncOtherDrafts());
+    syncOtherDrafts();
   }
 
   async function bootstrap() {
@@ -713,6 +724,7 @@
     renderWordlists();
     renderWorkflow();
     renderPrefixRows();
+    renderStudioLoras();
     $("#studioRaffleSettings").hidden = recipe.text_mode !== "raffle";
     renderWildcardV2(recipe);
     if (wildcardV2Active(recipe) && recipe.wildcard_v2.layout !== "soda") void loadWildcardV2Pools();
@@ -1028,6 +1040,13 @@
     $("#studioTaggerClear").disabled = !state.captionSelection.size;
     const button = $("#studioCaptionBatch");
     button.disabled = button.ariaBusy === "true" || !items.length;
+    if (taggerMode) {
+      button.textContent = state.captionSelection.size
+        ? `开始批量打标（已选 ${items.length} 张）`
+        : (items.length ? `开始自动打标（${items.length} 张）` : "开始自动打标");
+    } else {
+      button.textContent = items.length ? `开始自动打标（${items.length} 张）` : "开始自动打标";
+    }
   }
 
   function renderImages() {
@@ -1066,6 +1085,11 @@
       ${job.status === "canceled" && job.job_type === "studio_generate" ? "<p>服務端已開始的任務可在重試時接收結果。</p>" : ""}
       ${["failed","canceled"].includes(job.status) ? `<button type="button" data-job-retry="${job.job_id}">重試</button>` : ""}
       </article>`).join("") || '<p class="studio-empty">目前沒有生成或標注任務。</p>';
+    const taggerJobs = $("#studioTaggerJobs");
+    if (taggerJobs) {
+      const hasActive = state.jobs.some(job => job.job_type === "studio_caption" && ["queued", "running", "failed"].includes(job.status));
+      taggerJobs.dataset.hasActive = String(hasActive);
+    }
     renderGenerationProgress();
   }
 
@@ -1155,6 +1179,7 @@
       state.recoveredBackup = null;
       $("#studioDraftRecovery").hidden = true;
       $("#studioOtherDrafts").open = false;
+      syncOtherDrafts();
       try { loadDraft(state.project); } catch { }
       try {
         const preview = JSON.parse(localStorage.getItem(previewKey(route.project)) || "null");
@@ -1176,11 +1201,12 @@
       const nativeOption = $("#studioExportFormat option[value='gbc']");
       nativeOption.hidden = state.project.target_profile !== "moss";
       $("#studioExportFormat").value = state.project.target_profile === "moss" ? "gbc" : "both";
+      const method = $("#studioCaptionMethod"), model = $("#studioCaptionModel");
+      method.value = document.body.dataset.appView === "tagger" ? "pixai_gbc" : "vision";
       try {
         const options = JSON.parse(localStorage.getItem("studio-caption-options-" + route.project) || "{}");
-        if (options.method) $("#studioCaptionMethod").value = options.method;
-        else if (document.body.dataset.appView === "tagger") $("#studioCaptionMethod").value = "pixai_gbc";
-        if (options.model) $("#studioCaptionModel").value = options.model;
+        if (options.method && [...method.options].some(option => option.value === options.method)) method.value = options.method;
+        if (options.model && models.some(item => item.id === options.model)) model.value = options.model;
       } catch { }
       $("#studioCaptionModelField").hidden = ["wd14","pixai"].includes($("#studioCaptionMethod").value);
     }
@@ -1296,19 +1322,31 @@
   }
 
   async function importFiles(files, kind) {
-    if (state.uploadBusy || !files.length) return;
+    if (!files.length) return;
+    if (state.uploadBusy) return notice("已有圖片正在匯入，請完成後再選擇檔案。", true);
     state.uploadBusy = true;
     const projectId = state.project.project_id;
+    const tracker = window.SodaActivity?.start({title:kind === "reference" ? "导入参考图" : "导入候选图", percent:0});
+    let imported = 0;
     try {
       for (let index = 0; index < files.length; index++) {
-        notice(`正在匯入 ${index + 1} / ${files.length}`);
+        if (state.project?.project_id === projectId) notice(`正在匯入 ${index + 1} / ${files.length}`);
         const query = new URLSearchParams({filename:files[index].name, kind, role:"identity"});
         await api(`/projects/${projectId}/images?${query}`, {method:"POST", body:files[index]});
+        imported++;
+        tracker?.update({percent:Math.round(100 * imported / files.length), detail:`${imported} / ${files.length}`});
       }
-      await refreshImages();
-      renderWorkflow();
-      notice(`已匯入 ${files.length} 張圖片，相同檔案會合併。`);
+      tracker?.done(`已处理 ${imported} 张图片，相同文件会合并。`);
+    } catch (error) {
+      tracker?.fail(`已处理 ${imported} / ${files.length}，${error.message}`);
+      if (state.project?.project_id === projectId) notice(error.message, true);
     } finally { state.uploadBusy = false; }
+    if (imported && state.project?.project_id === projectId) {
+      await refreshImages();
+      if (state.project?.project_id !== projectId) return;
+      renderWorkflow();
+      if (imported === files.length) notice(`已匯入 ${files.length} 張圖片，相同檔案會合併。`);
+    }
   }
 
   function renderCaptionEditor(itemId) {
@@ -1329,7 +1367,7 @@
       <label>簡短描述<textarea name="short" rows="2">${escape(image.caption.short || "")}</textarea></label>
       <details><summary>完整 JSON 與區域資料</summary><label>結構化標注<textarea name="json" rows="10">${escape(JSON.stringify(image.caption, null, 2))}</textarea></label><button type="button" id="studioApplyCaptionJson">將 JSON 描述填入欄位</button></details>
       <label class="studio-lock"><input type="checkbox" name="confirmed"${image.caption_confirmed ? " checked" : ""}>已逐圖審核並確認</label>
-      <button type="submit" class="studio-primary">保存標注</button><p id="studioCaptionSaveState" role="status"></p></div></form>`;
+      <div class="tagger-save-actions"><button type="submit" class="studio-primary">保存標注</button><button type="button" id="studioUndoCaption" class="studio-secondary" ${captionUndoStack(image.item_id).length ? "" : "disabled"}>撤销上次保存</button><button type="button" id="taggerRunSingle" class="studio-secondary" ${image.availability === "missing" ? "disabled" : ""}>自动打标此图</button></div><p id="studioCaptionSaveState" role="status"></p></div></form>`;
     try {
       const draft = JSON.parse(localStorage.getItem(captionKey(itemId)) || "null");
       if (draft) {
@@ -1408,7 +1446,7 @@
           <details><summary>中等描述與完整資料</summary><label>中等描述<textarea name="medium" rows="3">${escape(draft?.medium ?? caption.medium ?? "")}</textarea></label><label>結構化標注<textarea name="json" rows="10">${escape(draft?.json ?? JSON.stringify(caption, null, 2))}</textarea></label><button type="button" id="studioApplyCaptionJson">套用 JSON 描述</button></details>
         </section>
         <section class="tagger-tags-section"><h3>全圖 tags (${tags.length})</h3><div class="tagger-tags">${tags.map(tag => `<button type="button" data-graph-remove-tag="${escape(tag)}">${escape(tag)} <span aria-hidden="true">×</span></button>`).join("")}</div><div class="tagger-add-tag"><input id="taggerNewTag" type="text" placeholder="新增 tag"><button type="button" id="taggerAddTag">新增</button></div></section>
-        <label class="studio-lock tagger-confirm"><input type="checkbox" name="confirmed"${(draft ? draft.confirmed : image.caption_confirmed) ? " checked" : ""}>已逐圖審核並確認</label><button type="submit" class="studio-primary">保存標注</button><p id="studioCaptionSaveState" role="status"></p>
+        <label class="studio-lock tagger-confirm"><input type="checkbox" name="confirmed"${(draft ? draft.confirmed : image.caption_confirmed) ? " checked" : ""}>已逐圖審核並確認</label><div class="tagger-save-actions"><button type="submit" class="studio-primary">保存標注</button><button type="button" id="studioUndoCaption" class="studio-secondary" ${captionUndoStack(image.item_id).length ? "" : "disabled"}>撤销上次保存</button><button type="button" id="taggerRunSingle" class="studio-secondary" ${image.availability === "missing" ? "disabled" : ""}>自动打标此图</button></div><p id="studioCaptionSaveState" role="status"></p>
         <section class="tagger-objects-section"><div class="tagger-section-heading"><h3>物件與關係</h3><span>${vertices.length} 個物件</span></div>
           <input id="taggerObjectSearch" type="search" placeholder="搜尋名稱或關係" value="${escape(state.graphObjectSearch || "")}">
           <div class="tagger-graph-filters">${kinds.map(kind => `<label><input type="checkbox" data-graph-kind="${kind}"${state.graphKinds[kind] !== false ? " checked" : ""}>${kind === "entity" ? "物件" : kind === "group" ? "組合" : "關係"}</label>`).join("")}<label><input type="checkbox" data-graph-kind="image"${state.graphKinds.image !== false ? " checked" : ""}>全圖</label></div>
@@ -1618,10 +1656,53 @@
     } catch { notice("標注草稿空間不足，請點保存標注。", true); }
   }
 
+  const captionUndoHistory = new Map();
+  function captionUndoStack(itemId) {
+    return captionUndoHistory.get(captionKey(itemId)) || [];
+  }
+  function pushCaptionUndo(imageId) {
+    const existing = state.images.find(item => item.item_id === imageId);
+    if (!existing) return;
+    const key = captionKey(imageId);
+    const stack = captionUndoHistory.get(key) || [];
+    stack.push({
+      caption: JSON.parse(JSON.stringify(existing.caption || {})),
+      caption_confirmed: Boolean(existing.caption_confirmed),
+    });
+    if (stack.length > 10) stack.shift();
+    captionUndoHistory.set(key, stack);
+  }
+  async function undoLastCaptionSave() {
+    if (!state.project || !state.selectedImage) return;
+    const projectId = state.project.project_id;
+    const imageId = state.selectedImage;
+    const key = captionKey(imageId);
+    const stack = captionUndoHistory.get(key) || [];
+    const snapshot = stack.pop();
+    if (!snapshot) return notice("当前图片还没有可撤销的保存记录。", true);
+    try {
+      await api(`/projects/${projectId}/images/${imageId}`, {method:"PUT", body:snapshot});
+      try { localStorage.removeItem(key); } catch {}
+      await refreshImages();
+      if (state.project?.project_id === projectId && state.selectedImage === imageId) {
+        const refreshed = state.images.find(item => item.item_id === imageId);
+        if (refreshed) {
+          if (document.body.dataset.appView === "tagger") renderGraphEditor(refreshed);
+          else renderCaptionEditor(imageId);
+        }
+        const statusEl = $("#studioCaptionSaveState");
+        if (statusEl) statusEl.textContent = "已撤销至上次保存的标注";
+      }
+    } catch (error) {
+      stack.push(snapshot);
+      throw error;
+    }
+  }
   async function saveCaption(form) {
     const projectId = state.project.project_id;
     const imageId = state.selectedImage;
     const key = captionKey(imageId);
+    pushCaptionUndo(imageId);
     const values = captionFormValues(form);
     const caption = JSON.parse(values.json || "{}");
     ["long","medium","short"].forEach(name => { caption[name] = values[name]; });
@@ -1653,6 +1734,8 @@
     if (state.project?.project_id === projectId && state.selectedImage === imageId && currentForm
         && JSON.stringify(captionFormValues(currentForm)) === JSON.stringify(values)) {
       $("#studioCaptionSaveState").textContent = "標注已保存";
+      const undoBtn = $("#studioUndoCaption");
+      if (undoBtn) undoBtn.disabled = !captionUndoStack(imageId).length;
     }
     if (state.project?.project_id === projectId) await refreshImages();
   }
@@ -2001,6 +2084,17 @@
       setWildcardV2Value(short.dataset.v2Setting, editor.value);
       editor.focus();
     });
+    // The dataset jobs tab moves this list outside #studioPage.
+    $("#studioJobs").addEventListener("click", event => {
+      const button = event.target.closest("[data-job-cancel],[data-job-retry]");
+      if (!button) return;
+      const id = button.dataset.jobCancel || button.dataset.jobRetry;
+      const operation = button.dataset.jobCancel ? "cancel" : "retry";
+      action(button, async () => {
+        await api('/jobs/' + encodeURIComponent(id) + '/' + operation, {method:"POST"});
+        await refreshImages();
+      });
+    });
     $("#studioPage").addEventListener("click", event => {
       const button = event.target.closest("button");
       if (!button) return;
@@ -2108,8 +2202,6 @@
         resizeGraphCanvas();
         $("#taggerZoomValue").textContent = `${state.graphZoom}%`;
       }
-      if (button.dataset.jobCancel) action(button, async () => { await api(`/jobs/${button.dataset.jobCancel}/cancel`, {method:"POST"}); await refreshImages(); });
-      if (button.dataset.jobRetry) action(button, async () => { await api(`/jobs/${button.dataset.jobRetry}/retry`, {method:"POST"}); await refreshImages(); });
       if (button.id === "studioPreviewBatch" || button.id === "studioDrawOnce") action(button, () => previewBatch(button.id === "studioDrawOnce" ? 1 : undefined));
       if (button.id === "studioQueueBatch") action(button, queueBatch);
       if (button.id === "studioLockDraw") {
@@ -2154,14 +2246,36 @@
           persistCaptionDraft();
         } catch { notice("標注 JSON 格式有誤，請檢查括號與引號。", true); }
       }
+      if (button.id === "studioUndoCaption") {
+        action(button, undoLastCaptionSave);
+        return;
+      }
+      if (button.id === "taggerRunSingle") {
+        batchAction(button, async () => {
+          const project = state.project;
+          const imageId = state.selectedImage;
+          if (!project || !imageId) return notice("请先选择一张图片。", true);
+          const method = $("#studioCaptionMethod").value, model = $("#studioCaptionModel").value;
+          if (window.ensureCaptionModels && !await window.ensureCaptionModels(method)) return;
+          if (state.project !== project) return;
+          await api(`/projects/${project.project_id}/caption`, {method:"POST", body:{item_ids:[imageId], model, method}});
+          await refreshImages();
+          notice("已启动当前图片自动打标任务。");
+        });
+        return;
+      }
       if (button.id === "studioCaptionBatch") batchAction(button, async () => {
+        const project = state.project;
+        const method = $("#studioCaptionMethod").value, model = $("#studioCaptionModel").value;
         const taggerMode = document.body.dataset.appView === "tagger";
         const items = captionBatchItems(state.images, taggerMode, state.captionSelection).map(image => image.item_id);
         if (!items.length) return notice("目前沒有可打標的圖片。", true);
-        if (window.ensureCaptionModels && !await window.ensureCaptionModels($("#studioCaptionMethod").value)) return;
+        if (window.ensureCaptionModels && !await window.ensureCaptionModels(method)) return;
+        if (state.project !== project) return;
         for (let index=0; index<items.length; index+=200) {
-          await api(`/projects/${state.project.project_id}/caption`, {method:"POST",body:{item_ids:items.slice(index,index+200), model:$("#studioCaptionModel").value, method:$("#studioCaptionMethod").value}});
+          await api(`/projects/${project.project_id}/caption`, {method:"POST",body:{item_ids:items.slice(index,index+200), model, method}});
         }
+        if (state.project !== project) return;
         notice("標注任務已加入佇列。");
         await refreshImages();
       }, renderBatchCount);
@@ -2408,16 +2522,391 @@
     $("#studioDiscardDraft").addEventListener("click", () => {
       action($("#studioDiscardDraft"), () => resolveDraft(false));
     });
+    $("#studioLoraCollapseToggle")?.addEventListener("click", () => {
+      loraPanelCollapsed = !loraPanelCollapsed;
+      try { localStorage.setItem("soda-studio-lora-collapsed-v1", loraPanelCollapsed ? "1" : "0"); } catch {}
+      renderStudioLoras();
+    });
+    $("#studioOpenLoraPicker")?.addEventListener("click", () => { void openLoraPicker(); });
+    $("#studioOpenLoraHub")?.addEventListener("click", () => {
+      window.SodaLoraHub?.open("loras");
+      window.setPromptHubView?.("lora");
+    });
+    $("#studioLoraList")?.addEventListener("click", event => {
+      if (!state.project) return;
+      const loras = state.project.studio.loras || [];
+      const expand = event.target.closest("[data-studio-lora-expand]");
+      if (expand) {
+        const item = loras[Number(expand.dataset.studioLoraExpand)];
+        if (item) {
+          const key = studioLoraKey(item, Number(expand.dataset.studioLoraExpand));
+          expandedLoraKey = expandedLoraKey === key ? null : key;
+          renderStudioLoras();
+        }
+        return;
+      }
+      const toggle = event.target.closest("[data-studio-lora-toggle]");
+      if (toggle) {
+        const item = loras[Number(toggle.dataset.studioLoraToggle)];
+        if (item) { item.enabled = item.enabled === false; renderStudioLoras(); markChanged(); }
+        return;
+      }
+      const remove = event.target.closest("[data-studio-lora-remove]");
+      if (remove) {
+        loras.splice(Number(remove.dataset.studioLoraRemove), 1);
+        renderStudioLoras(); markChanged();
+        return;
+      }
+      const groupToggle = event.target.closest("[data-studio-lora-group-mode]");
+      if (groupToggle) {
+        const item = loras[Number(groupToggle.dataset.studioLoraGroupMode)];
+        if (!item) return;
+        const groups = normalizeTriggerGroups(item.trigger_groups ?? item.trigger_words ?? []);
+        const wasGroup = item.group_mode !== false;
+        const nextGroup = !wasGroup;
+        if (wasGroup && !nextGroup) {
+          // Group -> Word mode: expand currently active groups into individual words
+          item.active_triggers = splitTriggerWords(item.active_triggers ?? groups);
+        } else if (!wasGroup && nextGroup) {
+          // Word -> Group mode: keep any group that has at least one active word
+          const activeWordSet = new Set(splitTriggerWords(item.active_triggers || []).map(w => w.toLowerCase()));
+          item.active_triggers = groups.filter(g => splitTriggerWords([g]).some(w => activeWordSet.has(w.toLowerCase())));
+        }
+        item.trigger_groups = groups;
+        item.group_mode = nextGroup;
+        renderStudioLoras(); markChanged();
+        return;
+      }
+      const trig = event.target.closest("[data-studio-lora-trigger]");
+      if (trig) {
+        const item = loras[Number(trig.dataset.studioLoraTrigger)];
+        if (!item) return;
+        const groupMode = item.group_mode !== false;
+        const groups = normalizeTriggerGroups(item.trigger_groups ?? item.trigger_words ?? []);
+        const units = groupMode ? groups : splitTriggerWords(groups);
+        const target = units[Number(trig.dataset.triggerIndex)];
+        if (!target) return;
+        const current = groupMode
+          ? normalizeTriggerGroups(item.active_triggers ?? groups)
+          : splitTriggerWords(item.active_triggers ?? units);
+        const pos = current.findIndex(w => w.toLowerCase() === target.toLowerCase());
+        if (pos >= 0) current.splice(pos, 1);
+        else current.push(target);
+        item.active_triggers = current;
+        renderStudioLoras(); markChanged();
+        return;
+      }
+      const allBtn = event.target.closest("[data-studio-lora-triggers-all]");
+      if (allBtn) {
+        const item = loras[Number(allBtn.dataset.studioLoraTriggersAll)];
+        if (item) {
+          const groups = normalizeTriggerGroups(item.trigger_groups ?? item.trigger_words ?? []);
+          item.active_triggers = item.group_mode !== false ? [...groups] : splitTriggerWords(groups);
+          renderStudioLoras(); markChanged();
+        }
+        return;
+      }
+      const noneBtn = event.target.closest("[data-studio-lora-triggers-none]");
+      if (noneBtn) {
+        const item = loras[Number(noneBtn.dataset.studioLoraTriggersNone)];
+        if (item) { item.active_triggers = []; renderStudioLoras(); markChanged(); }
+      }
+    });
+    $("#studioLoraList")?.addEventListener("change", event => {
+      const input = event.target?.closest?.("[data-studio-lora-strength]");
+      if (!input || !state.project) return;
+      const item = (state.project.studio.loras || [])[Number(input.dataset.studioLoraStrength)];
+      if (item && Number.isFinite(Number(input.value))) {
+        item.strength = Math.max(-2, Math.min(2, Number(input.value)));
+        item.clip_strength = item.strength;
+        input.value = String(item.strength);
+        markChanged();
+      }
+    });
     setInterval(async () => {
       if (!["studio","creative","datasets","tagger"].includes(window.PromptHubNavigation.current()?.view) || !state.project) return;
       try {
-        const jobs = await api(`/projects/${state.project.project_id}/jobs`);
+        const project = state.project;
+        const jobs = await api(`/projects/${project.project_id}/jobs`);
+        if (project !== state.project) return;
         const changed = JSON.stringify(jobs) !== JSON.stringify(state.jobs);
         state.jobs = jobs;
         if (changed) { renderJobs(); await refreshImages(); }
       } catch { }
     }, 4000);
   });
+
+  function normalizeTriggerGroups(raw) {
+    const list = (Array.isArray(raw) ? raw : [raw])
+      .map(entry => String(entry || "").trim())
+      .filter(Boolean);
+    const seen = new Set();
+    return list.filter(item => {
+      const k = item.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+  function splitTriggerWords(raw) {
+    const parts = (Array.isArray(raw) ? raw : [raw]).flatMap(entry =>
+      String(entry || "").split(/[,，\n]+/).map(s => s.trim()).filter(Boolean)
+    );
+    const seen = new Set();
+    return parts.filter(item => {
+      const k = item.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+  function studioLoraEntry(item) {
+    const groups = normalizeTriggerGroups(item.trigger_groups ?? item.trigger_words ?? []);
+    const groupMode = item.group_mode !== false;
+    const triggers = splitTriggerWords(groups);
+    const active = Array.isArray(item.active_triggers)
+      ? (groupMode ? normalizeTriggerGroups(item.active_triggers) : splitTriggerWords(item.active_triggers))
+      : (groupMode ? [...groups] : [...triggers]);
+    return {
+      lora_id: String(item.lora_id || item.relative_path || item.name || ""),
+      name: String(item.name || item.relative_path || ""),
+      relative_path: String(item.relative_path || item.name || ""),
+      strength: Number.isFinite(Number(item.strength)) ? Number(item.strength) : 0.8,
+      clip_strength: Number.isFinite(Number(item.clip_strength)) ? Number(item.clip_strength) : (Number.isFinite(Number(item.strength)) ? Number(item.strength) : 0.8),
+      enabled: item.enabled !== false,
+      preview_url: String(item.preview_url || item.preview_urls?.[0] || ""),
+      group_mode: groupMode,
+      trigger_groups: groups,
+      trigger_words: triggers,
+      active_triggers: active,
+    };
+  }
+  let expandedLoraKey = null;
+  let loraPanelCollapsed = (() => { try { return localStorage.getItem("soda-studio-lora-collapsed-v1") === "1"; } catch { return false; } })();
+  function studioLoraKey(item, idx) {
+    return String(item?.lora_id || item?.relative_path || item?.name || idx);
+  }
+  function renderStudioLoras() {
+    const panel = $("#studioLoraPanel");
+    if (!panel || !state.project) return;
+    const recipe = state.project.studio;
+    const isComfy = recipe.backend === "comfyui";
+    panel.hidden = !isComfy;
+    if (!isComfy) return;
+    const loras = Array.isArray(recipe.loras) ? recipe.loras : [];
+    const activeCount = loras.filter(item => item.enabled !== false).length;
+    const countEl = $("#studioLoraCount");
+    if (countEl) countEl.textContent = loras.length === activeCount ? String(loras.length) : `${activeCount}/${loras.length}`;
+    const collapseBtn = $("#studioLoraCollapseToggle");
+    if (collapseBtn) collapseBtn.setAttribute("aria-expanded", String(!loraPanelCollapsed));
+    panel.classList.toggle("is-collapsed", loraPanelCollapsed);
+    const listEl = $("#studioLoraList");
+    if (!listEl) return;
+    listEl.hidden = loraPanelCollapsed;
+    if (loraPanelCollapsed) return;
+    if (!loras.length) {
+      listEl.innerHTML = '<p class="studio-lora-empty">尚未挂载附加 LoRA（不限数量）。点「+ 挑选 LoRA」或从「模型与 LoRA」库一键挂入。</p>';
+      return;
+    }
+    listEl.innerHTML = loras.map((item, idx) => {
+      const on = item.enabled !== false;
+      const key = studioLoraKey(item, idx);
+      const groupMode = item.group_mode !== false;
+      const groups = normalizeTriggerGroups(item.trigger_groups ?? item.trigger_words ?? []);
+      const words = splitTriggerWords(groups);
+      const units = groupMode ? groups : words;
+      const activeSet = new Set(
+        (groupMode ? normalizeTriggerGroups(item.active_triggers ?? groups) : splitTriggerWords(item.active_triggers ?? words))
+          .map(t => t.toLowerCase())
+      );
+      const activeUnitCount = units.filter(u => activeSet.has(u.toLowerCase())).length;
+      const isExpanded = Boolean(units.length) && expandedLoraKey === key;
+      const thumb = item.preview_url
+        ? `<img class="studio-lora-thumb" src="${escape(item.preview_url)}" alt="" loading="lazy">`
+        : '<span class="studio-lora-thumb is-placeholder">L</span>';
+      const hasMultiWordGroup = groups.some(g => /[,，\n]/.test(g));
+      const tipText = item.relative_path && item.relative_path !== item.name ? `${item.name}\n${item.relative_path}` : item.name;
+      const trigBtn = units.length
+        ? `<button type="button" class="studio-lora-trig-toggle${activeUnitCount < units.length ? ' is-filtered' : ''}" data-studio-lora-expand="${idx}" aria-expanded="${isExpanded}" title="点击展开或收起触发词开关">词 ${activeUnitCount}/${units.length}<i aria-hidden="true"></i></button>`
+        : '<span class="studio-lora-no-trig">无触发词</span>';
+      const triggerChips = isExpanded
+        ? `<div class="studio-lora-triggers${groupMode ? ' is-group-mode' : ''}">
+            <div class="studio-lora-triggers-head">
+              <span class="studio-lora-triggers-label">触发词开关</span>
+              ${hasMultiWordGroup ? `<button type="button" class="studio-trigger-mode-btn" data-studio-lora-group-mode="${idx}" aria-pressed="${groupMode}" title="分组模式按套一键启停，关闭后拆成单词微调">分组 ${groupMode ? '开' : '关'}</button>` : ''}
+              ${units.length >= 2 ? `<button type="button" class="studio-trigger-bulk" data-studio-lora-triggers-all="${idx}">全开</button><button type="button" class="studio-trigger-bulk" data-studio-lora-triggers-none="${idx}">全关</button>` : ''}
+            </div>
+            <div class="studio-lora-triggers-body">
+              ${units.map((unit, tIdx) => {
+                const active = activeSet.has(unit.toLowerCase());
+                return `<button type="button" class="studio-trigger-chip${groupMode && unit.includes(',') ? ' is-group-pill' : ''}" data-studio-lora-trigger="${idx}" data-trigger-index="${tIdx}" aria-pressed="${active}" title="${escape(unit)}"><span>${active ? '✓' : '○'}</span><b data-i18n-ignore>${escape(unit)}</b></button>`;
+              }).join("")}
+            </div>
+          </div>`
+        : '';
+      return `<article class="studio-lora-item${on ? '' : ' is-muted'}${isExpanded ? ' is-expanded' : ''}" data-studio-lora-index="${idx}">
+        <div class="studio-lora-main">
+          ${thumb}
+          <div class="studio-lora-top">
+            <strong class="studio-lora-name"${units.length ? ` data-studio-lora-expand="${idx}" role="button" tabindex="0"` : ''} data-i18n-ignore title="${escape(tipText)}">${escape(item.name)}</strong>
+            <button type="button" class="studio-lora-toggle" data-studio-lora-toggle="${idx}" aria-pressed="${on}" title="${on ? '暂不启用此 LoRA' : '启用此 LoRA'}">${on ? '✓' : '○'}</button>
+            <button type="button" class="studio-lora-remove" data-studio-lora-remove="${idx}" aria-label="移除 LoRA" title="移除 LoRA">×</button>
+          </div>
+          <div class="studio-lora-sub">
+            <input type="number" class="studio-lora-strength-input" min="-2" max="2" step="0.05" value="${escape(item.strength ?? 0.8)}" data-studio-lora-strength="${idx}" aria-label="LoRA 强度" title="LoRA 强度">
+            ${trigBtn}
+          </div>
+        </div>
+        ${triggerChips}
+      </article>`;
+    }).join("");
+  }
+  function addStudioLora(item) {
+    if (!state.project) return;
+    const recipe = state.project.studio;
+    if (!Array.isArray(recipe.loras)) recipe.loras = [];
+    const entry = studioLoraEntry(item);
+    const exists = recipe.loras.find(row => (row.lora_id && row.lora_id === entry.lora_id) || row.relative_path === entry.relative_path);
+    loraPanelCollapsed = false;
+    try { localStorage.setItem("soda-studio-lora-collapsed-v1", "0"); } catch {}
+    if (exists) {
+      exists.enabled = true;
+      if ((exists.trigger_groups?.length || exists.trigger_words?.length)) expandedLoraKey = studioLoraKey(exists, 0);
+      notice(`已启用 LoRA：${exists.name}`);
+    } else {
+      recipe.loras.push(entry);
+      if (entry.trigger_groups.length) expandedLoraKey = studioLoraKey(entry, recipe.loras.length - 1);
+      notice(`已挂载 LoRA：${entry.name}${entry.trigger_words.length ? `（已默认开启 ${entry.trigger_words.length} 个触发词，可点按关闭不需要的词）` : ''}`);
+    }
+    renderStudioLoras();
+    markChanged();
+  }
+  let loraPickerCatalog = null;
+  let loraPickerFolder = "";
+  let loraPickerQuery = "";
+  let loraPickerDialog = null;
+  function detectWorkflowFamily() {
+    const recipe = state.project?.studio;
+    const wf = (state.bootstrap?.workflows || []).find(w => w.profile_id === recipe?.workflow_id);
+    const hint = `${wf?.label || ''} ${wf?.profile_id || ''} ${recipe?.wildcard_v2?.family || ''}`.toLowerCase();
+    for (const key of ["anima", "krea2", "moss", "illustrious", "noobai", "flux", "sdxl"]) {
+      if (hint.includes(key)) return key;
+    }
+    return "";
+  }
+  function ensureLoraPickerDialog() {
+    if (loraPickerDialog) return loraPickerDialog;
+    loraPickerDialog = document.createElement("dialog");
+    loraPickerDialog.id = "studioLoraPickerDialog";
+    loraPickerDialog.className = "studio-lora-picker-dialog";
+    loraPickerDialog.innerHTML = `<header class="studio-lora-picker-head"><div><h2>挑选附加 LoRA</h2><p id="studioLoraPickerMeta">不限数量；挂载后触发词默认开启，可逐个点按关闭多余服装词。</p></div><button type="button" id="studioLoraPickerClose" aria-label="关闭">✕</button></header>
+      <div class="studio-lora-picker-controls"><input type="search" id="studioLoraPickerSearch" placeholder="搜索 LoRA 名称、触发词、路径或标签…"><div id="studioLoraPickerFolders" class="studio-lora-picker-folders"></div></div>
+      <div id="studioLoraPickerGrid" class="studio-lora-picker-grid"></div>`;
+    document.body.appendChild(loraPickerDialog);
+    loraPickerDialog.addEventListener("click", event => {
+      if (event.target === loraPickerDialog) {
+        const r = loraPickerDialog.getBoundingClientRect();
+        if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) loraPickerDialog.close();
+        return;
+      }
+      if (event.target.closest("#studioLoraPickerClose")) { loraPickerDialog.close(); return; }
+      const folderBtn = event.target.closest("[data-picker-folder]");
+      if (folderBtn) {
+        loraPickerFolder = folderBtn.dataset.pickerFolder || "";
+        renderLoraPickerGrid();
+        return;
+      }
+      const pickBtn = event.target.closest("[data-picker-lora-id]");
+      if (pickBtn && loraPickerCatalog) {
+        const id = pickBtn.dataset.pickerLoraId;
+        const item = loraPickerCatalog.find(row => String(row.lora_id || row.relative_path) === id);
+        if (!item || !state.project) return;
+        const recipe = state.project.studio;
+        if (!Array.isArray(recipe.loras)) recipe.loras = [];
+        const existingIdx = recipe.loras.findIndex(row => (row.lora_id && row.lora_id === id) || row.relative_path === item.relative_path);
+        if (existingIdx >= 0) {
+          recipe.loras.splice(existingIdx, 1);
+          renderStudioLoras();
+          markChanged();
+        } else {
+          addStudioLora(item);
+        }
+        renderLoraPickerGrid();
+      }
+    });
+    loraPickerDialog.querySelector("#studioLoraPickerSearch").addEventListener("input", event => {
+      loraPickerQuery = event.target.value;
+      renderLoraPickerGrid();
+    });
+    return loraPickerDialog;
+  }
+  function renderLoraPickerGrid() {
+    if (!loraPickerDialog || !loraPickerCatalog) return;
+    const foldersMap = new Map();
+    for (const item of loraPickerCatalog) {
+      const root = String(item.relative_path || "").replaceAll("\\", "/").split("/")[0] || "未分类";
+      foldersMap.set(root, (foldersMap.get(root) || 0) + 1);
+    }
+    const folders = [...foldersMap.entries()].sort((a, b) => a[0].localeCompare(b[0], "zh-CN"));
+    loraPickerDialog.querySelector("#studioLoraPickerFolders").innerHTML =
+      `<button type="button" data-picker-folder="" aria-pressed="${!loraPickerFolder}">全部 (${loraPickerCatalog.length})</button>` +
+      folders.map(([name, count]) => `<button type="button" data-picker-folder="${escape(name)}" aria-pressed="${loraPickerFolder === name}" data-i18n-ignore>${escape(name)} (${count})</button>`).join("");
+    const needle = loraPickerQuery.trim().toLowerCase();
+    const matched = loraPickerCatalog.filter(item => {
+      const root = String(item.relative_path || "").replaceAll("\\", "/").split("/")[0] || "未分类";
+      if (loraPickerFolder && root !== loraPickerFolder) return false;
+      if (!needle) return true;
+      return [item.name, item.relative_path, item.base_model, item.model_family, ...(item.trigger_words || []), ...(item.tags || [])].join(" ").toLowerCase().includes(needle);
+    });
+    const selectedKeys = new Set((state.project?.studio?.loras || []).map(r => r.lora_id || r.relative_path));
+    const visible = matched.slice(0, 60);
+    loraPickerDialog.querySelector("#studioLoraPickerMeta").textContent =
+      `共匹配 ${matched.length} 个 LoRA${matched.length > visible.length ? `（当前显示前 ${visible.length} 个，输入关键词可继续缩小）` : ''} · 已挂载 ${selectedKeys.size} 个（不限数量）`;
+    loraPickerDialog.querySelector("#studioLoraPickerGrid").innerHTML = visible.length
+      ? visible.map(item => {
+          const id = String(item.lora_id || item.relative_path);
+          const picked = selectedKeys.has(id) || selectedKeys.has(item.relative_path);
+          const preview = item.preview_urls?.[0];
+          const triggers = splitTriggerWords(item.trigger_words || []);
+          return `<article class="studio-lora-pick-card${picked ? ' is-picked' : ''}">
+            ${preview ? `<img src="${escape(preview)}" alt="" loading="lazy">` : '<div class="studio-lora-pick-empty">暂无预览</div>'}
+            <div class="studio-lora-pick-body">
+              <strong data-i18n-ignore>${escape(item.name)}</strong>
+              <small data-i18n-ignore>${escape(item.relative_path || '')}</small>
+              ${triggers.length ? `<span class="studio-lora-pick-trig" data-i18n-ignore>触发词：${escape(triggers.slice(0, 4).join(', '))}${triggers.length > 4 ? ` +${triggers.length - 4}` : ''}</span>` : ''}
+            </div>
+            <button type="button" data-picker-lora-id="${escape(id)}" aria-pressed="${picked}">${picked ? '✓ 已挂（点此移除）' : '+ 挂载'}</button>
+          </article>`;
+        }).join("")
+      : '<p class="studio-lora-empty">当前筛选下没有匹配的 LoRA。</p>';
+  }
+  async function openLoraPicker() {
+    const dlg = ensureLoraPickerDialog();
+    dlg.showModal();
+    const cached = window.SodaRemoteCatalog?.getLoras?.();
+    if (cached?.length || window.SodaRemoteCatalog?.lorasLoaded?.()) {
+      if (loraPickerCatalog !== cached) loraPickerFolder = "";
+      loraPickerCatalog = cached;
+    } else if (!loraPickerCatalog?.length) {
+      dlg.querySelector("#studioLoraPickerMeta").textContent = "正在读取本地 LoRA 清单…";
+      try {
+        const res = await window.loadPromptHubResourceCatalog("/api/windows-loras", {limit: 500});
+        loraPickerCatalog = res.results || [];
+      } catch (err) {
+        dlg.querySelector("#studioLoraPickerMeta").textContent = `读取 LoRA 清单失败：${err.message}`;
+        return;
+      }
+    }
+    const family = detectWorkflowFamily();
+    if (family && !loraPickerFolder) {
+      const folderNames = [...new Set(loraPickerCatalog.map(i => String(i.relative_path || "").replaceAll("\\", "/").split("/")[0] || "").filter(Boolean))];
+      const matchFolder = folderNames.find(f => f.toLowerCase() === family)
+        || folderNames.find(f => f.toLowerCase().startsWith(family + "_") || f.toLowerCase().startsWith(family + "-"))
+        || folderNames.find(f => f.toLowerCase().includes(family));
+      if (matchFolder) loraPickerFolder = matchFolder;
+    }
+    renderLoraPickerGrid();
+  }
 
   function openMaterialPicker(onSelect) {
     state.materialSelection = onSelect || null;
@@ -2430,6 +2919,8 @@
     current: () => state,
     save: saveCurrent,
     chooseMaterial: openMaterialPicker,
+    addLora: addStudioLora,
+    openLoraPicker,
     reloadConnections: async () => {
       await bootstrap();
       if (state.project) populateRecipe();

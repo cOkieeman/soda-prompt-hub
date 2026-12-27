@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import time
+from collections.abc import Mapping
 from contextlib import ExitStack, contextmanager, suppress
 from datetime import UTC, datetime
 from io import BytesIO
@@ -26,7 +27,7 @@ from prompt_hub.generation_evidence import EXTRACTOR_VERSION, inspect_generation
 from prompt_hub.schema_migrations import record_schema_migration
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Iterator
 
     from prompt_hub.background_jobs import JobContext
     from prompt_hub.config import Settings
@@ -186,7 +187,31 @@ class GalleryStore:
     def list_roots(self) -> list[dict[str, Any]]:
         with self.connect() as connection:
             rows = connection.execute("SELECT * FROM gallery_roots ORDER BY created_at").fetchall()
-        return [_root_from_row(row) for row in rows]
+            origin_rows = connection.execute(
+                "SELECT root_id, relative_path FROM gallery_origins WHERE missing = 0"
+            ).fetchall()
+        counts_by_root: dict[str, int] = {}
+        folders_by_root: dict[str, dict[str, int]] = {}
+        for row in origin_rows:
+            rid = str(row["root_id"])
+            counts_by_root[rid] = counts_by_root.get(rid, 0) + 1
+            rel = str(row["relative_path"] or "").replace("\\", "/")
+            if "/" in rel:
+                top = rel.split("/", 1)[0]
+                bucket = folders_by_root.setdefault(rid, {})
+                bucket[top] = bucket.get(top, 0) + 1
+        result = []
+        for row in rows:
+            item = _root_from_row(row)
+            rid = item["root_id"]
+            item["online_count"] = counts_by_root.get(rid, 0)
+            subfolders = folders_by_root.get(rid, {})
+            item["subfolders"] = [
+                {"name": name, "folder": name, "count": count}
+                for name, count in sorted(subfolders.items(), key=lambda pair: pair[0].casefold())
+            ]
+            result.append(item)
+        return result
 
     def require_root(self, root_id: str) -> dict[str, Any]:
         with self.connect() as connection:
@@ -224,12 +249,48 @@ class GalleryStore:
         lora: str = "",
         favorite: bool = False,
         backend: str = "",
+        root_id: str = "",
+        folder: str = "",
+        availability: str = "all",
         offset: int = 0,
         limit: int = 48,
         card_view: bool = False,
     ) -> dict[str, Any]:
         conditions = ["1 = 1"]
         values: list[Any] = []
+        if availability == "online":
+            conditions.append(
+                "(EXISTS (SELECT 1 FROM gallery_origins o "
+                "WHERE o.asset_id = gallery_assets.asset_id AND o.missing = 0) "
+                "OR NOT EXISTS (SELECT 1 FROM gallery_origins o "
+                "WHERE o.asset_id = gallery_assets.asset_id))"
+            )
+        elif availability == "offline":
+            conditions.append(
+                "(EXISTS (SELECT 1 FROM gallery_origins o "
+                "WHERE o.asset_id = gallery_assets.asset_id) "
+                "AND NOT EXISTS (SELECT 1 FROM gallery_origins o "
+                "WHERE o.asset_id = gallery_assets.asset_id AND o.missing = 0))"
+            )
+        if root_id:
+            if folder:
+                escaped_folder = (
+                    folder.strip().replace("\\", "/").strip("/")
+                    .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                )
+                conditions.append(
+                    "EXISTS (SELECT 1 FROM gallery_origins o "
+                    "WHERE o.asset_id = gallery_assets.asset_id AND o.root_id = ? "
+                    "AND o.missing = 0 AND o.relative_path LIKE ? ESCAPE '\\')"
+                )
+                values.extend([root_id, f"{escaped_folder}/%"])
+            else:
+                conditions.append(
+                    "EXISTS (SELECT 1 FROM gallery_origins o "
+                    "WHERE o.asset_id = gallery_assets.asset_id AND o.root_id = ? "
+                    "AND o.missing = 0)"
+                )
+                values.append(root_id)
         if backend:
             if backend == "agent":
                 conditions.append(
@@ -293,9 +354,15 @@ class GalleryStore:
         self._refresh_generation_evidence(page=scope)
         with self.connect() as connection:
             connection.execute("BEGIN")
-            total = connection.execute(
-                f"SELECT COUNT(*) FROM gallery_assets WHERE {clause}", values
-            ).fetchone()[0]
+            counts = connection.execute(
+                f"SELECT COUNT(*), "
+                "(SELECT COUNT(*) FROM gallery_assets "
+                "WHERE EXISTS (SELECT 1 FROM gallery_origins o WHERE o.asset_id = gallery_assets.asset_id) "
+                "AND NOT EXISTS (SELECT 1 FROM gallery_origins o WHERE o.asset_id = gallery_assets.asset_id AND o.missing = 0)) "
+                f"FROM gallery_assets WHERE {clause}",
+                values,
+            ).fetchone()
+            total, offline_count = int(counts[0]), int(counts[1])
             columns = CARD_COLUMNS if card_view else "*"
             rows = connection.execute(f"SELECT {columns} {page}", page_values).fetchall()
             if card_view:
@@ -306,7 +373,13 @@ class GalleryStore:
                     self._decorate(row, origins.get(row["asset_id"], []), include_raw=False)
                     for row in rows
                 ]
-        return {"items": items, "total": total, "offset": offset, "limit": limit}
+        return {
+            "items": items,
+            "total": total,
+            "offline_count": int(offline_count),
+            "offset": offset,
+            "limit": limit,
+        }
 
     def list_albums(self) -> list[str]:
         with self.connect() as connection:
@@ -549,7 +622,69 @@ class GalleryStore:
             raise GalleryError(msg)
         return None
 
-    def scan_root(self, root_id: str, *, context: JobContext | None = None) -> dict[str, Any]:
+    def prune_offline(self, *, include_marked: bool = False) -> dict[str, Any]:
+        with self.connect() as connection:
+            has_studio_images = bool(
+                connection.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='studio_images'"
+                ).fetchone()
+            )
+            rows = connection.execute(
+                "SELECT asset_id, favorite, note, analysis_json, image_json "
+                "FROM gallery_assets "
+                "WHERE EXISTS (SELECT 1 FROM gallery_origins o WHERE o.asset_id = gallery_assets.asset_id) "
+                "AND NOT EXISTS (SELECT 1 FROM gallery_origins o WHERE o.asset_id = gallery_assets.asset_id AND o.missing = 0)"
+            ).fetchall()
+            to_delete: list[tuple[str, str]] = []
+            kept_marked = 0
+            for row in rows:
+                asset_id = str(row["asset_id"])
+                if has_studio_images and connection.execute(
+                    "SELECT 1 FROM studio_images WHERE asset_id = ? LIMIT 1", (asset_id,)
+                ).fetchone():
+                    kept_marked += 1
+                    continue
+                try:
+                    image_meta = json.loads(row["image_json"] or "{}")
+                except ValueError:
+                    image_meta = {}
+                has_mark = False
+                if not include_marked:
+                    if int(row["favorite"] or 0) != 0 or str(row["note"] or "").strip():
+                        has_mark = True
+                    else:
+                        try:
+                            analysis = json.loads(row["analysis_json"] or "{}")
+                        except ValueError:
+                            analysis = {}
+                        if isinstance(analysis, Mapping) and bool(analysis):
+                            has_mark = True
+                        elif isinstance(image_meta, Mapping) and image_meta.get("hub_generation"):
+                            has_mark = True
+                if has_mark:
+                    kept_marked += 1
+                    continue
+                thumb_name = str(image_meta.get("thumbnail_name") or "") if isinstance(image_meta, Mapping) else ""
+                to_delete.append((asset_id, thumb_name))
+            if to_delete:
+                ids = [(asset_id,) for asset_id, _ in to_delete]
+                connection.executemany("DELETE FROM gallery_origins WHERE asset_id = ?", ids)
+                connection.executemany("DELETE FROM gallery_assets WHERE asset_id = ?", ids)
+                connection.commit()
+        for _, thumb_name in to_delete:
+            if thumb_name:
+                thumb_file = _safe_child(self.thumbnail_root, thumb_name)
+                if thumb_file is not None and thumb_file.is_file():
+                    thumb_file.unlink(missing_ok=True)
+        return {"deleted": len(to_delete), "kept_marked": kept_marked}
+
+    def scan_root(
+        self,
+        root_id: str,
+        *,
+        context: JobContext | None = None,
+        prune_unmarked: bool = False,
+    ) -> dict[str, Any]:
         root = self.require_root(root_id)
         source = Path(root["path"])
         if not _safe_root(source):
@@ -614,6 +749,10 @@ class GalleryStore:
                 "UPDATE gallery_roots SET last_scan_at = ? WHERE root_id = ?", (_now(), root_id)
             )
             connection.commit()
+        if prune_unmarked:
+            pruned = self.prune_offline(include_marked=False)
+            report["pruned_offline"] = pruned["deleted"]
+            report["kept_offline_marked"] = pruned["kept_marked"]
         return report
 
     def _scan_image(

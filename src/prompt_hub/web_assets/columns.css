@@ -1,0 +1,89 @@
+/* The toolbar docks inside the top app-nav on desktop (zero extra chrome) and
+   falls back cleanly to standalone mode when mounted without .app-nav-layout-slot. */
+.app-nav:has(+ #sodaLayoutBar:not([hidden])) {margin-bottom:0}
+#sodaLayoutBar:not([hidden]):not([data-docked="nav"]) {
+  display:flex; align-items:center; gap:4px; height:36px; padding:3px 8px; margin:0 0 10px;
+  border:1px solid var(--border-subtle, var(--line)); border-top:0; background:var(--bg-panel, var(--paper));
+  position:sticky; top:var(--soda-nav-height); z-index:24; flex:none;
+}
+#sodaLayoutBar[data-docked="nav"]:not([hidden]) {
+  display:inline-flex; align-items:center; gap:2px; height:30px; padding:2px;
+  border-radius:4px; background:var(--bg-field, #151713);
+  border:1px solid var(--border-subtle, var(--line));
+}
+#sodaLayoutBar button {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  border:0; border-radius:3px; background:transparent; color:var(--text-secondary, var(--muted));
+  height:24px; min-height:0; padding:0 7px; font:500 12px/1 var(--font-ui); cursor:pointer;
+  transition:background-color .15s ease, color .15s ease, transform .09s ease;
+}
+#sodaLayoutBar[data-docked="nav"] button {
+  width:26px; padding:0;
+}
+#sodaLayoutBar[data-docked="nav"] button > span {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+}
+#sodaLayoutBar:not([data-docked="nav"]) button[data-layout-action=right]{order:4}
+#sodaLayoutBar:not([data-docked="nav"]) button[data-layout-action=focus]{margin-left:auto}
+#sodaLayoutBar:not([data-docked="nav"]) button[data-layout-action=reset]{margin-right:auto}
+#sodaLayoutBar svg {width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#sodaLayoutBar button[aria-expanded=true] {color:var(--text-primary, var(--ink))}
+#sodaLayoutBar button[aria-expanded=true] svg {color:var(--text-primary, var(--ink))}
+#sodaLayoutBar button[aria-expanded=false] {color:var(--text-muted, var(--muted))}
+#sodaLayoutBar button[aria-expanded=false] svg path {opacity:.35}
+#sodaLayoutBar button:hover {background:var(--bg-hover, var(--paper-deep));color:var(--text-primary, var(--ink))}
+#sodaLayoutBar button:active {transform:scale(.94)}
+#sodaLayoutBar button[aria-pressed=true]{background:var(--accent-citrus-soft, rgba(215,228,85,.14));color:var(--accent-citrus, #d7e455)}
+#sodaLayoutBar button:focus-visible{outline:2px solid var(--accent-citrus, var(--acid)); outline-offset:1px}
+body.soda-resizing,body.soda-resizing *{cursor:col-resize!important;user-select:none!important}
+[data-columns] {
+  position:relative;
+  --soda-left:212px; --soda-right:320px; --soda-gap:12px;
+  --soda-gap-left:var(--soda-gap); --soda-gap-right:var(--soda-gap);
+}
+.shell {--soda-nav-height:52px;--soda-rail-top:calc(var(--soda-nav-height) + 12px)}
+.shell:has(#sodaLayoutBar:not([hidden]):not([data-docked="nav"])) {--soda-rail-top:calc(var(--soda-nav-height) + 46px)}
+.shell:has(#sodaLayoutBar:not([hidden])) :is(.hub-cols,.wf-columns,#archiveWorkspace,#discoveryPage){scroll-margin-top:var(--soda-rail-top)}
+[data-columns] > .soda-splitter {
+  z-index:6; display:block; position:absolute; top:0; bottom:0; width:12px; touch-action:none;
+  background:none; cursor:col-resize; outline:none; padding:0; border:0; user-select:none;
+}
+[data-columns] > .soda-splitter[hidden]{display:none!important}
+.soda-splitter::before {
+  content:""; position:absolute; inset:6px 5.5px; width:1px;
+  background:var(--border-subtle, var(--line)); opacity:.85;
+  transition:opacity .16s ease, background-color .16s ease, width .16s ease, inset .16s ease;
+}
+.soda-splitter > span {
+  display:block; position:sticky; top:46vh; width:4px; height:32px; margin:0 auto;
+  border:0; border-radius:999px; background:transparent;
+  pointer-events:none; opacity:0;
+  transition:opacity .16s ease, background-color .16s ease, transform .16s ease;
+}
+.soda-splitter > span::before{content:none}
+.soda-splitter:is(:hover,:focus-visible)::before,
+[data-columns-dragging=left]>.soda-splitter[data-side=left]::before,
+[data-columns-dragging=right]>.soda-splitter[data-side=right]::before {
+  background:var(--accent-citrus, #d7e455); width:2px; inset:4px 5px; opacity:.95;
+}
+.soda-splitter:is(:hover,:focus-visible)>span,
+[data-columns-dragging=left]>.soda-splitter[data-side=left]>span,
+[data-columns-dragging=right]>.soda-splitter[data-side=right]>span {
+  opacity:1; background:var(--accent-citrus, #d7e455);
+}
+[data-columns-dragging=left]>.soda-splitter[data-side=left]::after,
+[data-columns-dragging=right]>.soda-splitter[data-side=right]::after {
+  content:attr(data-size); position:sticky; top:calc(46vh + 40px); display:block;
+  width:70px; margin-left:-29px; text-align:center; border-radius:4px;
+  background:var(--bg-elevated, #252822); color:var(--text-primary, #e8e5d9);
+  border:1px solid var(--accent-citrus-border, rgba(215,228,85,.4));
+  box-shadow:0 6px 18px rgba(0,0,0,.35);
+  font:600 11.5px/24px var(--font-code, Consolas, monospace); pointer-events:none;
+}
+@media(prefers-reduced-motion:no-preference){
+  [data-columns]:not([data-columns-dragging]):not([data-columns-snap]){transition:grid-template-columns .2s cubic-bezier(.22,1,.36,1)}
+  [data-columns]:not([data-columns-dragging]):not([data-columns-snap])>.soda-splitter{transition:left .2s cubic-bezier(.22,1,.36,1),right .2s cubic-bezier(.22,1,.36,1)}
+}
+[data-columns][data-columns-dragging],[data-columns][data-columns-snap]{transition:none!important}
+[data-columns][data-columns-dragging]>.soda-splitter,[data-columns][data-columns-snap]>.soda-splitter{transition:none!important}
+

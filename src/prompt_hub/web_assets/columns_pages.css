@@ -1,0 +1,82 @@
+/* Keep the gallery, resource and settings pages on one responsive grid. */
+:is(#galleryLocalHost,#gallerySodaHost,#managementPage,#remotePage,#studioSettingsPage,#homePage).hub-cols:not([hidden]){
+  display:grid;position:relative;min-width:0;gap:0;align-items:start;
+  grid-template-columns:var(--soda-left) var(--soda-gap-left) minmax(0,1fr) var(--soda-gap-right) var(--soda-right);
+  --wall-margin:12px;
+}
+.hub-cols>.hub-col-left,.hub-cols>.hub-col-right{
+  grid-row:1;min-width:0;min-height:260px;max-height:calc(100dvh - var(--soda-rail-top) - 12px);overflow:auto;
+  position:sticky;top:var(--soda-rail-top);padding:16px;background:var(--paper);overflow-wrap:anywhere;
+  scrollbar-width:thin;scrollbar-color:var(--muted) transparent
+}
+.hub-cols>.hub-col-left{grid-column:1}
+.hub-cols>.hub-col-right{grid-column:5}
+.hub-cols>.hub-col-main{grid-row:1;grid-column:3;min-width:0;min-height:min(62vh,650px);overflow-wrap:anywhere}
+.hub-cols[data-left-closed=true]>.hub-col-left,.hub-cols[data-right-closed=true]>.hub-col-right{display:none}
+.hub-cols>:is(.hub-col-left,.hub-col-right)>h3{font:600 19px/1.45 var(--font-ui);margin:0 0 16px;color:var(--ink)}
+.hub-cols>:is(.hub-col-left,.hub-col-right)>p{font:14px/1.75 var(--font-ui);color:var(--muted)}
+.hub-col-copy{display:grid;gap:10px;min-width:0;margin-bottom:14px}
+.hub-col-copy small{color:var(--muted);font-size:14px}
+.hub-col-copy p{white-space:pre-wrap;line-height:1.75;font-size:14px}
+.hub-col-copy .hub-col-preview{width:100%;max-height:44vh;display:block;object-fit:contain;background:var(--paper-deep)}
+.hub-col-action{padding:7px 12px;font:500 14px var(--font-ui);border:1px solid var(--line);color:var(--ink);background:transparent;margin:3px 5px 3px 0;cursor:pointer}
+.hub-col-action:first-of-type{background:var(--signal-fill);color:var(--on-signal);border-color:transparent}
+.hub-col-action:hover{border-color:var(--signal)}
+#galleryLocalHost.hub-cols #galleryFilterToggle{display:none}
+#galleryLocalHost.hub-cols .gallery-kind-tabs{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin-bottom:22px}
+#galleryLocalHost.hub-cols .gallery-kind-tabs button{font-size:15px;margin:0;padding:9px 12px;text-align:left;border:0}
+#galleryLocalHost.hub-cols .gallery-kind-tabs button[aria-pressed=true]{box-shadow:inset 3px 0 var(--signal);background:var(--paper-deep)}
+#galleryLocalHost.hub-cols #gallerySearchForm,#gallerySodaHost.hub-cols #gallerySodaSearch{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:11px;margin:0;padding:0;border:none;background:transparent
+}
+.hub-col-left .gallery-search :is(input:not([type=checkbox]),select,label,button){min-width:0;width:100%;font-size:14px}
+.hub-col-left .gallery-search label{white-space:normal}
+#galleryLocalHost.hub-cols .gallery-view-actions{flex-wrap:wrap}
+#galleryLocalHost.hub-cols .gallery-toolbar{justify-content:flex-end;padding-block:8px}
+#galleryLocalHost.hub-cols .gallery-toolbar:not(:has(.gallery-view-actions>button:not([hidden]):not(#galleryFilterToggle))){display:none}
+#galleryLocalHost.hub-cols .gallery-import-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
+#galleryLocalHost.hub-cols .gallery-grid .hub-col-selected,#gallerySodaHost.hub-cols .hub-col-selected{outline:2px solid var(--signal);outline-offset:2px}
+#galleryLocalHost.hub-cols[data-right-closed=true] .gallery-grid .hub-col-selected{outline:none}
+#galleryLocalHost.hub-cols #galleryGrid{padding-top:5px}
+#gallerySodaHost.hub-cols #gallerySodaGrid{grid-template-columns:repeat(auto-fill,minmax(min(100%,225px),1fr));gap:14px;padding:12px}
+#gallerySodaHost.hub-cols #gallerySodaGrid .gallery-card-body{grid-template-columns:minmax(0,1fr)}
+#studioSettingsPage.hub-cols .studio-settings-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+#studioSettingsPage.hub-cols .studio-appearance label,#studioSettingsPage.hub-cols .studio-chat-connections{display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:10px 0;background:none;border:0;margin:8px 0}
+#studioSettingsPage.hub-cols .studio-page-heading h1{font-size:24px}
+#studioSettingsPage.hub-cols .studio-legacy-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+#studioSettingsPage.hub-cols .hub-col-left h2,#studioSettingsPage.hub-cols .hub-col-right h2{font-size:17px}
+#studioSettingsPage.hub-cols .hub-col-right :is(button,.studio-connection,.studio-provider-card){max-width:100%;min-width:0;flex-wrap:wrap}
+#managementPage.hub-cols :is(.stats-panel,.source-scope,.sync-actions,.archive-header,.source-center-grid,.source-backup-grid){display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#managementPage.hub-cols .source-scope{margin:0 0 18px}
+#managementPage.hub-cols .stats-panel{padding:0;border:none}
+#managementPage.hub-cols .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#managementPage.hub-cols .source-sync-list{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+#managementPage.hub-cols #sourceMappingForm{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
+#managementPage.hub-cols .source-capture-list{grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr))}
+#managementPage.hub-cols .source-ledger-row{grid-template-columns:minmax(110px,1fr) repeat(2,68px) auto}
+#managementPage.hub-cols .source-ledger-license{grid-column:1/-1}
+#remotePage.hub-cols .remote-section-tabs{position:static;display:grid;grid-template-columns:minmax(0,1fr);margin:0}
+#remotePage.hub-cols .remote-section-tab{white-space:normal;text-align:left;padding:12px}
+#remotePage.hub-cols .model-installer-entry{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:12px}
+#remotePage.hub-cols .remote-hero{grid-template-columns:minmax(0,1fr);margin-top:16px}
+#remotePage.hub-cols .remote-grid{grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr))}
+#remotePage.hub-cols .hub-col-main{overflow-x:auto}
+#homePage.hub-cols .home-engines{margin:0}
+#homePage.hub-cols .home-engines button{grid-template-columns:minmax(0,1fr);padding-block:16px}
+#homePage.hub-cols .home-engines button::after{display:none}
+#homePage.hub-cols .home-lead{padding:24px}
+#homePage.hub-cols .home-lead h1{font-size:clamp(28px,3.1vw,55px)}
+#homePage.hub-cols .home-first-guide-steps{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+#homePage.hub-cols .home-guide{display:block;min-width:0}
+#homePage.hub-cols .home-gallery{width:100%;min-height:0}
+#homePage.hub-cols .home-status-line{flex-wrap:wrap}
+
+#galleryLocalHost.hub-cols #gallerySearchForm button[type=submit]{order:1}
+#galleryLocalHost.hub-cols #galleryGrid .gallery-image-button{scroll-margin-top:var(--soda-rail-top)}
+#remotePage.hub-cols .remote-section-tab{grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:10px}
+#remotePage.hub-cols .remote-section-tab-icon{display:none}
+#remotePage.hub-cols .remote-section-tab-copy small{font-size:12px;letter-spacing:0}
+#remotePage.hub-cols .remote-section-tab-copy strong{white-space:normal;font:600 15px/1.5 var(--font-ui)}
+#remotePage.hub-cols .remote-tasks-head button{flex:none;white-space:nowrap}
+#studioSettingsPage.hub-cols .studio-settings-form {max-width:760px}
+#studioSettingsPage.hub-cols .studio-connection-actions {max-width:100%}

@@ -263,6 +263,7 @@ def recipe_defaults() -> dict[str, Any]:
         "comfy_output_node": "",
         "comfy_url": "http://127.0.0.1:8190",
         "model": "",
+        "loras": [],
         "width": 832,
         "height": 1216,
         "steps": 25,
@@ -453,6 +454,46 @@ def normalize_recipe(  # noqa: C901, PLR0912, PLR0915 - protocol validation and 
             ):
                 msg = "角色座標需要介於 0 和 1"
                 raise StudioError(msg)
+    raw_loras = recipe.get("loras", [])
+    if not isinstance(raw_loras, list):
+        msg = "附加 LoRA 格式有誤"
+        raise StudioError(msg)
+    normalized_loras: list[dict[str, Any]] = []
+    for item in raw_loras:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "")).strip()[:300]
+        rel = str(item.get("relative_path", "")).strip()[:600]
+        if not name and not rel:
+            continue
+        try:
+            strength = max(-2.0, min(2.0, float(item.get("strength", 0.8))))
+        except (TypeError, ValueError):
+            strength = 0.8
+        try:
+            clip_strength = max(-2.0, min(2.0, float(item.get("clip_strength", strength))))
+        except (TypeError, ValueError):
+            clip_strength = strength
+        raw_triggers = item.get("trigger_words", [])
+        triggers = [str(t).strip()[:1200] for t in raw_triggers if str(t).strip()] if isinstance(raw_triggers, list) else []
+        raw_groups = item.get("trigger_groups", triggers)
+        trigger_groups = [str(t).strip()[:1200] for t in raw_groups if str(t).strip()] if isinstance(raw_groups, list) else list(triggers)
+        raw_active = item.get("active_triggers", trigger_groups)
+        active = [str(t).strip()[:1200] for t in raw_active if str(t).strip()] if isinstance(raw_active, list) else list(trigger_groups)
+        normalized_loras.append({
+            "lora_id": str(item.get("lora_id", "")).strip()[:160],
+            "name": name or rel,
+            "relative_path": rel or name,
+            "strength": round(strength, 3),
+            "clip_strength": round(clip_strength, 3),
+            "enabled": item.get("enabled", True) is not False,
+            "preview_url": str(item.get("preview_url", "")).strip()[:600],
+            "group_mode": item.get("group_mode", True) is not False,
+            "trigger_groups": trigger_groups,
+            "trigger_words": triggers,
+            "active_triggers": active,
+        })
+    recipe["loras"] = normalized_loras
     for name in ("strength", "noise", "reference_strength", "reference_information", "cfg_rescale"):
         try:
             recipe[name] = float(recipe[name])

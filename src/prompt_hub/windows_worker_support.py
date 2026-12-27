@@ -35,8 +35,8 @@ def _release_channel(version_value: str) -> str:
 
 def _load_worker_release() -> dict[str, str]:
     try:
-        fallback_version = package_version("prompt-hub")
-    except PackageNotFoundError:  # pragma: no cover - standalone release supplies RELEASE.json
+        fallback_version = package_version("prompt-hub") or "0+unknown"
+    except (PackageNotFoundError, KeyError):  # Standalone release supplies RELEASE.json
         fallback_version = "0+unknown"
     fallback = {
         "format": WORKER_RELEASE_FORMAT,

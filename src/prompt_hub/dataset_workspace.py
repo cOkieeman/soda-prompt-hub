@@ -511,7 +511,7 @@ class DatasetWorkspaceStore:
                 truncated = True
                 break
             try:
-                if child.is_symlink():
+                if child.is_symlink() or child.is_junction():
                     skipped.append({"name": child.name, "reason": "符号链接目录未列出"})
                     continue
                 if not child.is_dir():
@@ -613,7 +613,12 @@ def _collect_source_files(source: Path) -> tuple[list[Path], list[Path]]:
     images: list[Path] = []
     captions: list[Path] = []
     for directory, names, filenames in os.walk(source, followlinks=False):
-        names[:] = sorted(name for name in names if not (Path(directory) / name).is_symlink())
+        names[:] = sorted(
+            name
+            for name in names
+            if not (Path(directory) / name).is_symlink()
+            and not (Path(directory) / name).is_junction()
+        )
         for filename in sorted(filenames):
             path = Path(directory) / filename
             if path.is_symlink():
@@ -670,7 +675,7 @@ def _directory_entries(base: Path) -> list[Path]:
         with os.scandir(base) as entries:
             for entry in sorted(entries, key=lambda item: item.name.lower()):
                 try:
-                    if entry.is_symlink() or not entry.is_dir():
+                    if entry.is_symlink() or entry.is_junction() or not entry.is_dir():
                         continue
                     found.append(Path(entry.path).resolve())
                 except OSError:

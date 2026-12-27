@@ -27,6 +27,8 @@ from prompt_hub.creative import CreativeStore
 from prompt_hub.gallery import GalleryError, GalleryStore
 from prompt_hub.gallery_routes import create_gallery_router
 from prompt_hub.model_connections import ModelConnectionStore
+from prompt_hub.studio_store import StudioStore
+from tests.path_links import directory_link as _directory_link
 
 
 def _image(*, color="red", prompt=None, workflow=None) -> bytes:
@@ -67,6 +69,47 @@ def gallery_client(settings, gallery):
     app.include_router(create_gallery_router(settings, gallery, creative, runner, connections))
     with TestClient(app) as client:
         yield client, creative, jobs
+
+
+def test_pruning_missing_originals_respects_marks_and_project_references(
+    settings, gallery, gallery_client, tmp_path
+):
+    client, creative, _ = gallery_client
+    studio = StudioStore(settings, creative, gallery)
+    studio.initialize()
+    project = studio.create_project("References", "anima")
+    source = tmp_path / "mapped"
+    source.mkdir()
+    root_id = gallery.register_root({"path": str(source)})["root_id"]
+    assets = {}
+    for color in ("red", "green", "blue"):
+        path = source / f"{color}.png"
+        path.write_bytes(_image(color=color))
+    gallery.scan_root(root_id)
+    for item in gallery.list_assets()["items"]:
+        path = gallery.resolve_asset_path(item["asset_id"])
+        assets[path.stem] = item
+    gallery.update_asset(assets["green"]["asset_id"], {"favorite": True})
+    studio.add_image(
+        project["project_id"],
+        _image(color="blue"),
+        "blue.png",
+        kind="reference",
+        role="identity",
+        gallery_asset=assets["blue"],
+    )
+    for path in source.glob("*.png"):
+        path.unlink()
+
+    report = gallery.scan_root(root_id, prune_unmarked=True)
+    assert report["pruned_offline"] == 1
+    assert report["kept_offline_marked"] == 2
+    assert gallery.list_assets()["offline_count"] == 2
+    response = client.post("/api/gallery/prune-offline?include_marked=true")
+    assert response.status_code == 200
+    assert response.json() == {"deleted": 1, "kept_marked": 1}
+    assert gallery.list_assets()["offline_count"] == 1
+    assert gallery.read_asset(assets["blue"]["asset_id"]) is not None
 
 
 def test_mapping_is_incremental_and_deduplicated_without_copying(gallery, tmp_path, monkeypatch):
@@ -342,23 +385,40 @@ def test_symlink_escape_and_root_replacement_are_not_read(gallery, tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "secret.png").write_bytes(_image())
-    (source / "escape.png").symlink_to(outside / "secret.png")
-    (source / "escape-directory").symlink_to(outside, target_is_directory=True)
+    linked = source / "escape-directory"
+    _directory_link(linked, outside)
+    if linked.is_symlink():
+        (source / "escape.png").symlink_to(outside / "secret.png")
     root = gallery.register_root({"path": str(source)})
     report = gallery.scan_root(root["root_id"])
     assert report["imported"] == 0
     assert len(report["failed"]) == 1
-    (source / "escape.png").unlink()
-    (source / "escape-directory").unlink()
-    (source / "safe.png").write_bytes(_image(color="green"))
+    if linked.is_symlink():
+        (source / "escape.png").unlink()
+        linked.unlink()
+        safe = source / "safe.png"
+    else:
+        # The same file path escapes through its parent on junction-only Windows.
+        linked.rmdir()
+        linked.mkdir()
+        safe = linked / "secret.png"
+    safe.write_bytes(_image(color="green"))
     gallery.scan_root(root["root_id"])
     asset = gallery.list_assets()["items"][0]
-    (source / "safe.png").unlink()
-    (source / "safe.png").symlink_to(outside / "secret.png")
+    safe.unlink()
+    if safe.parent == linked:
+        linked.rmdir()
+        _directory_link(linked, outside)
+    else:
+        safe.symlink_to(outside / "secret.png")
+    assert safe.resolve() == outside / "secret.png"
     assert gallery.resolve_asset_path(asset["asset_id"]) is None
-    (source / "safe.png").unlink()
+    if safe.parent == linked:
+        linked.rmdir()
+    else:
+        safe.unlink()
     source.rmdir()
-    source.symlink_to(outside, target_is_directory=True)
+    _directory_link(source, outside)
     assert gallery.resolve_asset_path(asset["asset_id"]) is None
     with pytest.raises(GalleryError, match="替换"):
         gallery.scan_root(root["root_id"])
@@ -655,7 +715,7 @@ def test_owned_storage_directory_symlinks_cannot_redirect_writes(
     }[target]
     saved = tmp_path / f"saved-{target}"
     owned.rename(saved)
-    owned.symlink_to(outside, target_is_directory=True)
+    _directory_link(owned, outside)
     with pytest.raises(GalleryError, match="派生目录"):
         gallery.import_bytes(_image(), filename="do-not-write-outside.png")
     assert list(outside.iterdir()) == []
@@ -671,7 +731,7 @@ def test_mapping_refuses_replaced_thumbnail_directory_without_touching_source(ga
     outside = tmp_path / "thumbnail-outside"
     outside.mkdir()
     gallery.thumbnail_root.rmdir()
-    gallery.thumbnail_root.symlink_to(outside, target_is_directory=True)
+    _directory_link(gallery.thumbnail_root, outside)
     report = gallery.scan_root(root["root_id"])
     assert report["imported"] == 0
     assert len(report["failed"]) == 1
@@ -683,18 +743,25 @@ def test_mapping_refuses_replaced_thumbnail_directory_without_touching_source(ga
 def test_atomic_temporary_symlink_is_rejected_without_touching_target(
     gallery, tmp_path, monkeypatch
 ):
-    outside = tmp_path / "unrelated.png"
+    outside = tmp_path / "outside" / "unrelated.png"
+    outside.parent.mkdir()
     outside.write_bytes(b"preserve this file")
     raw = _image()
     token = uuid4()
     digest = hashlib.sha256(raw).hexdigest()
     temporary = gallery.original_root / f".{digest}.png.{token.hex}.tmp"
-    temporary.symlink_to(outside)
+    try:
+        temporary.symlink_to(outside)
+    except OSError as error:
+        if getattr(error, "winerror", None) != 1314:
+            raise
+        _directory_link(temporary, outside.parent)
     monkeypatch.setattr("prompt_hub.gallery.uuid4", lambda: token)
     with pytest.raises(GalleryError, match="派生文件"):
         gallery.import_bytes(raw, filename="upload.png")
     assert outside.read_bytes() == b"preserve this file"
-    assert temporary.is_symlink()
+    assert temporary.is_symlink() or temporary.is_junction()
+    assert list(outside.parent.iterdir()) == [outside]
     assert gallery.list_assets()["total"] == 0
 
 
@@ -742,7 +809,7 @@ def test_initialize_refuses_preexisting_owned_directory_symlink(
         "thumbnail": gallery.thumbnail_root,
     }[target]
     owned.rename(tmp_path / f"saved-{target}")
-    owned.symlink_to(outside, target_is_directory=True)
+    _directory_link(owned, outside)
     with pytest.raises(GalleryError, match="派生目录"):
         GalleryStore(settings).initialize()
     assert list(outside.iterdir()) == []

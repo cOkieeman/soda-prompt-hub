@@ -594,9 +594,11 @@ def test_dark_palette_uses_the_existing_moss_studio_colors():
     dark = css.split('html[data-theme="dark"] {', 1)[1].split("}", 1)[0]
     assert "--ink: #e8e5d9;" in dark
     assert "--paper: #1b1d19;" in dark
-    assert "--studio-selected: #d7e455;" in dark
+    assert "--studio-selected: #2a2e25;" in dark
+    assert "--studio-selected-border: #d7e455;" in dark
+    assert "--studio-accent: #d7e455;" in dark
     assert "--studio-action: #9a321f;" in dark
-    assert "--studio-border: #68735f;" in dark
+    assert "--studio-border: #4d5346;" in dark
 
 
 def test_workspace_read_recovers_from_transient_windows_file_sharing(monkeypatch, tmp_path):

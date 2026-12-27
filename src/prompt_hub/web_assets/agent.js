@@ -21,32 +21,41 @@
     </aside>
     <section class="agent-conversation">
       <div class="agent-controls">
-        <label>聊天模型<select id="agentModel"></select></label>
-        <label>生圖工具<select id="agentImageProvider"></select></label>
+        <label class="agent-model-picker"><span class="agent-control-label">聊天模型</span><select id="agentModel"></select></label>
+        <label><span class="agent-control-label">生圖工具</span><select id="agentImageProvider"></select></label>
+        <button type="button" id="agentHeaderConnect" class="agent-connect-inline">管理連線</button>
         <button type="button" id="agentConnections">管理連線</button>
       </div>
       <div id="agentMessages" class="agent-messages" aria-live="polite"></div>
-      <form id="agentComposer">
+      <div id="agentNoModelBanner" class="agent-setup-banner" hidden>
+        <div class="agent-setup-copy">
+          <strong>尚未接入聊天模型</strong>
+          <span>先連接一個本地或線上模型，即可開始對話、反推或整理提示詞。</span>
+        </div>
+        <button type="button" id="agentBannerConnect" class="studio-primary">配置模型連線</button>
+      </div>
+      <form id="agentComposer" class="agent-composer-card">
         <label class="sr-only" for="agentInput">訊息</label>
         <div id="agentStudioTip" class="agent-help" hidden>
           <strong>零腦力模式</strong>
           <span>說「畫個夏天」或只發一張圖。收到三個光色和鏡頭方案後，回「2，Anima」就能取得分欄提示詞。</span>
         </div>
-        <textarea id="agentInput" rows="4" placeholder="描述想要的畫面，或加入圖片反推提示詞。"></textarea>
-        <div id="agentAttachments" class="workbench-actions"></div>
-        <div class="workbench-actions">
-          <label class="studio-upload-button">加入圖片<input type="file" id="agentAttachmentFile" accept="image/png,image/jpeg,image/webp"></label>
-          <button type="submit" id="agentSend" class="studio-primary">發送</button>
+        <div id="agentAttachments" class="agent-attachments workbench-actions"></div>
+        <textarea id="agentInput" rows="3" placeholder="描述想要的畫面，或加入圖片反推提示詞。"></textarea>
+        <div class="agent-composer-bar workbench-actions">
+          <label class="studio-upload-button agent-attach-btn"><svg class="agent-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><span>加入圖片</span><input type="file" id="agentAttachmentFile" accept="image/png,image/jpeg,image/webp"></label>
+          <span class="agent-composer-hint">Enter 發送 · Shift+Enter 換行</span>
           <button type="button" id="agentRetry" hidden>重試上一則</button>
+          <button type="submit" id="agentSend" class="studio-primary">發送</button>
         </div>
       </form>
       <p id="agentStatus" role="status"></p>
     </section>
   </div>`;
-  const state={bootstrap:null,chat:null,busy:false,loading:false,run:0,edits:0,assets:[],polls:new Map()};
+  const state={bootstrap:null,bootstrapPromise:null,chat:null,busy:false,loading:false,uploading:new Map(),run:0,edits:0,assets:[],polls:new Map()};
   async function api(path,body,method="POST",raw=false){const response=await fetch(path,{method:body===undefined?"GET":method,headers:raw?{"Content-Type":"application/octet-stream"}:{"Content-Type":"application/json"},body:body===undefined?undefined:raw?body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:"請求失敗");return data;}
   function status(value){$("#agentStatus").textContent=value;}
-  function draftKey(){return "soda-agent-input-"+(state.chat?.id||"new");}
+  function draftKey(chatId = state.chat?.id){return "soda-agent-input-"+(chatId||"new");}
   const t = value => window.promptHubI18n?.t(value) || value;
   const starters = {
     ideas: "請給我三個畫面、光色與機位都不同的方案，讓我選一個。",
@@ -55,13 +64,14 @@
   };
   function emptyChat() {
     return `<div class="agent-empty">
+      <div class="agent-empty-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l2.2 6.2L20.5 12l-6.3 2.8L12 21l-2.2-6.2L3.5 12l6.3-2.8L12 3z"/></svg></div>
       <h2>從一句想法開始</h2>
       <p>寫提示詞、看圖反推，或調用生圖工具。</p>
       <div class="agent-starters">
-        <button type="button" data-agent-starter="ideas">給我三個方案</button>
-        <button type="button" data-agent-starter="lighting">調整光色</button>
-        <button type="button" data-agent-starter="camera">換個機位</button>
-        <button type="button" data-agent-starter="image">從圖片反推</button>
+        <button type="button" data-agent-starter="ideas"><strong>給我三個方案</strong><small>探索不同光色與鏡頭</small></button>
+        <button type="button" data-agent-starter="lighting"><strong>調整光色</strong><small>保留主體，試三種氛圍</small></button>
+        <button type="button" data-agent-starter="camera"><strong>換個機位</strong><small>嘗試不同景別與構圖</small></button>
+        <button type="button" data-agent-starter="image"><strong>從圖片反推</strong><small>上傳參考圖解析提示詞</small></button>
       </div>
     </div>`;
   }
@@ -261,19 +271,40 @@
       + (message.role === "user" ? "你" : "Agent") + '</strong>' + body
       + attachments + actionButtons + tools + proposals + '</article>';
   }
+  function syncComposerState() {
+    const model = $("#agentModel")?.value || "";
+    const hasModel = Boolean(model);
+    const hasText = Boolean($("#agentInput")?.value?.trim());
+    const canSendContent = hasText || (state.assets.length > 0 && studioSelected());
+    const banner = $("#agentNoModelBanner");
+    if (banner) banner.hidden = hasModel || !state.bootstrap;
+    const headerConnect = $("#agentHeaderConnect");
+    if (headerConnect) headerConnect.dataset.needsSetup = String(!hasModel && Boolean(state.bootstrap));
+    const sendBtn = $("#agentSend");
+    if (sendBtn) {
+      sendBtn.disabled = state.busy || state.loading || state.uploading.has(state.chat?.id) || !hasModel || !canSendContent;
+      sendBtn.title = !hasModel ? t("請先接入聊天模型") : "";
+    }
+  }
   function render(){
     const messages = state.chat?.messages || [];
-    $("#agentMessages").innerHTML = messages.length
+    const container = $("#agentMessages");
+    const thinking = state.busy ? '<div class="agent-thinking" role="status"><span></span><span></span><span></span><small>' + esc(t("正在思考回覆…")) + '</small></div>' : '';
+    container.innerHTML = (messages.length
       ? messages.map(renderMessage).join("")
-      : emptyChat();
+      : emptyChat()) + thinking;
+    if (messages.length || state.busy) {
+      requestAnimationFrame(() => { container.scrollTop = container.scrollHeight; });
+    }
     $("#agentPluginStates").innerHTML = (state.chat?.plugin_states || []).map(plugin =>
       '<details class="agent-plugin-state"><summary data-i18n-ignore>' + esc(plugin.title) + '</summary><pre data-i18n-ignore>'
       + esc(JSON.stringify(plugin.projections || {error: plugin.error}, null, 2)) + '</pre></details>').join("");
     $("#agentRetry").hidden=!state.chat?.error;
     renderClients();
-    $("#agentSend").disabled=state.busy||state.loading;
     $("#agentInput").disabled=state.loading;
+    $("#agentAttachmentFile").disabled=state.loading || !state.chat;
     $("#agentNewChat").disabled=state.busy||state.loading;
+    syncComposerState();
     (state.chat?.messages||[]).forEach((message,index)=>(message.proposals||[]).forEach((proposal,p)=>{if(proposal.job_ids?.length)pollJob(proposal.job_ids[0],index+":"+p);}));
     $("#agentChats").innerHTML=(state.bootstrap?.chats||[]).map(chat=>'<button type="button" data-agent-chat="'+esc(chat.id)+'" aria-pressed="'+(chat.id===state.chat?.id)+'" data-i18n-ignore>'+esc(chat.title==='新對話'?(window.t?.('新對話')||chat.title):chat.title)+'</button>').join("");
   }
@@ -298,9 +329,11 @@
     }
     if (state.chat) state.chat.packages = activePackages();
     renderClients();
+    syncComposerState();
   });
   async function openChat(id) {
     if (state.busy) return;
+    if (state.chat?.id === id && !state.loading) return;
     const run = ++state.run;
     state.loading = true;
     render();
@@ -312,11 +345,14 @@
     state.chat = chat;
     localStorage.setItem("soda-agent-chat", id);
     $("#agentInput").value = localStorage.getItem(draftKey()) || "";
-    $("#agentModel").value = state.chat.model || $("#agentModel").value;
+    const rememberedModel = localStorage.getItem("soda-agent-model") || "";
+    const modelSelect = $("#agentModel");
+    const preferredModel = state.chat.model || rememberedModel || modelSelect.value;
+    if (state.bootstrap.models.some(model => model.id === preferredModel)) modelSelect.value = preferredModel;
     $("#agentPackages").querySelectorAll("[data-agent-package]").forEach(input => {
       input.checked = (state.chat.packages || []).includes(input.value);
     });
-    state.assets = JSON.parse(localStorage.getItem(draftKey() + "-assets") || "[]");
+    state.assets = savedAttachments(draftKey());
     renderAttachments();
     render();
     status(state.chat.error || "");
@@ -329,52 +365,58 @@
   }
   async function pollChat(id){try{const chat=await api("/api/agent/chats/"+id);if(state.chat?.id!==id)return;state.chat=chat;if(chat.pending){setTimeout(()=>pollChat(id),1200);return;}state.busy=false;render();status(chat.error||"");}catch(error){state.busy=false;status(error.message);render();}}
   async function bootstrap() {
-    state.bootstrap = await api("/api/agent/bootstrap");
-    const current = $("#agentModel").value;
-    const imageProvider = $("#agentImageProvider").value
-      || localStorage.getItem("soda-agent-image-provider") || "";
-    $("#agentModel").innerHTML = state.bootstrap.models.length
-      ? state.bootstrap.models.map(model => '<option value="' + esc(model.id) + '">'
-        + esc(model.name) + '</option>').join("")
-      : '<option value="">請先接入聊天模型</option>';
-    if (state.bootstrap.models.some(model => model.id === current)) {
-      $("#agentModel").value = current;
-    }
-    $("#agentImageProvider").innerHTML = state.bootstrap.providers.length
-      ? state.bootstrap.providers.map(provider => '<option value="' + esc(provider.id) + '">'
-        + esc(provider.label) + ' · ' + esc(provider.model) + '</option>').join("")
-      : '<option value="">請先接入圖片 API</option>';
-    if (state.bootstrap.providers.some(provider => provider.id === imageProvider)) {
-      $("#agentImageProvider").value = imageProvider;
-    }
-    $("#agentPackages").innerHTML = state.bootstrap.packages.map(packageInfo => {
-      const selection = packageInfo.status !== "ready" ? ' disabled'
-        : (state.chat?.packages || []).includes(packageInfo.id) ? ' checked' : '';
-      const type = {preset: '提示詞預設', skill: 'SKILL 指南', dsh: 'DSH 插件'}[packageInfo.kind] || '提示詞預設';
-      const availability = packageInfo.status === "ready" ? '已載入' : '工具環境需要處理';
-      const count = packageInfo.kind === "dsh" ? (packageInfo.tools || []).length : (packageInfo.tool_files || []).length;
-      const capability = packageInfo.kind === "dsh" ? '已註冊工具' : '附帶腳本';
-      const tools = count ? ' · '+(window.t?.(capability)||capability)+' '+count : '';
-      const edition = packageInfo.prompt_studio;
-      return '<label class="agent-package"><input type="checkbox" data-agent-package value="'
-        + esc(packageInfo.id) + '"' + selection + (edition ? ' data-prompt-studio' : '') + '><span data-i18n-ignore>'
-        + esc(packageInfo.title) + (edition && packageInfo.revision ? " · " + esc(packageInfo.revision.slice(0, 7)) : '')
-        + '</span><small>' + (window.t?.(type)||type) + ' · ' + (window.t?.(availability)||availability) + tools + '</small>' + (packageInfo.runtime_error ? '<small data-i18n-ignore>'+esc(packageInfo.runtime_error)+'</small>' : '') + '</label>';
-    }).join("") || '<p>尚未安裝預設</p>';
-    $("#agentCatalog").innerHTML = (state.bootstrap.catalog || []).map(item => {
-      const studio = item.id === "image-prompt-studio";
-      const installed = studio && state.bootstrap.packages.find(info => info.catalog_id === item.id);
-      const current = installed && installed.revision === item.revision;
-      const action = current ? "已安裝" : installed ? "更新" : "安裝";
-      const hint = studio ? '<small class="agent-help"><span data-i18n-ignore>' + esc(item.revision?.slice(0, 7))
-        + '</span> · <span>光色、鏡頭與分欄。也可從上方安裝 SFW 或 Full ZIP。</span></small>' : '';
-      return '<button type="button" data-agent-catalog="' + esc(item.id) + '"' + (current ? ' disabled' : '') + '><span>'
-        + (window.t?.(action) || action) + '</span> <span data-i18n-ignore>' + esc(item.title) + '</span></button>' + hint;
-    }).join("");
-    render();
+    if (state.bootstrapPromise) return state.bootstrapPromise;
+    state.bootstrapPromise = (async () => {
+      state.bootstrap = await api("/api/agent/bootstrap");
+      const current = $("#agentModel").value || localStorage.getItem("soda-agent-model") || "";
+      const imageProvider = $("#agentImageProvider").value
+        || localStorage.getItem("soda-agent-image-provider") || "";
+      $("#agentModel").innerHTML = state.bootstrap.models.length
+        ? state.bootstrap.models.map(model => '<option value="' + esc(model.id) + '">'
+          + esc(model.name) + '</option>').join("")
+        : '<option value="">請先接入聊天模型</option>';
+      if (state.bootstrap.models.some(model => model.id === current)) {
+        $("#agentModel").value = current;
+      }
+      $("#agentImageProvider").innerHTML = state.bootstrap.providers.length
+        ? state.bootstrap.providers.map(provider => '<option value="' + esc(provider.id) + '">'
+          + esc(provider.label) + ' · ' + esc(provider.model) + '</option>').join("")
+        : '<option value="">請先接入圖片 API</option>';
+      if (state.bootstrap.providers.some(provider => provider.id === imageProvider)) {
+        $("#agentImageProvider").value = imageProvider;
+      }
+      $("#agentPackages").innerHTML = state.bootstrap.packages.map(packageInfo => {
+        const selection = packageInfo.status !== "ready" ? ' disabled'
+          : (state.chat?.packages || []).includes(packageInfo.id) ? ' checked' : '';
+        const type = {preset: '提示詞預設', skill: 'SKILL 指南', dsh: 'DSH 插件'}[packageInfo.kind] || '提示詞預設';
+        const availability = packageInfo.status === "ready" ? '已載入' : '工具環境需要處理';
+        const count = packageInfo.kind === "dsh" ? (packageInfo.tools || []).length : (packageInfo.tool_files || []).length;
+        const capability = packageInfo.kind === "dsh" ? '已註冊工具' : '附帶腳本';
+        const tools = count ? ' · '+(window.t?.(capability)||capability)+' '+count : '';
+        const edition = packageInfo.prompt_studio;
+        return '<label class="agent-package"><input type="checkbox" data-agent-package value="'
+          + esc(packageInfo.id) + '"' + selection + (edition ? ' data-prompt-studio' : '') + '><span data-i18n-ignore>'
+          + esc(packageInfo.title) + (edition && packageInfo.revision ? " · " + esc(packageInfo.revision.slice(0, 7)) : '')
+          + '</span><small>' + (window.t?.(type)||type) + ' · ' + (window.t?.(availability)||availability) + tools + '</small>' + (packageInfo.runtime_error ? '<small data-i18n-ignore>'+esc(packageInfo.runtime_error)+'</small>' : '') + '</label>';
+      }).join("") || '<p>尚未安裝預設</p>';
+      $("#agentCatalog").innerHTML = (state.bootstrap.catalog || []).map(item => {
+        const studio = item.id === "image-prompt-studio";
+        const installed = studio && state.bootstrap.packages.find(info => info.catalog_id === item.id);
+        const current = installed && installed.revision === item.revision;
+        const action = current ? "已安裝" : installed ? "更新" : "安裝";
+        const hint = studio ? '<small class="agent-help"><span data-i18n-ignore>' + esc(item.revision?.slice(0, 7))
+          + '</span> · <span>光色、鏡頭與分欄。也可從上方安裝 SFW 或 Full ZIP。</span></small>' : '';
+        return '<button type="button" data-agent-catalog="' + esc(item.id) + '"' + (current ? ' disabled' : '') + '><span>'
+          + (window.t?.(action) || action) + '</span> <span data-i18n-ignore>' + esc(item.title) + '</span></button>' + hint;
+      }).join("");
+      render();
+    })();
+    try { return await state.bootstrapPromise; }
+    finally { state.bootstrapPromise = null; }
   }
   async function send(retry=false) {
     if (state.busy || state.loading || !state.chat) return;
+    if (!retry && state.uploading.has(state.chat.id)) return;
     const model = $("#agentModel").value;
     if (!model) {
       status(t("請先接入聊天模型"));
@@ -417,21 +459,33 @@
       render();
     }
   }
-  function renderAttachments(){localStorage.setItem(draftKey()+"-assets",JSON.stringify(state.assets));$("#agentAttachments").innerHTML=state.assets.map((asset,index)=>'<span><img class="agent-attachment-preview" src="'+esc(asset.thumbnail_url)+'" alt=""><button type="button" data-agent-remove="'+index+'">移除</button></span>').join("");}
+  function renderAttachments(){localStorage.setItem(draftKey()+"-assets",JSON.stringify(state.assets));$("#agentAttachments").innerHTML=state.assets.map((asset,index)=>'<span class="agent-attachment-chip"><img class="agent-attachment-preview" src="'+esc(asset.thumbnail_url)+'" alt=""><button type="button" data-agent-remove="'+index+'" aria-label="移除">×</button></span>').join("");syncComposerState();}
   $("#agentComposer").addEventListener("submit",event=>{event.preventDefault();send();});$("#agentRetry").addEventListener("click",()=>send(true));
   $("#agentInput").addEventListener("keydown",event=>{if(event.key!=="Enter"||event.shiftKey||event.isComposing||event.keyCode===229)return;event.preventDefault();$("#agentComposer").requestSubmit();});
   $("#agentInput").addEventListener("input", () => {
     state.edits++;
     localStorage.setItem(draftKey(), $("#agentInput").value);
+    syncComposerState();
+  });
+  $("#agentModel").addEventListener("change", () => {
+    if ($("#agentModel").value) localStorage.setItem("soda-agent-model", $("#agentModel").value);
+    syncComposerState();
   });
   $("#agentNewChat").addEventListener("click",async()=>{
     if(state.busy||state.loading)return;
+    if (state.chat && !(state.chat.messages?.length) && !$("#agentInput").value.trim() && !state.assets.length) {
+      $("#agentInput").focus();
+      status(t("目前已經是空對話，直接輸入即可。"));
+      return;
+    }
     state.loading=true;render();
     try{const chat=await api("/api/agent/chats",{});await bootstrap();await openChat(chat.id);}
     catch(error){status(error.message);}
     finally{state.loading=false;render();}
   });
   $("#agentConnections").addEventListener("click",()=>window.openModelEndpoints());
+  $("#agentHeaderConnect").addEventListener("click",()=>window.openModelEndpoints());
+  $("#agentBannerConnect").addEventListener("click",()=>window.openModelEndpoints());
   $("#agentImageProvider").addEventListener("change",()=>localStorage.setItem("soda-agent-image-provider",$("#agentImageProvider").value));
   $("#agentChats").addEventListener("click",event=>{const button=event.target.closest("[data-agent-chat]");if(button)openChat(button.dataset.agentChat).catch(error=>status(error.message));});
   $("#agentCatalog").addEventListener("click", async event => {
@@ -447,7 +501,51 @@
     finally { button.disabled = false; }
   });
   $("#agentPackageFile").addEventListener("change",async event=>{const file=event.target.files[0];if(!file)return;try{status("正在安裝…");await api("/api/agent/packages?filename="+encodeURIComponent(file.name),file,"POST",true);await bootstrap();status("已安裝，勾選後用於下一則訊息。");}catch(error){status(error.message);}event.target.value="";});
-  $("#agentAttachmentFile").addEventListener("change",async event=>{const file=event.target.files[0];if(!file)return;try{if(state.assets.length>=4)throw Error("每次最多加入四張圖片");const asset=await api("/api/gallery/import?kind=reference&filename="+encodeURIComponent(file.name),file,"POST",true);state.assets.push(asset);renderAttachments();}catch(error){status(error.message);}event.target.value="";});
+  function savedAttachments(key) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key + "-assets") || "[]");
+      return Array.isArray(saved) ? saved.filter(item => item?.asset_id).slice(0, 4) : [];
+    } catch { return []; }
+  }
+  $("#agentAttachmentFile").addEventListener("change",async event=>{
+    const file=event.target.files[0];
+    event.target.value="";
+    if(!file || state.loading || !state.chat)return;
+    const targetChatId = state.chat?.id;
+    const targetKey = draftKey(targetChatId);
+    const pending = state.uploading.get(targetChatId) || 0;
+    if (state.assets.length + pending >= 4) {
+      status(t("每次最多加入四張圖片"));
+      return;
+    }
+    state.uploading.set(targetChatId, pending + 1);
+    syncComposerState();
+    status(t("正在上傳參考圖…"));
+    try {
+      const asset = await api("/api/gallery/import?kind=reference&filename="+encodeURIComponent(file.name),file,"POST",true);
+      if (state.chat?.id === targetChatId) {
+        if (state.assets.length < 4 && !state.assets.some(a => a.asset_id === asset.asset_id)) {
+          state.assets.push(asset);
+          renderAttachments();
+        }
+        status("");
+      } else {
+        // User switched chats mid-upload: persist attachment only on originating chat.
+        const saved = savedAttachments(targetKey);
+        if (saved.length < 4 && !saved.some(a => a.asset_id === asset.asset_id)) {
+          saved.push(asset);
+          localStorage.setItem(targetKey + "-assets", JSON.stringify(saved));
+        }
+      }
+    } catch (error) {
+      if (state.chat?.id === targetChatId) status(error.message);
+    } finally {
+      const remaining = state.uploading.get(targetChatId) - 1;
+      if (remaining) state.uploading.set(targetChatId, remaining);
+      else state.uploading.delete(targetChatId);
+      if (state.chat?.id === targetChatId) syncComposerState();
+    }
+  });
   $("#agentAttachments").addEventListener("click",event=>{const button=event.target.closest("[data-agent-remove]");if(button){state.assets.splice(Number(button.dataset.agentRemove),1);renderAttachments();}});
   $("#agentMessages").addEventListener("click",async event=>{const button=event.target.closest("button");if(!button)return;
     const chatId = state.chat?.id;
@@ -538,15 +636,28 @@
   window.SodaAgent = {
     draftRecipe,
     attach(asset) {
-      if (!state.assets.some(a => a.asset_id === asset.asset_id)) state.assets.push(asset);
+      if (state.loading || !state.chat || state.assets.some(a => a.asset_id === asset.asset_id)) return;
+      if (state.assets.length + (state.uploading.get(state.chat.id) || 0) >= 4) {
+        status(t("每次最多加入四張圖片"));
+        return;
+      }
+      state.assets.push(asset);
       renderAttachments();
     },
     async open() {
       await bootstrap();
-      if (state.chat) return;
+      if (state.chat && state.bootstrap.chats.some(c => c.id === state.chat.id)) {
+        syncComposerState();
+        return;
+      }
       const id = localStorage.getItem("soda-agent-chat");
-      if (id && state.bootstrap.chats.some(c => c.id === id)) await openChat(id);
-      else {
+      if (id && state.bootstrap.chats.some(c => c.id === id)) {
+        await openChat(id);
+      } else if (state.bootstrap.chats.length > 0) {
+        const reusable = state.bootstrap.chats.find(c => !c.message_count && (c.title === "新對話" || c.title === "新对话"))
+          || state.bootstrap.chats[0];
+        await openChat(reusable.id);
+      } else {
         const chat = await api("/api/agent/chats", {});
         await bootstrap();
         await openChat(chat.id);

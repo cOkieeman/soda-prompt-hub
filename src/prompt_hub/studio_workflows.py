@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from copy import deepcopy
+from pathlib import PureWindowsPath
 from typing import Any
 
 from prompt_hub.studio_store import WILDCARD_V2_SAMPLING_FIELDS, StudioError, wildcard_v2_active
@@ -495,6 +497,75 @@ def _apply_bound_inputs(
                 graph[node_id]["inputs"]["mode"] = "fixed"
 
 
+def lora_triggers(recipe: dict[str, Any]) -> str:
+    words: dict[str, str] = {}
+    for item in recipe.get("loras", []):
+        if not isinstance(item, Mapping) or item.get("enabled", True) is False:
+            continue
+        for word in item.get("active_triggers", item.get("trigger_words", [])):
+            clean = str(word).strip()
+            if clean:
+                words.setdefault(clean.casefold(), clean)
+    return ", ".join(words.values())
+
+
+def lora_positive(recipe: dict[str, Any], row: dict[str, Any], triggers: str) -> str:
+    """Keep preview and positive-only encoders in sync without modifying editable fields."""
+    if not triggers:
+        return str(row["positive"])
+    if wildcard_v2_active(recipe):
+        text = str(row["body"])
+        return f"{triggers}, {text}" if text else triggers
+    return "\n\n".join(
+        part for part in (row["prefix"], triggers, row["body"], row["suffix"]) if part.strip()
+    )
+
+
+def _apply_loras(graph: dict[str, Any], additions: list[dict[str, Any]]) -> None:
+    for node in graph.values():
+        if "loramanager" not in str(node.get("class_type", "")).casefold():
+            continue
+        container = node["inputs"].get("loras")
+        entries = container.get("__value__") if isinstance(container, dict) else None
+        if not isinstance(entries, list):
+            continue
+        # Match the LoraManager names used by workflow_routes._resolve_workflow_controls.
+        selected_paths: dict[str, str] = {}
+        for item in additions:
+            path = str(item.get("relative_path") or item.get("name") or "").strip()
+            name = re.sub(r"(?i)\.(safetensors|pt|ckpt|bin)$", "", PureWindowsPath(path).name)
+            if not name:
+                msg = "附加 LoRA 名稱無效"
+                raise StudioError(msg)
+            normalized = path.replace("\\", "/").casefold()
+            if selected_paths.setdefault(name.casefold(), normalized) != normalized:
+                msg = f"LoraManager 無法區分同名 LoRA「{name}」，請只啟用其中一個"
+                raise StudioError(msg)
+            aliases = {name.casefold(), normalized}
+            existing = next(
+                (
+                    row
+                    for row in entries
+                    if isinstance(row, dict)
+                    and str(row.get("name", "")).replace("\\", "/").casefold() in aliases
+                ),
+                None,
+            )
+            if existing is None:
+                existing = {"name": name, "expanded": False, "locked": False}
+                entries.append(existing)
+            strength = float(item.get("strength", 0.8))
+            existing.update(
+                active=True,
+                selected=True,
+                strength=strength,
+                clipStrength=float(item.get("clip_strength", strength)),
+            )
+        return
+    msg = "工作流缺少相容的 LoraManager 加載器，請更換工作流或停用附加 LoRA"
+    raise StudioError(msg)
+
+
 def compile_graph(  # noqa: C901, PLR0912 - protocol validation and dispatch stay together
     original: dict[str, Any],
     recipe: dict[str, Any],
@@ -515,11 +586,19 @@ def compile_graph(  # noqa: C901, PLR0912 - protocol validation and dispatch sta
     for key, value in overrides.items():
         set_input(routing_graph, key, value)
     values = {**recipe, **expanded}
+    active_loras = [
+        item
+        for item in recipe.get("loras", [])
+        if isinstance(item, Mapping) and item.get("enabled", True) is not False
+    ]
+    trigger_prefix = lora_triggers(recipe)
+    if trigger_prefix:
+        values["positive"] = lora_positive(recipe, expanded, trigger_prefix)
     sampling_bindings = {}
     if v2:
         # The workflow's legacy prompt stack is independent of the Impact result.
         values["body"] = ""
-        values.pop("positive", None)
+        positive_text = strip_tag_headers(values.pop("positive"))
         sampling_bindings = {
             field: bindings[field] if field in bindings else inferred[field]
             for field in WILDCARD_V2_SAMPLING_FIELDS
@@ -532,6 +611,8 @@ def compile_graph(  # noqa: C901, PLR0912 - protocol validation and dispatch sta
         body_parts = []
         if not bindings.get("prefix"):
             body_parts.append(expanded["prefix"])
+        if trigger_prefix:
+            body_parts.append(trigger_prefix)
         body_parts.append(expanded["body"])
         if not bindings.get("suffix"):
             body_parts.append(expanded["suffix"])
@@ -556,7 +637,7 @@ def compile_graph(  # noqa: C901, PLR0912 - protocol validation and dispatch sta
             node.update(class_type="PrimitiveString", inputs={"value": text})
     if v2:
         fallback_negative = values["negative"] if "negative" not in sampling_bindings else None
-        _apply_v2_conditioning(
-            graph, recipe, strip_tag_headers(expanded["positive"]), fallback_negative
-        )
+        _apply_v2_conditioning(graph, recipe, positive_text, fallback_negative)
+    if active_loras:
+        _apply_loras(graph, active_loras)
     return graph

@@ -227,10 +227,10 @@ REMOTE_STYLES = r"""
 
 REMOTE_HTML = rf"""
 <section class="remote-page" id="remotePage" hidden>
-  <section class="model-installer-entry"><div><strong>本地模型 · 按需安装</strong><p>WD14 打标、真人打标和相似图检索。与 API 模型服务分开管理，不强制下载。</p></div><button type="button" data-open-optional-models="">管理可选模型 →</button></section>
-  <section class="remote-hero" data-usage-only="windows_local"><div class="remote-copy"><span class="eyebrow">Windows 单机模式</span><h1>设备<br>连接</h1><p>工作台与 Worker 在这台电脑上运行，无需配对另一台设备。在启动器设置中填写本机 ComfyUI 地址，即可开始出图。</p></div><aside class="remote-boundary"><span class="section-label">本机使用顺序</span><strong>一个启动器，直接创作</strong><p>启动器自动管理 Core 与 Worker。API 模型的 URL 和 Key 在下方“模型服务”填写；打标和检索模型在“管理可选模型”中按需安装。</p></aside></section>
-  <section class="remote-hero" data-usage-only="linux_local"><div class="remote-copy"><span class="eyebrow">Linux 本机模式</span><h1>设备<br>连接</h1><p>Core 与 Compute Worker 都在这台机器上运行，通过本地桥接目录交换任务，不需要 SMB、也不需要配对另一台设备。把 Worker 的 comfyui_url 指向本机 ComfyUI 即可出图。</p></div><aside class="remote-boundary"><span class="section-label">本机使用顺序</span><strong>本地桥接，直接用</strong><p>Worker 由 systemd 用户服务 <code>soda-worker</code> 托管；桥接目录默认在 <code>~/.local/share/soda-prompt-hub/worker-share/prompt-hub</code>。API 模型的 URL 和 Key 在下方“模型服务”填写。</p></aside></section>
-  <section class="remote-hero" data-usage-only="mac_remote"><div class="remote-copy"><span class="eyebrow">Mac 连接 <span data-remote-device-name>__PROMPT_HUB_DEVICE_NAME_HTML__</span></span><h1>设备<br>连接</h1><p>在这里查看 Windows 的运行状态、接收 ComfyUI 出图结果，以及更新 LoRA 和底模清单。数据集整理仍在 Mac 完成；筛标、正则和训练仍由你在 Windows 的 AnimaLoraStudio 中操作。</p></div><aside class="remote-boundary"><span class="section-label">登录信息放在哪里</span><strong>密码由 Mac 钥匙串保存</strong><p>首次填写 Windows 地址与共享名称，保存后点击“连接 Windows”。请在系统窗口完成登录并选择记住密码；软件不会保存账号密码。已有挂载路径也可以继续使用。</p></aside></section>
+  <section class="model-installer-entry"><div><strong>本地模型 · 按需安装</strong><p>WD14 打标与相似图检索模型按需下载。</p></div><button type="button" data-open-optional-models="">管理模型 →</button></section>
+  <section class="remote-hero" data-usage-only="windows_local"><div class="remote-copy"><span class="eyebrow">本机模式</span><h1>设备<br>与服务</h1><p>本机运行，连接本地 ComfyUI 与 API 模型服务即可使用。</p></div><aside class="remote-boundary"><span class="section-label">配置入口</span><strong>即开即用</strong><p>模型 API 在「模型服务」配置，本地打标与检索模型在「管理模型」中按需安装。</p></aside></section>
+  <section class="remote-hero" data-usage-only="linux_local"><div class="remote-copy"><span class="eyebrow">Linux 本机模式</span><h1>设备<br>与服务</h1><p>本机桥接运行，在设置中配置本地 ComfyUI 地址即可出图。</p></div><aside class="remote-boundary"><span class="section-label">配置入口</span><strong>即开即用</strong><p>服务由 <code>soda-worker</code> 托管，API 模型在「模型服务」填写。</p></aside></section>
+  <section class="remote-hero" data-usage-only="mac_remote"><div class="remote-copy"><span class="eyebrow">Mac 连接 <span data-remote-device-name>__PROMPT_HUB_DEVICE_NAME_HTML__</span></span><h1>设备<br>连接</h1><p>查看计算节点状态、接收 ComfyUI 出图，并同步 LoRA 与底模清单。</p></div><aside class="remote-boundary"><span class="section-label">凭据安全</span><strong>由 Mac 钥匙串管理</strong><p>填写地址与共享名后点击「连接 Windows」，系统窗口可选择记住密码。</p></aside></section>
   <nav class="remote-section-tabs" id="remoteSectionTabs" role="tablist" aria-label="设备连接子页面">
     <button class="remote-section-tab" id="remoteTasksTab" type="button" role="tab" aria-selected="true" aria-controls="remoteTasksPanel" data-remote-view="tasks"><span class="remote-section-tab-icon" aria-hidden="true">●</span><span class="remote-section-tab-copy"><small>01 / 任务</small><strong>任务状态</strong></span><span class="remote-section-tab-count" id="remoteTasksCount">—</span></button>
     <button class="remote-section-tab" id="remoteLoraTab" type="button" role="tab" aria-selected="false" aria-controls="remoteLoraPanel" tabindex="-1" data-remote-view="loras"><span class="remote-section-tab-icon" aria-hidden="true">L</span><span class="remote-section-tab-copy"><small>02 / 模型库</small><strong>LoRA</strong></span><span class="remote-section-tab-count" id="remoteLoraCount">—</span></button>
@@ -240,28 +240,28 @@ REMOTE_HTML = rf"""
   <section class="remote-section-panel" id="remoteTasksPanel" role="tabpanel" aria-labelledby="remoteTasksTab" data-remote-panel="tasks">
     <!-- PAIRING_GUIDE -->
     <div class="remote-grid" id="remoteNodeGrid"></div>
-    <section class="remote-tasks"><div class="remote-tasks-head"><div><span class="section-label">出图与清单更新</span><h2>任务状态</h2><p>先看“需要处理”：正在执行、等待接收或等待你导入的任务都会放在那里。完成、忽略、失败和取消的任务收在折叠的“历史记录”中。</p><p class="remote-task-summary" id="remoteTaskSummary">正在统计任务记录……</p></div><div class="remote-task-head-actions"><button id="remoteDismissReturned" type="button" hidden>忽略全部待接收旧记录</button><button class="danger" id="remoteCancelQueued" type="button" hidden>取消全部等待中的任务</button><button id="remoteTaskRefresh" type="button">刷新任务状态</button></div></div><div class="remote-task-guide"><strong>这里会出现哪些任务？</strong><p>这里只记录出图和模型清单更新，不是 LoRA 训练列表。通常只需看卡片里的“现在”说明；任务编号仅用于排查问题。</p><div class="remote-task-guide-grid"><div><b>ComfyUI 出图</b><span>把创作台的绘图请求交给 <span data-remote-device-name>__PROMPT_HUB_DEVICE_NAME_HTML__</span>，完成后把图片导入资料库。</span></div><div><b>更新 LoRA 清单</b><span>读取 Windows 中的 LoRA 名称、分类、预览和来源，不复制模型文件。</span></div><div><b>更新底模清单</b><span>读取 Windows 中的底模、组件和示例图，不复制模型文件。</span></div></div></div><div class="remote-task-list" id="remoteTaskList"></div></section>
+    <section class="remote-tasks"><div class="remote-tasks-head"><div><span class="section-label">后台队列</span><h2>任务状态</h2><p class="remote-task-summary" id="remoteTaskSummary">正在统计任务…</p></div><div class="remote-task-head-actions"><button id="remoteDismissReturned" type="button" hidden>忽略旧记录</button><button class="danger" id="remoteCancelQueued" type="button" hidden>取消排队</button><button id="remoteTaskRefresh" type="button">刷新</button></div></div><div class="remote-task-list" id="remoteTaskList"></div></section>
   </section>
   <section class="remote-section-panel" id="remoteLoraPanel" role="tabpanel" aria-labelledby="remoteLoraTab" data-remote-panel="loras" hidden>
     <div class="remote-tag-feedback" aria-label="清单与翻译操作">
       <div class="remote-result-actions">
-        <button id="remoteLoraReload" type="button">重新读取清单</button>
-        <button id="remoteLoraTranslate" type="button">AI 翻译当前页标签</button>
+        <button id="remoteLoraReload" type="button" hidden>重新读取清单</button>
+        <button id="remoteLoraTranslate" type="button">翻译本页标签</button>
         <button id="remoteLoraTranslateStop" type="button" hidden>停止翻译</button>
       </div>
-      <p id="remoteLoraTranslationStatus" role="status" aria-live="polite">清单优先显示；AI 翻译仅在点击后运行。</p>
+      <p id="remoteLoraTranslationStatus" role="status" aria-live="polite">按需点击翻译当前页英文标签。</p>
       <progress id="remoteLoraTranslationProgress" aria-label="当前页标签翻译进度" max="1" value="0" hidden></progress>
     </div>
-    <section class="remote-lora"><div class="remote-lora-head"><div><span class="section-label">来自 LoRA Manager 的只读清单</span><h2>查看 Windows 上的 LoRA</h2><p id="remoteLoraStatus">正在读取 Windows 上一次发来的清单……</p></div><div class="remote-lora-tools"><button id="remoteLoraSync" type="button">更新清单</button><form class="remote-lora-search" id="remoteLoraSearch"><input id="remoteLoraQuery" placeholder="名称 / 路径 / 触发词 / 底模 / 标签"><button type="submit">查找 LoRA</button><button class="secondary" id="remoteLoraClear" type="button">清除筛选</button></form></div></div><div class="remote-lora-body"><nav class="remote-lora-tree" aria-label="LoRA 目录树"><div class="remote-lora-tree-title"><span>Windows 文件夹</span><span>LoRA 数量</span></div><ul id="remoteLoraTree"></ul></nav><div class="remote-lora-results"><div class="remote-lora-result-head"><p id="remoteLoraResultStatus">正在整理目录……</p><div class="remote-result-actions"><button id="remoteLoraResetPath" type="button" hidden>返回全部目录</button><nav class="remote-pagination" id="remoteLoraPagination" aria-label="LoRA 清单分页" hidden><button type="button" data-lora-page="previous">上一页</button><span id="remoteLoraPageStatus">第 1 / 1 页</span><button type="button" data-lora-page="next">下一页</button></nav></div></div><div class="remote-lora-grid" id="remoteLoraGrid"></div></div></div></section>
+    <section class="remote-lora"><div class="remote-lora-head"><div><span class="section-label">LoRA 目录索引</span><h2>本地 LoRA 库</h2><p id="remoteLoraStatus">正在加载 LoRA 清单…</p></div><div class="remote-lora-tools"><button id="remoteLoraSync" type="button">同步清单</button><form class="remote-lora-search" id="remoteLoraSearch"><input id="remoteLoraQuery" placeholder="名称 / 路径 / 触发词 / 底模 / 标签"><button type="submit">搜索</button><button class="secondary" id="remoteLoraClear" type="button">重置</button></form></div></div><div class="remote-lora-body"><nav class="remote-lora-tree" aria-label="LoRA 目录树"><div class="remote-lora-tree-title"><span>文件夹</span><span>数量</span></div><ul id="remoteLoraTree"></ul></nav><div class="remote-lora-results"><div class="remote-lora-result-head"><p id="remoteLoraResultStatus">正在整理目录…</p><div class="remote-result-actions"><div class="remote-lora-view-switch" id="remoteLoraViewSwitch" role="group" aria-label="排列方式"><button type="button" data-lora-layout="grid" aria-pressed="true">网格</button><button type="button" data-lora-layout="split" aria-pressed="false">左图右数据</button></div><button id="remoteLoraResetPath" type="button" hidden>全部目录</button><nav class="remote-pagination" id="remoteLoraPagination" aria-label="LoRA 清单分页" hidden><button type="button" data-lora-page="previous">上一页</button><span id="remoteLoraPageStatus">第 1 / 1 页</span><button type="button" data-lora-page="next">下一页</button></nav></div></div><div class="remote-lora-grid" id="remoteLoraGrid" data-layout="grid"></div></div></div></section>
   </section>
   <section class="remote-section-panel" id="remoteModelPanel" role="tabpanel" aria-labelledby="remoteModelTab" data-remote-panel="models" hidden>
-    <section class="remote-lora remote-model"><div class="remote-lora-head"><div><span class="section-label">只读取名称、分类、来源和示例图</span><h2>查看 Windows 上的模型</h2><p id="remoteModelStatus">正在读取 Windows 上一次发来的模型清单……</p></div><div class="remote-lora-tools"><button id="remoteModelSync" type="button">更新清单</button><form class="remote-lora-search" id="remoteModelSearch"><input id="remoteModelQuery" placeholder="名称 / 路径 / 类型 / 模型系列"><button type="submit">查找模型</button><button class="secondary" id="remoteModelClear" type="button">清除筛选</button></form></div></div><div class="remote-lora-body"><nav class="remote-lora-tree" aria-label="模型类型与目录树"><div class="remote-lora-tree-title"><span>类型 / 文件夹</span><span>数量</span></div><ul id="remoteModelTree"></ul></nav><div class="remote-lora-results"><div class="remote-lora-result-head"><p id="remoteModelResultStatus">正在整理模型目录……</p><div class="remote-result-actions"><button id="remoteModelResetPath" type="button" hidden>返回全部模型</button><nav class="remote-pagination" id="remoteModelPagination" aria-label="底模清单分页" hidden><button type="button" data-model-page="previous">上一页</button><span id="remoteModelPageStatus">第 1 / 1 页</span><button type="button" data-model-page="next">下一页</button></nav></div></div><div class="remote-lora-grid" id="remoteModelGrid"></div></div></div></section>
+    <section class="remote-lora remote-model"><div class="remote-lora-head"><div><span class="section-label">底模与组件索引</span><h2>本地底模</h2><p id="remoteModelStatus">正在加载底模清单…</p></div><div class="remote-lora-tools"><button id="remoteModelSync" type="button">同步清单</button><form class="remote-lora-search" id="remoteModelSearch"><input id="remoteModelQuery" placeholder="名称 / 路径 / 类型 / 模型系列"><button type="submit">搜索</button><button class="secondary" id="remoteModelClear" type="button">重置</button></form></div></div><div class="remote-lora-body"><nav class="remote-lora-tree" aria-label="模型类型与目录树"><div class="remote-lora-tree-title"><span>类型 / 目录</span><span>数量</span></div><ul id="remoteModelTree"></ul></nav><div class="remote-lora-results"><div class="remote-lora-result-head"><p id="remoteModelResultStatus">正在整理目录…</p><div class="remote-result-actions"><button id="remoteModelResetPath" type="button" hidden>全部底模</button><nav class="remote-pagination" id="remoteModelPagination" aria-label="底模清单分页" hidden><button type="button" data-model-page="previous">上一页</button><span id="remoteModelPageStatus">第 1 / 1 页</span><button type="button" data-model-page="next">下一页</button></nav></div></div><div class="remote-lora-grid" id="remoteModelGrid"></div></div></div></section>
   </section>
   <section class="remote-section-panel" id="remoteEndpointsPanel" role="tabpanel" aria-labelledby="remoteEndpointsTab" data-remote-panel="endpoints" hidden>
-    <section class="remote-endpoint-panel"><div class="remote-endpoint-head"><div><span class="section-label">OpenAI-compatible 端点</span><h2>模型接入</h2><p id="remoteEndpointStatus">API Key 只保存在本机 prompt-library/private/model-connections.json（权限 0600），网页任何时候都不会读回明文；拉取模型由本机后端发起。</p></div><div class="remote-endpoint-presets" id="remoteEndpointPresets"><button type="button" data-endpoint-preset="lm_studio" data-label="LM Studio" data-base-url="{DEFAULT_LM_STUDIO_URL}">LM Studio</button><button type="button" data-endpoint-preset="openai" data-label="OpenAI" data-base-url="https://api.openai.com/v1">OpenAI</button><button type="button" data-endpoint-preset="ollama" data-label="Ollama" data-base-url="http://127.0.0.1:11434/v1">Ollama</button><button type="button" data-endpoint-preset="openai_compatible" data-label="自定义模型服务" data-base-url="">自定义</button></div></div><div class="remote-endpoint-body"><div class="remote-endpoint-editor"><div class="remote-form"><label>显示名<input id="endpointLabel" maxlength="160" autocomplete="off" placeholder="例如：OpenAI / LM Studio / Ollama"></label><label>Provider<select id="endpointProvider"><option value="lm_studio">LM Studio</option><option value="openai">OpenAI</option><option value="ollama">Ollama</option><option value="openai_compatible">自定义</option></select></label><label class="wide">Base URL<input id="endpointBaseUrl" maxlength="2048" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" placeholder="https://服务地址/v1"></label><label class="wide">API Key<input id="endpointApiKey" type="password" maxlength="12000" autocomplete="new-password" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="留空表示保留已保存的密钥"></label></div><div class="remote-endpoint-actions"><button id="discoverEndpointModels" type="button">拉取模型</button><button id="newEndpoint" type="button">新增另一个服务</button><button id="cancelEndpointEdit" type="button" hidden>取消编辑</button></div><div class="remote-message" id="endpointEditorMessage">选择预设或填写 Base URL 后，可由本机后端拉取模型列表。</div><div class="remote-endpoint-model-toolbar" id="endpointModelToolbar"><strong id="endpointModelSelectionCount">已选 0 / 0</strong><div class="remote-endpoint-model-actions"><button type="button" data-endpoint-model-select="all">全选</button><button type="button" data-endpoint-model-select="none">全不选</button></div><input id="endpointModelSearch" type="search" placeholder="按模型名过滤"><button class="primary" id="saveEndpointTop" type="button">保存端点与勾选（已选 0）</button></div><p class="remote-endpoint-unsaved" id="endpointUnsavedNotice"></p><div class="remote-endpoint-models" id="endpointDiscoveredModels" tabindex="0"></div><div class="remote-endpoint-model-actions remote-endpoint-model-footer"><button class="primary" id="saveEndpointBottom" type="button">保存端点与勾选（已选 0）</button></div></div><div class="remote-endpoint-list" id="endpointList"></div></div><div class="remote-endpoint-assist"><div><span class="section-label">说明文字助手</span><h3>翻译与改写用哪个模型</h3><p class="remote-hint">逐张检查里的「翻译成中文对照」与「按修正意见改写草稿」都用这个模型。选项来自上面已启用的模型。</p></div><div class="remote-form"><label class="wide">使用的模型<select id="captionAssistModel"></select></label></div><div class="remote-endpoint-actions"><button class="primary" id="captionAssistSave" type="button">保存</button><button id="captionAssistClear" type="button">改回自动挑选</button></div><div class="remote-message" id="captionAssistMessage"></div></div></section>
+    <section class="remote-endpoint-panel"><div class="remote-endpoint-head"><div><span class="section-label">OpenAI 兼容接口</span><h2>模型服务</h2><p id="remoteEndpointStatus">API Key 仅加密存在本机，网页不回显明文。</p></div><div class="remote-endpoint-presets" id="remoteEndpointPresets"><button type="button" data-endpoint-preset="lm_studio" data-label="LM Studio" data-base-url="{DEFAULT_LM_STUDIO_URL}">LM Studio</button><button type="button" data-endpoint-preset="openai" data-label="OpenAI" data-base-url="https://api.openai.com/v1">OpenAI</button><button type="button" data-endpoint-preset="ollama" data-label="Ollama" data-base-url="http://127.0.0.1:11434/v1">Ollama</button><button type="button" data-endpoint-preset="openai_compatible" data-label="自定义服务" data-base-url="">自定义</button></div></div><div class="remote-endpoint-body"><div class="remote-endpoint-editor"><div class="remote-form"><label>名称<input id="endpointLabel" maxlength="160" autocomplete="off" placeholder="例如：DeepSeek / LM Studio"></label><label>服务商<select id="endpointProvider"><option value="lm_studio">LM Studio</option><option value="openai">OpenAI</option><option value="ollama">Ollama</option><option value="openai_compatible">自定义</option></select></label><label class="wide">接口地址<input id="endpointBaseUrl" maxlength="2048" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" placeholder="https://api.example.com/v1"></label><label class="wide">API Key<input id="endpointApiKey" type="password" maxlength="12000" autocomplete="new-password" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="留空沿用已保存密钥"></label></div><div class="remote-endpoint-actions"><button id="discoverEndpointModels" type="button">拉取模型</button><button id="newEndpoint" type="button">新增服务</button><button id="cancelEndpointEdit" type="button" hidden>取消</button></div><div class="remote-message" id="endpointEditorMessage">填写地址后点击「拉取模型」并勾选需要启用的模型。</div><div class="remote-endpoint-model-toolbar" id="endpointModelToolbar"><strong id="endpointModelSelectionCount">已选 0 / 0</strong><div class="remote-endpoint-model-actions"><button type="button" data-endpoint-model-select="all">全选</button><button type="button" data-endpoint-model-select="none">全不选</button></div><input id="endpointModelSearch" type="search" placeholder="筛选模型名"><button class="primary" id="saveEndpointTop" type="button">保存配置（已选 0）</button></div><p class="remote-endpoint-unsaved" id="endpointUnsavedNotice"></p><div class="remote-endpoint-models" id="endpointDiscoveredModels" tabindex="0"></div><div class="remote-endpoint-model-actions remote-endpoint-model-footer"><button class="primary" id="saveEndpointBottom" type="button">保存配置（已选 0）</button></div></div><div class="remote-endpoint-list" id="endpointList"></div></div><div class="remote-endpoint-assist"><div><span class="section-label">标注辅助</span><h3>辅助翻译与改写模型</h3><p class="remote-hint">用于数据集中的中文对照翻译与标注改写。</p></div><div class="remote-form"><label class="wide">默认模型<select id="captionAssistModel"></select></label></div><div class="remote-endpoint-actions"><button class="primary" id="captionAssistSave" type="button">保存</button><button id="captionAssistClear" type="button">恢复自动</button></div><div class="remote-message" id="captionAssistMessage"></div></div></section>
   </section>
 </section>
-<dialog class="remote-preview-dialog" id="remotePreviewDialog"><div class="remote-preview-dialog-head"><div><h3 id="remotePreviewTitle">LoRA 视觉参照</h3><p id="remotePreviewMeta"></p></div><button id="remotePreviewClose" type="button">关闭</button></div><div class="remote-preview-gallery" id="remotePreviewGallery"></div></dialog>
+<dialog class="remote-preview-dialog" id="remotePreviewDialog"><div class="remote-preview-layout"><div class="remote-preview-stage-col"><div class="remote-preview-gallery" id="remotePreviewGallery"></div><div class="remote-preview-thumbs" id="remotePreviewThumbs" hidden></div><div class="remote-preview-stage-foot"><span id="remotePreviewStageInfo"></span><a id="remotePreviewOriginal" target="_blank" rel="noreferrer" hidden>打开原图 ↗</a></div></div><aside class="remote-preview-inspector"><div class="remote-preview-dialog-head"><div class="remote-preview-head-copy"><span class="remote-preview-kicker" id="remotePreviewKicker">LORA DETAILS</span><h3 id="remotePreviewTitle">LoRA 详情</h3><p id="remotePreviewMeta"></p></div><button id="remotePreviewClose" type="button" aria-label="关闭">×</button></div><div class="remote-preview-inspector-body" id="remotePreviewInspectorBody"></div><footer class="remote-preview-inspector-foot" id="remotePreviewInspectorFoot"></footer></aside></div></dialog>
 """
 
 REMOTE_SCRIPT = r"""
@@ -269,7 +269,8 @@ REMOTE_SCRIPT = r"""
 (() => {
   const deviceName=()=>window.getPromptHubDeviceName?.()||'Windows 绘图设备';
   const defaults=[{node_id:'compute-5060ti',label:deviceName(),role:'compute_5060ti',capabilities:['comfyui_generate','workflow_test','result_metadata','wd14_batch','embedding_batch','vlm_caption_batch','lora_catalog_snapshot','model_catalog_snapshot','lora_train','checkpoint_test']}];
-  const state={captionAssist: null, nodes:[],catalog:[],loras:[],modelsCatalog:[],models:[],tasks:[],taskTimer:null,taskLoading:null,endpoints:[],discoveredEndpointModels:[],verifiedEndpointBaseUrl:'',verifiedEndpointApiKey:'',editingEndpointId:'',endpointModelQuery:'',endpointDirty:false,remoteView:'tasks',showAllTasks:false,loraQuery:'',loraRoot:'',loraCategory:'',loraPage:1,modelQuery:'',modelType:'',modelFolder:'',modelPage:1,collapsedLoraRoots:new Set(),collapsedModelTypes:new Set(),loraTreeReady:false,modelTreeReady:false,loraLoaded:false,modelLoaded:false};
+  const savedLoraLayout=(()=>{try{return localStorage.getItem('soda-lora-layout-v1')==='split'?'split':'grid';}catch{return 'grid';}})();
+  const state={captionAssist: null, nodes:[],catalog:[],loras:[],modelsCatalog:[],models:[],tasks:[],taskTimer:null,taskLoading:null,endpoints:[],discoveredEndpointModels:[],verifiedEndpointBaseUrl:'',verifiedEndpointApiKey:'',editingEndpointId:'',endpointModelQuery:'',endpointDirty:false,remoteView:'tasks',showAllTasks:false,loraQuery:'',loraRoot:'',loraCategory:'',loraPage:1,loraLayout:savedLoraLayout,modelQuery:'',modelType:'',modelFolder:'',modelPage:1,collapsedLoraRoots:new Set(),collapsedModelTypes:new Set(),loraTreeReady:false,modelTreeReady:false,loraLoaded:false,modelLoaded:false,previewAsset:null,previewKind:'',previewIndex:0};
   const remoteStateLabels={ready:'共享目录已就绪',mount_missing:'共享目录未挂载',mount_ready_bridge_unprepared:'需要创建任务文件夹',bridge_read_only:'共享目录不可写',not_configured:'尚未配置'};
   async function api(url,options={}) { const response=await fetch(url,options); const payload=await response.json().catch(()=>({})); if(!response.ok) throw new Error(payload.detail||`请求失败: ${response.status}`); return payload; }
   function setRemoteTabCount(view,count) { const target=$(`[data-remote-view="${view}"] .remote-section-tab-count`); if(target) target.textContent=String(count); }
@@ -294,9 +295,21 @@ REMOTE_SCRIPT = r"""
   function loraTreeData() { const roots=new Map(); state.catalog.forEach(item=>{ const location=loraLocation(item),rootKey=loraKey(location.root),categoryKey=loraKey(location.category); if(!roots.has(rootKey)) roots.set(rootKey,{key:rootKey,label:location.root,count:0,categories:new Map()}); const root=roots.get(rootKey); root.count+=1; if(!root.categories.has(categoryKey)) root.categories.set(categoryKey,{key:categoryKey,label:location.category,count:0}); root.categories.get(categoryKey).count+=1; }); return [...roots.values()].sort((a,b)=>a.label.localeCompare(b.label,'zh-CN',{numeric:true,sensitivity:'base'})).map(root=>({...root,categories:[...root.categories.values()].sort((a,b)=>a.label.localeCompare(b.label,'zh-CN',{numeric:true,sensitivity:'base'}))})); }
   function renderLoraTree() { const allActive=!state.loraRoot,tree=loraTreeData(); $('#remoteLoraTree').innerHTML=`<li class="remote-tree-row"><button class="remote-tree-filter remote-tree-all ${allActive?'active':''}" type="button" data-lora-root="" data-lora-category=""><span>全部 LoRA</span><small>${state.catalog.length}</small></button></li>`+tree.map(root=>{ const collapsed=state.collapsedLoraRoots.has(root.key),rootActive=state.loraRoot===root.key&&!state.loraCategory; return `<li class="remote-tree-root"><div class="remote-tree-row"><button class="remote-tree-toggle" type="button" data-lora-tree-toggle="${escapeHtml(root.key)}" aria-label="${collapsed?'展开':'收起'} ${escapeHtml(root.label)}" aria-expanded="${!collapsed}">${collapsed?'＋':'−'}</button><button class="remote-tree-filter ${rootActive?'active':''}" type="button" data-lora-root="${escapeHtml(root.key)}" data-lora-category=""><span>${escapeHtml(root.label)}</span><small>${root.count}</small></button></div><ul class="remote-tree-children" ${collapsed?'hidden':''}>${root.categories.map(category=>`<li><button class="remote-tree-filter ${state.loraRoot===root.key&&state.loraCategory===category.key?'active':''}" type="button" data-lora-root="${escapeHtml(root.key)}" data-lora-category="${escapeHtml(category.key)}"><span>${escapeHtml(category.label)}</span><small>${category.count}</small></button></li>`).join('')}</ul></li>`; }).join(''); }
   function civitaiLink(item) { return item.source_url?`<a class="remote-source-link" href="${escapeHtml(item.source_url)}" target="_blank" rel="noreferrer">查看 Civitai / 提示词 ↗</a>`:''; }
-  function loraCard(item) { const tags=(item.tags||[]).slice(0,12).map(tag=>window.displayCanonicalTag?.(tag)||tag),location=loraLocation(item),previews=item.preview_urls||[],visual=previews.length?`<button class="remote-lora-preview" type="button" data-lora-preview="${escapeHtml(item.lora_id)}" aria-label="查看 ${escapeHtml(item.name)} 的 ${previews.length} 张视觉参照"><img src="${escapeHtml(previews[0])}" alt="${escapeHtml(item.name)} 预览图" loading="lazy"><span class="remote-lora-preview-count">${previews.length} 张</span></button>`:'<div class="remote-lora-placeholder">暂无本地预览图</div>'; return `<article class="remote-lora-card">${visual}<span class="remote-lora-breadcrumb">${escapeHtml(location.root)} / ${escapeHtml(location.category)}</span><span class="section-label">${escapeHtml(item.model_family||'未识别')}</span><h3>${escapeHtml(item.name)}</h3><p>${escapeHtml(item.relative_path)}<br>适用底模：${escapeHtml(item.base_model||'未标注')}<br>触发词：${escapeHtml((item.trigger_words||[]).join(', ')||'未标注')}<br>标签：${escapeHtml(tags.join(', ')||'未标注')}</p>${civitaiLink(item)}</article>`; }
+  function loraCard(item) {
+    const tags=(item.tags||[]).slice(0,10).map(tag=>window.displayCanonicalTag?.(tag)||tag),location=loraLocation(item),previews=item.preview_urls||[],triggers=(item.trigger_words||[]).filter(Boolean),version=item.metadata?.civitai_version_name||'',sizeText=item.size_bytes?formatModelSize(item.size_bytes):'';
+    const visual=previews.length?`<button class="remote-lora-preview" type="button" data-lora-preview="${escapeHtml(item.lora_id)}" aria-label="查看 ${escapeHtml(item.name)} 的详情与 ${previews.length} 张预览"><img src="${escapeHtml(previews[0])}" alt="${escapeHtml(item.name)} 预览图" loading="lazy"><span class="remote-lora-preview-count">${previews.length} 张</span></button>`:`<button class="remote-lora-placeholder" type="button" data-lora-preview="${escapeHtml(item.lora_id)}">暂无预览图 · 查看详情</button>`;
+    const triggerChips=triggers.length?`<div class="remote-lora-trigger-list">${triggers.slice(0,8).map(word=>`<span class="remote-lora-trigger-chip" data-i18n-ignore>${escapeHtml(word)}</span>`).join('')}${triggers.length>8?`<span class="remote-lora-trigger-more">+${triggers.length-8}</span>`:''}</div>`:'<span class="remote-lora-muted-inline">无固定触发词</span>';
+    const tagChips=tags.length?`<div class="remote-lora-tag-list">${tags.map(tag=>`<span class="remote-lora-tag-chip">${escapeHtml(tag)}</span>`).join('')}</div>`:'';
+    return `<article class="remote-lora-card"><div class="remote-lora-media">${visual}</div><div class="remote-lora-info"><div class="remote-lora-top-meta"><span class="remote-lora-breadcrumb">${escapeHtml(location.root)} / ${escapeHtml(location.category)}</span><span class="section-label">${escapeHtml(item.base_model||item.model_family||'未识别')}</span>${sizeText?`<span class="remote-lora-size-badge" data-i18n-ignore>${escapeHtml(sizeText)}</span>`:''}</div><h3 data-lora-preview="${escapeHtml(item.lora_id)}" role="button" tabindex="0">${escapeHtml(item.name)}</h3>${version?`<p class="remote-lora-version-line" data-i18n-ignore>${escapeHtml(version)}</p>`:''}<p class="remote-lora-path-line" data-i18n-ignore title="${escapeHtml(item.relative_path)}">${escapeHtml(item.relative_path)}</p><div class="remote-lora-meta-block"><span class="remote-lora-field-label">触发词</span>${triggerChips}</div>${tagChips?`<div class="remote-lora-meta-block"><span class="remote-lora-field-label">标签</span>${tagChips}</div>`:''}<div class="remote-lora-card-actions"><button type="button" class="remote-lora-use-btn" data-lora-add-workbench="${escapeHtml(item.lora_id)}">+ 挂到创作台</button>${triggers.length?`<button type="button" class="remote-lora-copy-btn" data-lora-copy-trigger="${escapeHtml(item.lora_id)}">复制触发词</button>`:''}<button type="button" class="remote-lora-detail-btn" data-lora-preview="${escapeHtml(item.lora_id)}">详情</button>${civitaiLink(item)}</div></div></article>`;
+  }
+  function applyLoraLayout(layout) {
+    state.loraLayout=layout==='split'?'split':'grid';
+    try{localStorage.setItem('soda-lora-layout-v1',state.loraLayout);}catch{}
+    const grid=$('#remoteLoraGrid'); if(grid) grid.dataset.layout=state.loraLayout;
+    document.querySelectorAll('#remoteLoraViewSwitch [data-lora-layout]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.loraLayout===state.loraLayout)));
+  }
   function filterLoras() { const needle=loraKey(state.loraQuery); state.loras=state.catalog.filter(item=>{ const location=loraLocation(item); if(state.loraRoot&&loraKey(location.root)!==state.loraRoot) return false; if(state.loraCategory&&loraKey(location.category)!==state.loraCategory) return false; if(!needle) return true; const searchable=[item.name,item.relative_path,item.base_model,item.model_family,item.source_url,item.metadata?.civitai_model_id,item.metadata?.civitai_version_id,...(item.trigger_words||[]),...(item.tags||[])].join(' ').toLocaleLowerCase(); return searchable.includes(needle); }); }
-  function renderLoras(resetPage=false) { filterLoras(); renderLoraTree(); if(resetPage) state.loraPage=1; const pageSize=catalogPageSize(),pageCount=Math.max(1,Math.ceil(state.loras.length/pageSize)); state.loraPage=Math.min(Math.max(state.loraPage,1),pageCount); const start=(state.loraPage-1)*pageSize,pageItems=state.loras.slice(start,start+pageSize),tree=loraTreeData(),root=tree.find(item=>item.key===state.loraRoot),category=root?.categories.find(item=>item.key===state.loraCategory),path=[root?.label,category?.label].filter(Boolean).join(' / ')||'全部目录',query=state.loraQuery?` · 搜索“${state.loraQuery}”`:''; $('#remoteLoraResultStatus').textContent=`${path}${query} · ${state.loras.length?`显示 ${start+1}–${start+pageItems.length} / `:''}${state.loras.length} 个`; $('#remoteLoraResetPath').hidden=!state.loraRoot&&!state.loraQuery; updateCatalogPagination('lora',state.loraPage,pageCount,state.loras.length); $('#remoteLoraGrid').innerHTML=pageItems.length?pageItems.map(loraCard).join(''):state.catalog.length?'<div class="remote-empty"><strong>当前筛选没有结果</strong><span>可以切换左侧目录，或清除搜索条件。</span></div>':'<div class="remote-empty"><strong>还没有收到 Windows 的 LoRA 清单</strong><span>保持 Worker 与 ComfyUI 运行，点击“更新清单”；资料库只保存清单，不复制模型文件。</span></div>'; }
+  function renderLoras(resetPage=false) { applyLoraLayout(state.loraLayout); filterLoras(); renderLoraTree(); if(resetPage) state.loraPage=1; const pageSize=catalogPageSize(),pageCount=Math.max(1,Math.ceil(state.loras.length/pageSize)); state.loraPage=Math.min(Math.max(state.loraPage,1),pageCount); const start=(state.loraPage-1)*pageSize,pageItems=state.loras.slice(start,start+pageSize),tree=loraTreeData(),root=tree.find(item=>item.key===state.loraRoot),category=root?.categories.find(item=>item.key===state.loraCategory),path=[root?.label,category?.label].filter(Boolean).join(' / ')||'全部目录',query=state.loraQuery?` · 搜索“${state.loraQuery}”`:''; $('#remoteLoraResultStatus').textContent=`${path}${query} · ${state.loras.length?`显示 ${start+1}–${start+pageItems.length} / `:''}${state.loras.length} 个`; $('#remoteLoraResetPath').hidden=!state.loraRoot&&!state.loraQuery; updateCatalogPagination('lora',state.loraPage,pageCount,state.loras.length); $('#remoteLoraGrid').innerHTML=pageItems.length?pageItems.map(loraCard).join(''):state.catalog.length?'<div class="remote-empty"><strong>当前筛选没有结果</strong><span>可以切换左侧目录，或清除搜索条件。</span></div>':'<div class="remote-empty"><strong>还没有收到 Windows 的 LoRA 清单</strong><span>保持 Worker 与 ComfyUI 运行，点击“更新清单”；资料库只保存清单，不复制模型文件。</span></div>'; }
   let remoteInit=null;
   async function loadNodes() { state.nodes=await api('/api/remote-nodes'); state.nodesLoaded=true; const primary=state.nodes.find(item=>item.node_id==='compute-5060ti')||state.nodes.find(item=>item.role==='compute_5060ti'); if(primary?.label) window.setPromptHubDeviceName?.(primary.label); renderNodes(); }
   function scheduleTaskPoll() { clearTimeout(state.taskTimer); const active=state.tasks.some(item=>['recorded','queued','running','returned'].includes(item.status)),delay=active?1500:5000; state.taskTimer=setTimeout(()=>{ if(document.hidden||$('#remotePage').hidden||state.remoteView!=='tasks') return scheduleTaskPoll(); loadTasks().catch(error=>{ $('#remoteTaskSummary').textContent=`暂时无法刷新任务：${error.message}；正在重试。`; scheduleTaskPoll(); }); },delay); }
@@ -328,9 +341,11 @@ REMOTE_SCRIPT = r"""
         }).catch(error=>{
           if(state.catalog===catalog&&!state.loraTranslation&&state.loraLabelEpoch===labelEpoch) $('#remoteLoraTranslationStatus').textContent=`词典与缓存读取失败：${error.message}；清单仍可浏览，未翻译标签保留英文。`;
         });
+        return catalog;
       } catch(error) {
         $('#remoteLoraStatus').textContent=`清单读取失败：${error.message}。点击“重新读取清单”重试。`;
         if(!state.loraLoaded) $('#remoteLoraResultStatus').textContent='清单未能加载，不是在等待翻译。';
+        return null;
       } finally {
         $('#remoteLoraReload').disabled=false;
         state.loraLoading=null;
@@ -435,9 +450,74 @@ REMOTE_SCRIPT = r"""
   async function deleteEndpoint(endpointId) { if(!confirm('确定删除这个模型服务端点吗？全站模型下拉列表会移除它启用的模型。')) return; await api(`/api/model-endpoints/${encodeURIComponent(endpointId)}`,{method:'DELETE'}); if(state.editingEndpointId===endpointId) clearEndpointForm(); $('#endpointEditorMessage').textContent='模型服务端点已删除。'; await loadEndpoints(); }
   async function loadCatalogCounts() { const [loras,models]=await Promise.all([api('/api/windows-loras/status'),api('/api/windows-models/status')]); setRemoteTabCount('loras',loras.count||0); setRemoteTabCount('models',models.count||0); }
   async function ensureRemoteViewData(view) { if(view==='tasks') return; if(view==='loras'&&!state.loraLoaded) await loadLoras(); if(view==='models'&&!state.modelLoaded) await loadModels(); }
-  function openAssetPreviews(item,label) { const dialog=$('#remotePreviewDialog'); if(!item||(item.preview_urls||[]).length===0) return; $('#remotePreviewTitle').textContent=item.name; $('#remotePreviewMeta').textContent=`${item.relative_path} · ${(item.preview_urls||[]).length} 张本机缓存${label}`; $('#remotePreviewGallery').innerHTML=item.preview_urls.map((url,index)=>`<a href="${escapeHtml(url)}" target="_blank" rel="noreferrer" title="在新窗口打开原图"><img src="${escapeHtml(url)}" alt="${escapeHtml(item.name)} ${escapeHtml(label)} ${index+1}" loading="lazy"></a>`).join(''); dialog.showModal(); }
-  function openLoraPreviews(loraId) { openAssetPreviews(state.catalog.find(value=>value.lora_id===loraId),'LoRA 视觉参照'); }
-  function openModelPreviews(assetId) { openAssetPreviews(state.modelsCatalog.find(value=>value.asset_id===assetId),'底模示例图'); }
+  function copyPlainText(text, btn) {
+    if(!text) return;
+    navigator.clipboard.writeText(text).catch(()=>{ const ta=document.createElement('textarea'); ta.value=text; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); });
+    if(btn) { const prev=btn.textContent; btn.textContent='已复制'; btn.dataset.copied='true'; setTimeout(()=>{ if(btn.isConnected){ btn.textContent=prev; delete btn.dataset.copied; } },1100); }
+  }
+  function renderPreviewStage() {
+    const item=state.previewAsset, urls=item?.preview_urls||[];
+    const idx=Math.min(Math.max(state.previewIndex,0),Math.max(0,urls.length-1));
+    state.previewIndex=idx;
+    const gallery=$('#remotePreviewGallery'), thumbs=$('#remotePreviewThumbs'), info=$('#remotePreviewStageInfo'), orig=$('#remotePreviewOriginal');
+    if(urls.length) {
+      const currentUrl=urls[idx];
+      gallery.innerHTML=`<a class="remote-preview-stage-link" href="${escapeHtml(currentUrl)}" target="_blank" rel="noreferrer" title="在新窗口打开原图"><img src="${escapeHtml(currentUrl)}" alt="${escapeHtml(item.name)} 预览 ${idx+1}"></a>`;
+      info.textContent=`${urls.length>1?`第 ${idx+1} / ${urls.length} 张 · `:''}${item.preview_relative_paths?.[idx]||item.relative_path||''}`;
+      orig.href=currentUrl; orig.hidden=false;
+    } else {
+      gallery.innerHTML='<div class="remote-preview-stage-empty"><span>暂无本地预览图</span><small>可在右侧查看并复制模型与触发词数据</small></div>';
+      info.textContent=item?.relative_path||'';
+      orig.hidden=true;
+    }
+    if(urls.length>1) {
+      thumbs.hidden=false;
+      thumbs.innerHTML=urls.map((url,i)=>`<button type="button" class="remote-preview-thumb${i===idx?' is-active':''}" data-preview-idx="${i}" aria-label="查看第 ${i+1} 张"><img src="${escapeHtml(url)}" alt=""></button>`).join('');
+    } else {
+      thumbs.hidden=true;
+      thumbs.innerHTML='';
+    }
+  }
+  function openAssetPreviews(item,kind) {
+    const dialog=$('#remotePreviewDialog');
+    if(!item) return;
+    state.previewAsset=item; state.previewKind=kind; state.previewIndex=0;
+    const isLora=kind==='lora', meta=item.metadata||{}, triggers=(item.trigger_words||[]).filter(Boolean), tags=(item.tags||[]).map(tag=>window.displayCanonicalTag?.(tag)||tag);
+    const modDate=(meta.modified_at||item.modified_at||'').slice(0,10);
+    $('#remotePreviewKicker').textContent=isLora?'LORA INSPECTOR':'MODEL INSPECTOR';
+    $('#remotePreviewTitle').textContent=item.name;
+    $('#remotePreviewMeta').textContent=[meta.civitai_version_name||'', item.relative_path].filter(Boolean).join(' · ');
+    renderPreviewStage();
+    const specs=[];
+    if(isLora) {
+      specs.push(['适用底模', item.base_model||item.model_family||'未标注']);
+      specs.push(['文件大小', item.size_bytes?formatModelSize(item.size_bytes):'未知']);
+      specs.push(['更新日期', modDate||'未知']);
+      specs.push(['ComfyUI 可见', meta.comfyui_visible===false?'否':'已就绪']);
+      if(meta.civitai_model_id) specs.push(['Civitai ID', `${meta.civitai_model_id}${meta.civitai_version_id?` / v${meta.civitai_version_id}`:''}`]);
+      if(item.sha256) specs.push(['SHA256', String(item.sha256).slice(0,12)]);
+    } else {
+      specs.push(['资产类型', modelTypeLabels[item.asset_type]||item.asset_type||'未分类']);
+      specs.push(['模型族', item.model_family||'未标注']);
+      specs.push(['文件大小', item.size_bytes?formatModelSize(item.size_bytes):'未知']);
+      specs.push(['更新日期', modDate||'未知']);
+      if(item.root_id) specs.push(['目录源', item.root_id]);
+      if(item.sha256) specs.push(['SHA256', String(item.sha256).slice(0,12)]);
+    }
+    const specsHtml=`<section class="rp-section"><div class="rp-section-head"><h4>基础参数</h4></div><dl class="rp-spec-grid">${specs.map(([k,v])=>`<div><dt>${escapeHtml(k)}</dt><dd data-i18n-ignore title="${escapeHtml(v)}">${escapeHtml(v)}</dd></div>`).join('')}</dl></section>`;
+    const triggersHtml=isLora?`<section class="rp-section"><div class="rp-section-head"><h4>触发词${triggers.length?` (${triggers.length})`:''}</h4>${triggers.length?'<button type="button" class="rp-mini-btn" data-rp-copy-all-triggers>复制全部</button>':''}</div>${triggers.length?`<div class="rp-chip-list">${triggers.map(word=>`<button type="button" class="rp-trigger-pill" data-rp-copy-text="${escapeHtml(word)}" title="点击复制" data-i18n-ignore>${escapeHtml(word)}</button>`).join('')}</div>`:'<p class="rp-muted">此 LoRA 未声明固定触发词，挂载后可直接生图。</p>'}</section>`:'';
+    const tagsHtml=tags.length?`<section class="rp-section"><div class="rp-section-head"><h4>标签 (${tags.length})</h4></div><div class="rp-chip-list">${tags.map(tag=>`<span class="rp-tag-pill">${escapeHtml(tag)}</span>`).join('')}</div></section>`:'';
+    const notesHtml=item.notes?`<section class="rp-section"><div class="rp-section-head"><h4>说明与备注</h4></div><p class="rp-notes">${escapeHtml(item.notes)}</p></section>`:'';
+    const fileHtml=`<section class="rp-section"><div class="rp-section-head"><h4>文件路径</h4><button type="button" class="rp-mini-btn" data-rp-copy-text="${escapeHtml(item.relative_path||'')}">复制路径</button></div><code class="rp-path-box" data-i18n-ignore>${escapeHtml(item.relative_path||'')}</code>${meta.metadata_sidecar_name?`<p class="rp-sidecar-note" data-i18n-ignore>元数据文件：${escapeHtml(meta.metadata_sidecar_name)}</p>`:''}</section>`;
+    $('#remotePreviewInspectorBody').innerHTML=specsHtml+triggersHtml+tagsHtml+notesHtml+fileHtml;
+    const footActions=[];
+    if(isLora) footActions.push(`<button type="button" class="rp-primary-btn" data-rp-add-workbench="${escapeHtml(item.lora_id)}">+ 挂到创作台</button>`);
+    if(item.source_url) footActions.push(`<a class="rp-secondary-btn" href="${escapeHtml(item.source_url)}" target="_blank" rel="noreferrer">查看 Civitai ↗</a>`);
+    $('#remotePreviewInspectorFoot').innerHTML=footActions.join('');
+    dialog.showModal();
+  }
+  function openLoraPreviews(loraId) { openAssetPreviews(state.catalog.find(value=>value.lora_id===loraId),'lora'); }
+  function openModelPreviews(assetId) { openAssetPreviews(state.modelsCatalog.find(value=>value.asset_id===assetId),'model'); }
   function payload(card,node) { return {label:card.querySelector('[data-node-field="label"]').value.trim(),role:node.role,host:card.querySelector('[data-node-field="host"]').value.trim(),smb_mount:card.querySelector('[data-node-field="smb_mount"]').value.trim()||(card.querySelector('[data-node-field="smb_share"]').value.trim()?'/Volumes/'+card.querySelector('[data-node-field="smb_share"]').value.trim():''),smb_share:card.querySelector('[data-node-field="smb_share"]').value.trim(),enabled:card.querySelector('[data-node-field="enabled"]').checked,capabilities:node.capabilities||[],notes:''}; }
   function renderDiagnostic(card,result) { const message=card.querySelector('[data-remote-message]'),badge=card.querySelector('[data-remote-state]'),version=card.querySelector('[data-remote-worker-version]'),compatibility=result.worker_compatibility||{},compatibilityState=compatibility.state||'not_checked'; badge.textContent=compatibilityState==='incompatible'?'Worker 需要更新':result.worker_ready?'上次自检通过 · 正在确认在线状态':remoteStateLabels[result.state]||'状态待确认'; badge.className=`remote-state ${compatibilityState==='incompatible'?'incompatible':result.state}`; message.textContent=compatibilityState==='incompatible'?'共享目录连接正常，但当前 Worker 无法与本版通信。更新 Worker 后请重新检查。':result.worker_ready?`历史自检记录（不代表当前在线）：Python / ${result.worker_status?.python||'未知'} · 设备 / ${result.worker_status?.hostname||'未知'}`:result.state==='ready'?'共享目录已就绪；等待 Windows 运行“1-先自检.bat”。':result.state==='mount_missing'?'Mac 还看不到这个 SMB 目录。请先在 Finder 连接服务器并挂载。':result.state==='mount_ready_bridge_unprepared'?'SMB 已挂载；可以建立五个交付目录。':result.state==='bridge_read_only'?'共享目录当前不可写，请检查 Windows 共享权限。':result.state==='not_configured'?'尚未填写主机地址和 SMB 挂载路径。':'当前状态需要进一步检查。'; version.className=`remote-worker-compatibility ${compatibilityState}`; version.textContent=compatibility.message||'Worker 版本尚未检查。'; }
   async function diagnoseNode(card,nodeId) { const message=card.querySelector('[data-remote-message]'),badge=card.querySelector('[data-remote-state]'); badge.textContent='正在检查'; badge.className='remote-state'; message.textContent='正在检查共享目录与 Windows Worker 状态…'; try { const result=await api(`/api/remote-nodes/${encodeURIComponent(nodeId)}/diagnostics`,{signal:AbortSignal.timeout(15000)}); renderDiagnostic(card,result); return result; } catch(error) { badge.textContent='暂时无法检查'; badge.className='remote-state failed'; message.textContent=`暂时无法检查设备：${['TimeoutError','AbortError'].includes(error.name)?'检查超时，请确认共享目录可访问后重试。':error.message}`; return null; } }
@@ -556,21 +636,108 @@ REMOTE_SCRIPT = r"""
   $('#remoteLoraSearch').addEventListener('submit',event=>{ event.preventDefault(); state.loraQuery=$('#remoteLoraQuery').value.trim(); renderLoras(true); });
   $('#remoteLoraTree').addEventListener('click',event=>{ const toggle=event.target.closest('[data-lora-tree-toggle]'); if(toggle) { const key=toggle.dataset.loraTreeToggle; if(state.collapsedLoraRoots.has(key)) state.collapsedLoraRoots.delete(key); else state.collapsedLoraRoots.add(key); renderLoraTree(); return; } const filter=event.target.closest('[data-lora-root]'); if(!filter) return; state.loraRoot=filter.dataset.loraRoot||''; state.loraCategory=filter.dataset.loraCategory||''; if(state.loraRoot) state.collapsedLoraRoots.delete(state.loraRoot); renderLoras(true); });
   $('#remoteLoraPagination').addEventListener('click',event=>{ const button=event.target.closest('[data-lora-page]'); if(!button) return; state.loraPage+=button.dataset.loraPage==='next'?1:-1; renderLoras(); });
-  $('#remoteLoraGrid').addEventListener('click',event=>{ const button=event.target.closest('[data-lora-preview]'); if(button) openLoraPreviews(button.dataset.loraPreview); });
+  $('#remoteLoraGrid').addEventListener('click',event=>{
+    const add=event.target.closest('[data-lora-add-workbench]');
+    if(add) {
+      const item=state.catalog.find(row=>row.lora_id===add.dataset.loraAddWorkbench);
+      if(item&&window.SodaWorkbench?.addLoraToWorkbench) window.SodaWorkbench.addLoraToWorkbench(item);
+      return;
+    }
+    const copy=event.target.closest('[data-lora-copy-trigger]');
+    if(copy) {
+      const item=state.catalog.find(row=>row.lora_id===copy.dataset.loraCopyTrigger);
+      const text=(item?.trigger_words||[]).join(', ');
+      if(text) navigator.clipboard.writeText(text).then(()=>{ const prev=copy.textContent; copy.textContent='已复制'; setTimeout(()=>{ copy.textContent=prev; },1200); }).catch(()=>{});
+      return;
+    }
+    const button=event.target.closest('[data-lora-preview]');
+    if(button) openLoraPreviews(button.dataset.loraPreview);
+  });
   $('#remoteModelGrid').addEventListener('click',event=>{ const button=event.target.closest('[data-model-preview]'); if(button) openModelPreviews(button.dataset.modelPreview); });
+  $('#remoteLoraViewSwitch')?.addEventListener('click',event=>{ const btn=event.target.closest('[data-lora-layout]'); if(btn) applyLoraLayout(btn.dataset.loraLayout); });
   $('#remotePreviewClose').addEventListener('click',()=>$('#remotePreviewDialog').close());
-  $('#remotePreviewDialog').addEventListener('click',event=>{ if(event.target===$('#remotePreviewDialog')) $('#remotePreviewDialog').close(); });
+  $('#remotePreviewDialog').addEventListener('click',event=>{
+    if(event.target===$('#remotePreviewDialog')) { $('#remotePreviewDialog').close(); return; }
+    const thumb=event.target.closest('[data-preview-idx]');
+    if(thumb) { state.previewIndex=Number(thumb.dataset.previewIdx)||0; renderPreviewStage(); return; }
+    const copyAll=event.target.closest('[data-rp-copy-all-triggers]');
+    if(copyAll) { copyPlainText((state.previewAsset?.trigger_words||[]).filter(Boolean).join(', '), copyAll); return; }
+    const copyOne=event.target.closest('[data-rp-copy-text]');
+    if(copyOne) { copyPlainText(copyOne.dataset.rpCopyText||'', copyOne); return; }
+    const addBtn=event.target.closest('[data-rp-add-workbench]');
+    if(addBtn&&state.previewAsset&&window.SodaWorkbench?.addLoraToWorkbench) {
+      window.SodaWorkbench.addLoraToWorkbench(state.previewAsset);
+      $('#remotePreviewDialog').close();
+    }
+  });
   function clearLoraFilters() { state.loraQuery=''; state.loraRoot=''; state.loraCategory=''; $('#remoteLoraQuery').value=''; renderLoras(true); }
   $('#remoteLoraClear').addEventListener('click',clearLoraFilters);
   $('#remoteLoraResetPath').addEventListener('click',clearLoraFilters);
-  $('#remoteLoraSync').addEventListener('click',event=>{ const button=event.currentTarget; if(!confirm(`从 ${deviceName()} 读取 LoRA 名称、附加信息和预览图？不会读取或复制模型文件。`)) return; button.disabled=true; api('/api/remote-nodes/compute-5060ti/lora-catalog/sync',{method:'POST'}).then(()=>{ alert('更新任务已发送。可以回到“任务状态”查看进度。'); return loadTasks(); }).catch(error=>alert(error.message)).finally(()=>button.disabled=false); });
+  async function syncCatalogLive(kind, button) {
+    const isLora = kind === 'loras';
+    const title = isLora ? '同步 LoRA 清单' : '同步底模清单';
+    const syncPath = isLora ? '/api/remote-nodes/compute-5060ti/lora-catalog/sync' : '/api/remote-nodes/compute-5060ti/model-catalog/sync';
+    const importSuffix = isLora ? 'import-lora-catalog' : 'import-model-catalog';
+    const tracker = window.SodaActivity?.start({title, detail: '正在发送同步请求到本机 Worker…', percent: 15});
+    async function reloadCatalog() {
+      if (!isLora) return loadModels($('#remoteModelQuery').value.trim());
+      if (state.loraLoading) await state.loraLoading;
+      const catalog = await loadLoras($('#remoteLoraQuery').value.trim());
+      if (!catalog) throw new Error($('#remoteLoraStatus').textContent);
+    }
+    button.disabled = true;
+    try {
+      const created = await api(syncPath, {method: 'POST'});
+      const taskId = created?.task_id;
+      if (!taskId) {
+        throw new Error('同步未返回任务编号，请检查设备连接。');
+      }
+      tracker?.update({detail: '本机 Worker 正在扫描清单（不复制模型文件）…', percent: 40});
+      const deadline = Date.now() + 75000;
+      let readyTask = null;
+      while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 1200));
+        const task = await api('/api/remote-nodes/compute-5060ti/tasks/'+encodeURIComponent(taskId)).catch(() => null);
+        const found = task?.summary;
+        if (!found) continue;
+        if (['failed','canceled'].includes(found.result_status) || found.status === 'dismissed') {
+          throw new Error(found.error || '同步任务失败、取消或已忽略');
+        } else if (found.status === 'running') {
+          tracker?.update({detail: '正在读取目录与示例图元数据…', percent: 62});
+        } else if (found.status === 'returned' || found.status === 'completed') {
+          readyTask = found;
+          break;
+        } else if (found.status === 'failed' || found.status === 'canceled') {
+          throw new Error(found.error || '同步任务失败或被取消');
+        }
+      }
+      if (!readyTask) {
+        tracker?.fail('等待清单回传超时，请到设备任务中检查并接收结果。');
+        return;
+      }
+      tracker?.update({detail: '正在自动导入最新清单并刷新列表…', percent: 85});
+      let countText = '';
+      if (readyTask.status === 'returned') {
+        const imported = await api(`/api/remote-nodes/compute-5060ti/tasks/${encodeURIComponent(taskId)}/${importSuffix}`, {method: 'POST'});
+        countText = `${imported.count || 0} 个${isLora ? ' LoRA' : '模型'}`;
+      }
+      await reloadCatalog();
+      await loadTasks().catch(() => {});
+      tracker?.done(countText ? `已同步并更新 ${countText}` : '清单已同步并刷新');
+    } catch (error) {
+      tracker?.fail(error.message || '同步失败');
+    } finally {
+      button.disabled = false;
+    }
+  }
+  $('#remoteLoraSync').addEventListener('click', event => { void syncCatalogLive('loras', event.currentTarget); });
   $('#remoteModelSearch').addEventListener('submit',event=>{ event.preventDefault(); state.modelQuery=$('#remoteModelQuery').value.trim(); renderModels(true); });
   $('#remoteModelTree').addEventListener('click',event=>{ const toggle=event.target.closest('[data-model-tree-toggle]'); if(toggle) { const key=toggle.dataset.modelTreeToggle; if(state.collapsedModelTypes.has(key)) state.collapsedModelTypes.delete(key); else state.collapsedModelTypes.add(key); renderModelTree(); return; } const filter=event.target.closest('[data-model-type]'); if(!filter) return; state.modelType=filter.dataset.modelType||''; state.modelFolder=filter.dataset.modelFolder||''; if(state.modelType) state.collapsedModelTypes.delete(state.modelType); renderModels(true); });
   $('#remoteModelPagination').addEventListener('click',event=>{ const button=event.target.closest('[data-model-page]'); if(!button) return; state.modelPage+=button.dataset.modelPage==='next'?1:-1; renderModels(); });
   function clearModelFilters() { state.modelQuery=''; state.modelType=''; state.modelFolder=''; $('#remoteModelQuery').value=''; renderModels(true); }
   $('#remoteModelClear').addEventListener('click',clearModelFilters);
   $('#remoteModelResetPath').addEventListener('click',clearModelFilters);
-  $('#remoteModelSync').addEventListener('click',event=>{ const button=event.currentTarget; if(!confirm(`从 ${deviceName()} 读取六类模型的名称、来源和同名示例图？不会读取或复制模型文件。`)) return; button.disabled=true; api('/api/remote-nodes/compute-5060ti/model-catalog/sync',{method:'POST'}).then(()=>{ alert('更新任务已发送。可以回到“任务状态”查看进度。'); return loadTasks(); }).catch(error=>alert(error.message)).finally(()=>button.disabled=false); });
+  $('#remoteModelSync').addEventListener('click', event => { void syncCatalogLive('models', event.currentTarget); });
   $('#remoteEndpointPresets').addEventListener('click',event=>{ const button=event.target.closest('[data-endpoint-preset]'); if(!button) return; clearEndpointForm(); $('#endpointProvider').value=button.dataset.endpointPreset; $('#endpointLabel').value=button.dataset.label; $('#endpointBaseUrl').value=button.dataset.baseUrl; document.querySelectorAll('[data-endpoint-preset]').forEach(item=>item.classList.toggle('active',item===button)); $('#endpointEditorMessage').textContent='已填入预设值；保存前可继续修改，点击拉取模型不会直接保存。'; updateEndpointSaveButtons(); });
   ['#endpointBaseUrl','#endpointApiKey'].forEach(selector=>$(selector).addEventListener('input',()=>{ updateEndpointSaveButtons(); if(state.discoveredEndpointModels.length&&!endpointConfigurationIsVerified()) $('#endpointEditorMessage').textContent='端点信息有变化，请重新拉取模型；当前列表会保留到拉取成功。'; }));
   $('#captionAssistSave').addEventListener('click',()=>saveCaptionAssist($('#captionAssistModel').value));
@@ -597,6 +764,61 @@ REMOTE_SCRIPT = r"""
   });
   window.addEventListener('tag-language-change',()=>{ if(state.loraLoaded) renderLoras(false); });
   window.ensureRemoteDevices=ensure;
+  window.SodaRemoteCatalog={
+    ensureLoras:()=>state.loraLoaded?Promise.resolve(state.catalog):loadLoras(),
+    ensureModels:()=>state.modelLoaded?Promise.resolve(state.modelsCatalog):loadModels(),
+    getLoras:()=>state.catalog,
+    lorasLoaded:()=>state.loraLoaded,
+    getModels:()=>state.modelsCatalog,
+  };
+  let loraHubTab='loras';
+  const loraPanelHome=document.createComment('remote-loras-home');
+  const modelPanelHome=document.createComment('remote-models-home');
+  function restoreRemoteCatalogPanels() {
+    const lp=$('#remoteLoraPanel'), mp=$('#remoteModelPanel');
+    if(loraPanelHome.parentNode&&lp&&lp.parentNode!==loraPanelHome.parentNode) loraPanelHome.after(lp);
+    if(modelPanelHome.parentNode&&mp&&mp.parentNode!==modelPanelHome.parentNode) modelPanelHome.after(mp);
+  }
+  function syncLoraHub(tab=loraHubTab) {
+    loraHubTab=tab;
+    const host=$('#loraHubCatalogHost'), desk=document.querySelector('#loraPage .lora-desk'), help=$('#loraProjectHelp');
+    if(!host||!desk) return;
+    const lp=$('#remoteLoraPanel'), mp=$('#remoteModelPanel');
+    if(lp&&!loraPanelHome.parentNode) lp.before(loraPanelHome);
+    if(mp&&!modelPanelHome.parentNode) mp.before(modelPanelHome);
+    document.querySelectorAll('#loraHubTabs [data-lora-hub-tab]').forEach(btn=>btn.setAttribute('aria-selected',String(btn.dataset.loraHubTab===tab)));
+    if(tab==='projects') {
+      restoreRemoteCatalogPanels();
+      host.hidden=true;
+      desk.hidden=false;
+      if(help) help.hidden=false;
+      return;
+    }
+    desk.hidden=true;
+    if(help) help.hidden=true;
+    host.hidden=false;
+    if(tab==='loras'&&lp) {
+      if(mp&&mp.parentNode===host) modelPanelHome.after(mp);
+      host.appendChild(lp);
+      lp.hidden=false;
+      window.SodaRemoteCatalog.ensureLoras().catch(()=>{});
+    } else if(tab==='models'&&mp) {
+      if(lp&&lp.parentNode===host) loraPanelHome.after(lp);
+      host.appendChild(mp);
+      mp.hidden=false;
+      window.SodaRemoteCatalog.ensureModels().catch(()=>{});
+    }
+  }
+  document.querySelector('#loraHubTabs')?.addEventListener('click',event=>{
+    const btn=event.target.closest('[data-lora-hub-tab]');
+    if(btn) syncLoraHub(btn.dataset.loraHubTab);
+  });
+  new MutationObserver(()=>{
+    const view=document.body.dataset.appView;
+    if(view==='lora') syncLoraHub(loraHubTab);
+    else if(view==='remote') restoreRemoteCatalogPanels();
+  }).observe(document.body,{attributes:true,attributeFilter:['data-app-view']});
+  window.SodaLoraHub={open:tab=>syncLoraHub(tab)};
   setInterval(()=>{ if(!document.hidden && !$('#remotePage').hidden) refreshLiveConnections(); },5000);
 })();
 </script>

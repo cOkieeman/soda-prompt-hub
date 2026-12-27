@@ -168,6 +168,7 @@ INDEX_HTML = INDEX_HTML.replace(
             "nai_compare.css",
             "nai_history.css",
             "prompt_review.css",
+            "first_run.css",
         )
     )
     + "</head>",
@@ -175,6 +176,7 @@ INDEX_HTML = INDEX_HTML.replace(
 )
 INDEX_HTML = INDEX_HTML.replace(
     "</body>",
+    f"<script>{read_web_asset('first_run.js')}</script>"
     f"<script>{read_web_asset('approved_layout.js')}</script>"
     f"<script>{read_web_asset('character_browser.js')}</script></body>",
     1,
@@ -192,6 +194,24 @@ INDEX_HTML = INDEX_HTML.replace(
     "</body>",
     read_web_asset("novelai_account.html")
     + f"<script>{read_web_asset('novelai_account.js')}</script></body>",
+    1,
+)
+_COLUMN_MODULES = ("columns_creation", "columns_library", "columns_workflow", "columns_pages")
+INDEX_HTML = INDEX_HTML.replace(
+    "</head>",
+    f'<style id="sodaColumnsStyle">{read_web_asset("columns.css")}</style>'
+    + "".join(f"<style>{read_web_asset(name + '.css')}</style>" for name in _COLUMN_MODULES)
+    + f'<style id="sodaAtelierStyle">{read_web_asset("soda_atelier.css")}</style>'
+    + f'<style id="sodaMotionStyle">{read_web_asset("soda_motion.css")}</style>'
+    + "</head>",
+    1,
+).replace(
+    "</body>",
+    "".join(
+        f"<script>{read_web_asset(name + '.js')}</script>" for name in ("columns", *_COLUMN_MODULES)
+    )
+    + f'<script>{read_web_asset("activity_dock.js")}</script>'
+    + "</body>",
     1,
 )
 # Legacy action buttons and template strings also receive explicit semantics.

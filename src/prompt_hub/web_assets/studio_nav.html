@@ -1,17 +1,22 @@
     <nav class="app-nav" aria-label="主导航" data-menu-open="false">
-      <button class="app-brand" data-view="home">Soda Prompt Hub<span>本地绘图与数据集</span></button>
+      <button class="app-brand" data-view="creative"><svg class="soda-brand-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="3.5" width="19" height="6.2" rx="2.2" fill="var(--accent-primary, #E05A3F)"/><rect x="2.5" y="13.5" width="10.5" height="6.2" rx="2.2" fill="var(--accent-primary, #E05A3F)" opacity=".82"/><circle cx="18.2" cy="16.6" r="3.4" fill="var(--accent-citrus, #C9D84A)"/></svg><span class="app-brand-name">Soda Prompt Hub</span><span class="app-brand-sub">本地绘图与数据集</span></button>
       <button class="app-nav-toggle" id="appNavToggle" type="button" aria-controls="appNavItems" aria-expanded="false"><span id="appNavCurrent">当前：首页</span><small>打开菜单</small></button>
       <div class="app-nav-items" id="appNavItems">
-        <button class="app-nav-button" data-view="creative">创作台</button>
-        <button class="app-nav-button" data-view="gallery">画廊</button>
-        <button class="app-nav-button" data-view="prompts">提示词库</button>
-        <button class="app-nav-button" data-view="discover">智能检索</button>
-        <button class="app-nav-button" data-view="characters">角色库</button>
-        <button class="app-nav-button" data-view="datasets">数据集</button>
-        <button class="app-nav-button" data-view="tagger">打标器</button>
-        <button class="app-nav-button" data-view="lora">LoRA 项目</button>
-        <details class="app-settings-menu" id="appSettingsMenu"><summary>设置 ▾</summary><div class="app-settings-items">
-        <label class="app-theme-control">外觀<select data-theme-select aria-label="外觀"><option value="dark">深色</option><option value="light">淺色</option><option value="system">跟隨系統</option></select></label>
+        <button class="app-nav-button" data-view="creative"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.3L19.2 10l-5.3 1.9L12 17.2l-1.9-5.3L4.8 10l5.3-1.9L12 3Z"/><path d="M18.5 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/></svg><span>创作台</span></button>
+        <button class="app-nav-button" data-view="gallery"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15.5-5-4.5-6.5 6.5"/></svg><span>画廊</span></button>
+        <button class="app-nav-button" data-view="prompts"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16.5a1.5 1.5 0 0 1-1.5 1.5H6.5A2.5 2.5 0 0 1 4 18.5v-13Z"/><path d="M8 7.5h8M8 11.5h6"/></svg><span>提示词库</span></button>
+        <button class="app-nav-button" data-view="discover"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><span>智能检索</span></button>
+        <button class="app-nav-button" data-view="characters"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 19.5a7 7 0 0 1 14 0"/></svg><span>角色库</span></button>
+        <button class="app-nav-button" data-view="datasets"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V6"/><path d="M4.5 12v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6"/></svg><span>数据集</span></button>
+        <button class="app-nav-button" data-view="tagger"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.2V4.5a1 1 0 0 1 1-1h6.7l8.6 8.6a1.5 1.5 0 0 1 0 2.1l-5.6 5.6a1.5 1.5 0 0 1-2.1 0l-8.6-8.6Z"/><circle cx="8" cy="8" r="1.2"/></svg><span>打标器</span></button>
+        <button class="app-nav-button" data-view="lora"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3.5 7.5 12 12l8.5-4.5L12 3Z"/><path d="M3.5 12.2 12 16.7l8.5-4.5"/><path d="M3.5 16.8 12 21.3l8.5-4.5"/></svg><span>模型与 LoRA</span></button>
+        <div class="app-nav-layout-slot" id="appNavLayoutSlot"></div>
+        <details class="app-settings-menu" id="appSettingsMenu"><summary><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.4 1Z"/></svg><span>设置 ▾</span></summary><div class="app-settings-items">
+        <button class="app-nav-button" type="button" id="replayGuide">新手引导</button>
+        <button class="app-nav-button" type="button" data-view="home" id="aboutHub">关于与资源</button>
+        <label class="app-theme-control">外观<select data-theme-select aria-label="外观"><option value="dark">深色</option><option value="light">浅色</option><option value="system">跟随系统</option></select></label>
+        <label class="app-theme-control app-font-control">字体<select data-font-select aria-label="界面字体"><option value="editorial">人文衬线</option><option value="serif">书卷全衬线</option><option value="modern">现代无衬线</option><option value="system">系统默认</option></select></label>
+        <label class="app-theme-control app-size-control">字号<select data-font-size-select aria-label="界面字号"><option value="compact">紧凑</option><option value="standard">标准</option><option value="large">偏大</option><option value="xlarge">大号</option><option value="xxlarge">超大</option></select></label>
         <button type="button" class="app-nav-button" data-view="settings">圖片 API 與本機工具</button>
         <button class="app-nav-button" data-view="management">资料管理</button>
         <button class="app-nav-button" data-view="remote">设备连接</button>

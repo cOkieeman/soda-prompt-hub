@@ -9,7 +9,7 @@
     let archiveTotal = 0;
     let archiveSearchRun = 0, navigationRun = 0;
     let sourceChangeRun = 0;
-    const archivePageSize = 48;
+    const archivePageSize = 24;
     let remoteDeviceName = __PROMPT_HUB_DEVICE_NAME_JSON__;
     let tagDisplayLanguage = 'zh';
     const tagLabelCache = new Map();
@@ -226,10 +226,15 @@
       // The character view hides this shared sidebar. Populate it even if the
       // initial stats arrive while that view is active.
       const selected = $('#source').value;
+      const isNaiGroup = id => ['nai-recipes', 'nai-whiteboard', 'nai-korean'].includes(id);
+      const naiSources = sources.filter(item => isNaiGroup(item.source_id));
+      const generalSources = sources.filter(item => !isNaiGroup(item.source_id));
+      const renderBtn = item => `<button type="button" class="source-quick-filter" data-source-quick="${escapeHtml(item.source_id)}" aria-pressed="${String(selected === item.source_id)}"><span>${escapeHtml(item.name)}</span><small data-i18n-ignore>${formatNumber(item.entry_count)}</small></button>`;
       $('#sourceQuickFilters').innerHTML = [
-        {source_id:'', name:'全部来源', entry_count:total},
-        ...sources,
-      ].map(item => `<button type="button" class="source-quick-filter" data-source-quick="${escapeHtml(item.source_id)}" aria-pressed="${String(selected === item.source_id)}"><span>${escapeHtml(item.name)}</span><small data-i18n-ignore>${formatNumber(item.entry_count)}</small></button>`).join('');
+        renderBtn({source_id:'', name:'全部来源', entry_count:total}),
+        naiSources.length ? `<div class="source-group-heading">NovelAI 专属库</div>${naiSources.map(renderBtn).join('')}` : '',
+        generalSources.length ? `<div class="source-group-heading">ComfyUI / 通用词库</div>${generalSources.map(renderBtn).join('')}` : '',
+      ].join('');
       $('#sourceQuickFilters').querySelectorAll('[data-source-quick]').forEach(button => button.addEventListener('click', async () => {
         $('#source').value = button.dataset.sourceQuick;
         await handleSourceChange();
@@ -261,6 +266,8 @@
       $('#resultsTitle').textContent = isRecipe ? '画风配方' : '提示词结果';
       $('#query').placeholder = isRecipe ? '查编号、画风词或模型' : '例如：哥特连衣裙、兔耳、逆光';
       globalThis.SodaPromptLibrary?.setRecipeMode(isRecipe ? source : '');
+      if (isRecipe) globalThis.SodaPromptLibrary?.setAssemblyTrack?.('novelai');
+      else if (source) globalThis.SodaPromptLibrary?.setAssemblyTrack?.('comfyui');
       $('#naiArtist').value = isRecipe ? saved.naiArtist ?? $('#naiArtist').value : '';
       $('#naiLowStep').checked = isRecipe && (saved.naiLowStep ?? $('#naiLowStep').checked);
       $('#sodaLineFilter').hidden = !isSoda;
@@ -407,6 +414,42 @@
       $('#sourceScopeEmpty').hidden = shown !== 0;
     }
 
+    const SOURCE_GUIDE = {
+      'clio-style-library': {badge:'通用 · 画风', desc:'Clio 精选画风与视觉参考合集，适合挑选笔触、质感与画面氛围。'},
+      'krea-open-prompts': {badge:'Krea2 · 提示词', desc:'Krea 开放自然语言提示词库，涵盖写实摄影、空间光影与完整画面描述。'},
+      'sd-wildcards': {badge:'SD / 通用 · 词池', desc:'2.9 万条英文 Wildcards 分类词池（服装、场景、动作等），适合抽词组合。'},
+      'kisegaeningyou': {badge:'服饰 · 视觉参考', desc:'日式换装与服饰造型图库（带预览图），重点覆盖服装版型、配饰与穿搭。'},
+      'animadex': {badge:'Anima · 画师角色', desc:'5.6 万条 Anima 画师与角色视觉索引，支持按作品、发色、瞳色精准筛选。'},
+      'neons-style-explorer': {badge:'多底模 · 画风', desc:'Neons 整理的多底模画风浏览索引，方便按媒材与氛围快速挑画风。'},
+      'krea2-style-explorer': {badge:'Krea2 · 画风', desc:'Krea2 专用画风探索库，直观对比不同画风词在 Krea2 下的成图质感。'},
+      'anima-style-explorer': {badge:'Anima · 画风', desc:'4.2 万条 Anima 画师与画风探索索引，覆盖海量日系插画与二次元画风。'},
+      'illustrious-noobai-style-explorer': {badge:'IL / NoobAI · 画风', desc:'Illustrious 与 NoobAI 专用画师串与画风参考库（1.6 万条带预览图）。'},
+      'nai-korean': {badge:'NovelAI · 配方', desc:'韩网精选 NovelAI V4.5/V5 画风与角色画师配方，含步数、UC 与多角色串。'},
+      'nai-whiteboard': {badge:'NovelAI · 配方', desc:'白板 714 套 NovelAI 原图画风合集，专为 NAI 体系整理，支持参数对照。'},
+      'soda-wildcards': {badge:'Anima/Krea2/MOSS', desc:'自建多底模编译场景词库（含通用画幅与 21:9），每条带实跑参考样图。'},
+    };
+    const sourcePreviewCache = new Map();
+    async function loadSourceCardPreviews(sources) {
+      for (const item of sources) {
+        const sid = item.source_id;
+        const slot = document.querySelector(`[data-source-preview="${CSS.escape(sid)}"]`);
+        if (!slot) continue;
+        if (!sourcePreviewCache.has(sid)) {
+          try {
+            const data = await fetchJsonWithTimeout(`/api/search?source_id=${encodeURIComponent(sid)}&has_visual=true&limit=3`, {}, 8000);
+            const urls = (data.results || []).map(r => r.visuals?.[0]?.thumbnail_url).filter(Boolean).slice(0, 3);
+            sourcePreviewCache.set(sid, urls);
+          } catch {
+            sourcePreviewCache.set(sid, []);
+          }
+        }
+        const urls = sourcePreviewCache.get(sid) || [];
+        if (urls.length && slot.isConnected) {
+          slot.hidden = false;
+          slot.innerHTML = urls.map(u => `<img src="${escapeHtml(u)}" alt="" loading="lazy" decoding="async">`).join('');
+        }
+      }
+    }
     function renderSourceRows() {
       const labels = {local:'本地只读映射',ready:'可检查更新（尚未联网）',dirty:'本地有修改，禁止覆盖',no_upstream:'没有上游',missing:'尚未安装',not_git:'不是 Git 仓库',failed:'本地检查失败'};
       const history = new Map();
@@ -415,21 +458,27 @@
       window.promptHubPresetSourceIds = new Set(sourceSyncUi.sources.map(item=>item.source_id));
       $('#sourceSyncList').innerHTML = sourceSyncUi.sources.map(item => {
         const last = history.get(item.source_id), indexed = (sourceSyncUi.indexed || []).find(source=>source.source_id===item.source_id);
+        const guide = SOURCE_GUIDE[item.source_id] || {badge: item.local_only ? '本地词库' : '公共资料', desc: item.message || '本地提示词与参考资料库。'};
         const action = item.local_only && item.status === 'local'
           ? `<button class="source-sync-fetch" data-update-source="${escapeHtml(item.source_id)}">刷新本地资料</button>`
           : !item.local_only && item.status === 'missing' ? `<button class="source-sync-fetch" data-clone-source="${escapeHtml(item.source_id)}">下载资料库</button>` : !item.local_only && item.status === 'ready' ? `<button class="source-sync-fetch" data-update-source="${escapeHtml(item.source_id)}">检查更新</button>` : '';
         const mapping = `<button class="source-sync-fetch" data-map-source="${escapeHtml(item.source_id)}">选择来源</button>`;
+        const browse = indexed?.entry_count ? `<button class="source-sync-fetch source-browse-btn" data-browse-source="${escapeHtml(item.source_id)}">浏览词库 →</button>` : '';
         const label = item.local_only && item.status === 'missing' ? '映射目录未连接' : labels[item.status] || item.status;
         const time = indexed?.updated_at ? `<span>最近读取</span> ${escapeHtml(new Date(indexed.updated_at).toLocaleString())}` : '<span>尚未建立索引</span>';
         const link = item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">来源 ↗</a>` : '';
-        return `<article class="source-sync-row"><div><strong>${escapeHtml(item.name)}</strong><small>${formatNumber(indexed?.entry_count || 0)} <span>条资料</span> · ${time}</small></div><span class="source-sync-status"><span class="source-sync-state ${escapeHtml(item.status)}">${escapeHtml(label)}</span>${mapping}${action}${link}</span><details class="source-row-details"><summary>路径与详情</summary><code>${escapeHtml(item.path)}</code>${item.data_path?`<code>${escapeHtml(item.data_path)}</code>`:''}<p>${escapeHtml(item.message)}</p>${last?`<small>上次操作：${escapeHtml(resultLabels[last.status]||last.status)}</small>`:''}</details></article>`;
+        return `<article class="source-sync-row"><div class="source-card-top"><div class="source-card-title-row"><strong>${escapeHtml(item.name)}</strong><span class="source-family-badge">${escapeHtml(guide.badge)}</span></div><p class="source-card-desc">${escapeHtml(guide.desc)}</p><small>${formatNumber(indexed?.entry_count || 0)} <span>条资料</span> · ${time}</small></div><div class="source-card-thumbs" data-source-preview="${escapeHtml(item.source_id)}" hidden></div><span class="source-sync-status"><span class="source-sync-state ${escapeHtml(item.status)}">${escapeHtml(label)}</span>${browse}${mapping}${action}${link}</span><details class="source-row-details"><summary>路径与详情</summary><code>${escapeHtml(item.path)}</code>${item.data_path?`<code>${escapeHtml(item.data_path)}</code>`:''}<p>${escapeHtml(item.message)}</p>${last?`<small>上次操作：${escapeHtml(resultLabels[last.status]||last.status)}</small>`:''}</details></article>`;
       }).join('');
       filterSourceRows();
+      void loadSourceCardPreviews(sourceSyncUi.sources);
       $('#sourceSyncButton').hidden = sourceSyncUi.sources.length > 0 && sourceSyncUi.sources.every(item=>item.local_only);
       const mappingSelect = $('#sourceMappingSource'), oldSelection = mappingSelect.value;
       mappingSelect.innerHTML = sourceSyncUi.sources.map(item=>`<option value="${escapeHtml(item.source_id)}">${escapeHtml(item.name)}</option>`).join('');
       if(oldSelection) mappingSelect.value=oldSelection;
       else fillMappingForm();
+      $('#sourceSyncList').querySelectorAll('[data-browse-source]').forEach(button=>button.addEventListener('click',()=>{
+        void setView('prompts', {route:{view:'prompts', source:button.dataset.browseSource}});
+      }));
       $('#sourceSyncList').querySelectorAll('[data-map-source]').forEach(button=>button.addEventListener('click',()=>{
         mappingSelect.value=button.dataset.mapSource; fillMappingForm(); $('#sourceMappingEditor').open=true;
         ($('#sourceMappingMode').disabled ? $('#sourceMappingPath') : $('#sourceMappingMode')).focus();
@@ -688,23 +737,24 @@
       return selector ? document.querySelector(selector) : null;
     }
 
-    function playViewEnter(view) {
+    function playViewEnter(view, customTarget) {
       if (prefersReducedMotion()) return;
-      const target = viewMotionTarget(view);
+      const target = customTarget || viewMotionTarget(view);
       if (!target) return;
       activeViewMotion?.cancel();
       if (target.animate) {
         activeViewMotion = target.animate(
           [
-            {opacity: .72, transform: 'translateY(4px)'},
+            {opacity: .92, transform: 'translateY(4px)'},
             {opacity: 1, transform: 'translateY(0)'},
           ],
-          {duration: 180, easing: 'cubic-bezier(.2, .75, .2, 1)'},
+          {duration: 165, easing: 'cubic-bezier(.22, 1, .36, 1)'},
         );
         return;
       }
       activeViewMotion = restartCssMotion(target, 'prompt-hub-view-enter');
     }
+    window.playPromptHubViewEnter = playViewEnter;
 
     function playPromptHubStatusPulse(element) {
       if (prefersReducedMotion() || !element) return;
@@ -731,8 +781,21 @@
       }
       window.SodaWorkbench?.hide();
       if (!Object.hasOwn(viewLabels, view)) throw new Error('这个页面暂不可用');
+      const previousView = document.body.dataset.appView || '';
+      const activeRoute = window.PromptHubNavigation.current();
+      const targetRoute = options.route || {view};
+      const sameNonWorkbench = !options.forceReload
+        && previousView === view
+        && activeRoute?.view === view
+        && (view !== 'prompts' || targetRoute.source === undefined || (targetRoute.source || '') === (activeRoute.source || ''))
+        && (view !== 'remote' || targetRoute.tab === undefined || (targetRoute.tab || '') === (activeRoute.tab || ''));
+      if (sameNonWorkbench) {
+        setNavMenu(false);
+        document.querySelectorAll('.app-settings-menu').forEach(menu => { menu.open = false; });
+        return;
+      }
       const route = window.PromptHubNavigation.commit(
-        options.route || {view}, options.historyMode || 'push'
+        targetRoute, options.historyMode || 'push'
       );
       document.body.dataset.appView = view;
       const navigationView = view === 'studio' ? 'projects' : view;
@@ -753,7 +816,7 @@
       $('#archiveWorkspace').hidden = !archiveMode;
       $('#studioPage').hidden = view !== 'studio';
       $('#studioSettingsPage').hidden = view !== 'settings';
-      playViewEnter(view);
+      if (previousView && previousView !== view) playViewEnter(view);
       document.querySelectorAll('[data-view]').forEach(button => {
         if (button.classList.contains('app-nav-button')) {
           button.setAttribute('aria-current', button.dataset.view === navigationView ? 'page' : 'false');

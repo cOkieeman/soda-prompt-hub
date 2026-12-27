@@ -1,0 +1,135 @@
+/* These grids hold the original Studio, workspace and LoRA controls. */
+:is(#workbenchPage,#loraPage) .wf-columns {
+  display:grid; position:relative; min-width:0; gap:0;
+  grid-template-columns:var(--soda-left) var(--soda-gap-left) minmax(0,1fr) var(--soda-gap-right) var(--soda-right);
+}
+:is(#workbenchPage,#loraPage) .wf-columns > :is(:nth-child(1),:nth-child(2),:nth-child(3)) {
+  min-width:0; grid-row:1;
+}
+.wf-columns > :nth-child(1){grid-column:1}
+.wf-columns > :nth-child(2){grid-column:3}
+.wf-columns > :nth-child(3){grid-column:5}
+:is(#workbenchPage,#loraPage) .wf-columns[data-left-closed="true"] > :first-child,
+:is(#workbenchPage,#loraPage) .wf-columns[data-right-closed="true"] > :nth-child(3) {display:none}
+.wf-columns > .wf-rail,
+#loraPage .wf-columns > .lora-sidebar,
+#workspacePage .wf-columns > .dataset-sidebar {
+  background:var(--paper); color:var(--ink);padding:12px;min-width:0;
+  position:sticky;top:var(--soda-rail-top);max-height:calc(100dvh - var(--soda-rail-top) - 12px);
+  overflow:auto;overflow-wrap:anywhere;align-self:start;box-shadow:none;border:0;
+}
+.wf-columns > .wf-rail > *:first-child {margin-top:0}
+.wf-columns .wf-rail :is(.wf-title,h2) {font:600 17px/1.5 var(--font-ui);margin:0 0 12px}
+.wf-columns .wf-note,.wf-columns .wf-rail p {font:14px/1.65 var(--font-ui);color:var(--muted);margin:6px 0 12px}
+.wf-columns .wf-rail hr {margin:18px 0;border:0;border-top:1px solid var(--line)}
+.wf-stats {display:grid;grid-template-columns:1fr auto;gap:8px 12px;margin:12px 0 16px}
+.wf-stats :is(dt,dd) {font:14px/1.5 var(--font-ui);margin:0;color:var(--muted)}
+.wf-stats dd {font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+.wf-grid {min-height:310px;align-items:start}
+.wf-rail :is(.wf-filters,.workbench-switches,.dataset-review-bar,.dataset-review-tabs,.wf-review-actions) {
+  display:grid;gap:6px;grid-template-columns:minmax(0,1fr);margin:0;
+}
+#workbenchPage .wf-rail :is(button.wf-action,.workbench-switches button,.dataset-review-bar button) {
+  min-width:0;width:100%;background:transparent;color:var(--ink);border:1px solid var(--line);
+  padding:8px 10px;font:14px/1.5 var(--font-ui);cursor:pointer;white-space:normal;
+}
+#workbenchPage .wf-rail .wf-filters button,
+#workbenchPage .wf-rail .dataset-review-tabs button,
+#workbenchPage .wf-rail .workbench-switches button {
+  display:flex;align-items:center;justify-content:space-between;border-color:transparent;text-align:start;gap:6px;
+}
+#workbenchPage .wf-rail button[aria-pressed=true] {
+  color:var(--ink);background:var(--paper-deep);box-shadow:inset 3px 0 var(--signal)
+}
+#workbenchPage .wf-rail button:hover {border-color:var(--muted)}
+#workbenchPage .wf-rail button:disabled {opacity:.5;cursor:default}
+#workbenchPage .wf-rail button.wf-thumb {padding:0;margin-bottom:10px;border:0;cursor:zoom-in}
+.wf-thumb img {max-height:32vh;object-fit:contain;display:block;width:100%;background:var(--studio-image-bg)}
+#workbenchPage .wf-rail #studioReviewSearch {width:100%;margin:6px 0;min-width:0}
+#workbenchPage .wf-columns .workbench-dataset-row {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:14px}
+.wf-columns .workbench-dataset-row > div {min-width:0;max-width:100%}
+.wf-columns .workbench-dataset-row > :first-child {flex:1 1 190px}
+.wf-columns .workbench-dataset-row p {overflow-wrap:anywhere}
+.wf-columns .workbench-dataset-row .workbench-actions {flex-wrap:wrap}
+.wf-columns .workbench-dataset-row .workbench-actions label {flex-wrap:wrap}
+.wf-columns .workbench-dataset-row .workbench-actions select {max-width:100%}
+#workbenchPage .wf-columns .workbench-dataset-row.wf-selected {background:var(--paper-deep);box-shadow:inset 3px 0 var(--signal)}
+#workbenchPage .wf-columns .workbench-dataset-row[hidden] {display:none}
+#workbenchPage .wf-columns .dataset-project-search input {min-width:0;max-width:none}
+.wf-columns .wf-delivery label {margin:12px 0;min-width:0}
+.wf-columns .wf-delivery :is(input,select) {max-width:100%}
+.wf-wall #studioCandidates {margin-top:0}
+.wf-wall .studio-image.wf-selected {outline:2px solid var(--signal);outline-offset:1px}
+
+/* The graph editor and the caption editor own their forms. Keep the last
+   two columns nested so connected forms, canvas layers and input focus survive. */
+#workbenchPage #studioPage .studio-caption-layout.wf-columns > #studioCaptionEditor:has(#studioCaptionForm) {
+  grid-column:3 / -1;
+}
+#workbenchPage #studioPage .studio-caption-layout.wf-columns:has(#studioCaptionForm) .wf-empty-editor {display:none}
+#workbenchPage #studioPage .studio-caption-layout.wf-columns #studioCaptionForm {
+  grid-template-columns:minmax(0,1fr) var(--soda-gap-right) var(--soda-right);gap:0
+}
+#workbenchPage #studioPage .studio-caption-layout.wf-columns #studioCaptionForm > :first-child {
+  grid-column:1;grid-row:1;min-width:0
+}
+#workbenchPage #studioPage .studio-caption-layout.wf-columns #studioCaptionForm > :nth-child(2) {
+  grid-column:3;grid-row:1;min-width:0
+}
+#workbenchPage #studioPage .studio-caption-layout.wf-columns[data-right-closed="true"] #studioCaptionForm > :nth-child(2) {display:none}
+.wf-columns .studio-caption-fields :is(h2,label,textarea) {min-width:0;overflow-wrap:anywhere}
+#workbenchTagger .wf-columns .tagger-inspector {overflow-wrap:anywhere}
+#workbenchTagger .wf-columns :is(.tagger-canvas-toolbar,.tagger-section-heading,.tagger-filter-tabs) {flex-wrap:wrap}
+#workbenchTagger .wf-columns .tagger-image-column {max-height:80dvh;overflow:auto}
+#workbenchTagger .wf-columns .tagger-image-column :is(select,input) {max-width:100%;min-width:0}
+#workbenchTagger .wf-columns .tagger-image-column .studio-control-row > label {max-width:100%;min-width:0}
+#workbenchPage #studioPage .wf-columns .studio-caption-list button {max-width:100%;min-width:0;overflow-wrap:anywhere}
+#workbenchDatasetHost .wf-columns #studioCaptionForm .studio-caption-fields {padding-inline:10px}
+#workbenchDatasetHost .wf-columns #studioCaptionForm > img {border-radius:3px}
+@media(max-width:1000px) {
+  #workbenchTagger .wf-columns .studio-caption-list {display:grid;grid-template-columns:minmax(0,1fr);overflow:auto;max-height:none}
+  #workbenchTagger #studioPage .wf-columns .tagger-image-column {height:auto;max-height:85vh}
+}
+
+/* The delivery summary stays on hand while work in the center changes. */
+#loraPage .wf-columns .lora-journey {
+  position:static;grid-template-columns:minmax(0,1fr);margin-top:20px;border:0;background:none;gap:4px;
+}
+#loraPage .wf-columns .lora-journey button {display:flex;gap:12px;align-items:center;padding:9px;text-align:start}
+#loraPage .wf-columns .lora-journey button:not([aria-current=step]){background:var(--paper-deep)}
+#loraPage .wf-columns .lora-journey strong {font-size:14px}
+#loraPage .wf-columns .lora-project-list {display:grid;max-height:36vh;overflow:auto;grid-template-columns:minmax(0,1fr);margin-top:12px}
+#loraPage .wf-columns .lora-project-button {overflow-wrap:anywhere;min-width:0}
+#loraPage .wf-columns .lora-form, #loraPage .wf-columns .lora-checks {min-width:0}
+#loraPage .wf-columns #loraCreateForm {grid-template-columns:minmax(0,1fr)}
+#loraPage .wf-columns .lora-main {padding:12px;box-shadow:none;container-type:inline-size}
+#loraPage .wf-columns :is(.lora-stats,.lora-preparation) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+#loraPage .wf-columns .lora-preparation {grid-template-columns:minmax(0,1fr);padding:12px}
+#loraPage .wf-columns .lora-stat {min-width:0;padding:9px}
+#loraPage .wf-columns #loraCaptionProgress > span {display:flex;flex-wrap:wrap}
+#loraPage .wf-columns #loraCaptionProgress progress {max-width:100%}
+#loraPage .wf-columns #loraNextStep {white-space:normal}
+#loraPage .wf-columns #loraProjectDetail {min-width:0}
+#loraPage .wf-columns .lora-project-head {flex-wrap:wrap;overflow-wrap:anywhere}
+#loraPage .wf-columns .lora-checks label {white-space:normal}
+@container (max-width:640px) {
+  #loraPage .wf-columns [data-lora-panel="1"] .lora-form,
+  #loraPage .wf-columns :is(.lora-delivery-format,.lora-workspace-picker) {grid-template-columns:minmax(0,1fr)}
+}
+
+/* Folder workspace summary and shortcuts remain separate from the grid. */
+#workspacePage .wf-columns .dataset-main {padding:12px;container-type:inline-size}
+#workspacePage .wf-columns #datasetStats {grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:24px}
+#workspacePage .wf-columns .dataset-stat {padding:8px}
+#workspacePage .wf-columns .dataset-journey button {padding:8px 6px}
+#workspacePage .wf-columns .dataset-journey button small {display:none}
+#workspacePage .wf-columns .dataset-workspace-list {overflow-wrap:anywhere}
+#workspacePage .wf-columns .dataset-sidebar input {min-width:0}
+#workspacePage .wf-columns .dataset-grid {grid-template-columns:repeat(auto-fill,minmax(min(182px,100%),1fr))}
+@container (max-width:760px) {
+  #workspacePage .wf-columns :is(.dataset-delivery-grid,.dataset-curation-grid,.dataset-readiness,.dataset-titlebar) {grid-template-columns:minmax(0,1fr)}
+  #workspacePage .wf-columns .dataset-titlebar {flex-wrap:wrap}
+}
+
+.wf-rail > .wf-action + .wf-action {margin-top:8px}
+#loraPage .wf-columns #loraEmpty .wf-action {background:var(--signal-fill);color:var(--on-signal);border:0;font:600 14px var(--font-ui);padding:10px 16px;cursor:pointer}

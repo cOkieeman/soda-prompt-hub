@@ -27,7 +27,14 @@ from prompt_hub.studio_providers import (
     reference_options,
 )
 from prompt_hub.studio_store import StudioError, StudioStore, now, wildcard_v2_active, write_json
-from prompt_hub.studio_workflows import compile_graph, infer_bindings, set_input, source_values
+from prompt_hub.studio_workflows import (
+    compile_graph,
+    infer_bindings,
+    lora_positive,
+    lora_triggers,
+    set_input,
+    source_values,
+)
 from prompt_hub.windows_worker_core import ComfyUIClient, WorkerError
 
 if TYPE_CHECKING:
@@ -112,7 +119,11 @@ class StudioService:
                     if explicit.get(name):
                         config["wildcard_v2_workflow_style"] = str(explicit[name])
                         break
-        return prepare_batch(self.store, recipe, config)
+        rows = prepare_batch(self.store, recipe, config)
+        if recipe["backend"] == "comfyui" and (triggers := lora_triggers(recipe)):
+            for row in rows:
+                row["positive"] = lora_positive(recipe, row, triggers)
+        return rows
 
     def exports(self, project_id: str) -> list[dict[str, Any]]:
         root = self.store.settings.dataset_exports_root / "studio" / project_id

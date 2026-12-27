@@ -16,6 +16,12 @@
   const captionBatchButton = $("#studioCaptionBatch");
   const captionBatchPlaceholder = document.createComment("caption batch button position");
   captionBatchButton.before(captionBatchPlaceholder);
+  const taggerImportTools = studio.querySelector(".tagger-import-tools");
+  const taggerImportToolsPlaceholder = document.createComment("tagger import tools position");
+  taggerImportTools?.before(taggerImportToolsPlaceholder);
+  const taggerBackButton = $("#workbenchTaggerBack");
+  const taggerGalleryButton = $("#workbenchTaggerGallery");
+  const taggerHeadingActions = taggerBackButton?.parentElement;
   const taggerRunSettingsHost = $("#taggerRunSettingsHost");
   const datasetMore=document.createElement('details');datasetMore.className='workbench-dataset-more';datasetMore.innerHTML='<summary>資料集操作</summary><div class="workbench-actions"></div>';
   $('#workbenchDatasetTools > .workbench-actions').appendChild(datasetMore);
@@ -57,13 +63,55 @@
     ["homePage","creativePage","galleryPage","discoveryPage","workspacePage","loraPage","comfyPage","remotePage","managementPage","archiveWorkspace","studioPage","studioProjectsPage","studioSettingsPage","workbenchTagger"].forEach(id => { $("#" + id).hidden=true; });
     root.hidden=false;
   }
+  function closeMenus() {
+    const nav = document.querySelector(".app-nav");
+    if (nav) nav.dataset.menuOpen = "false";
+    const toggle = $("#appNavToggle");
+    if (toggle) {
+      toggle.setAttribute("aria-expanded", "false");
+      const small = toggle.querySelector("small");
+      if (small) small.textContent = "打開選單";
+    }
+    document.querySelectorAll(".app-settings-menu").forEach(menu => { menu.open = false; });
+  }
   function updateNavigation(view) {
     document.body.dataset.appView=view;
-    document.querySelector(".app-nav").dataset.menuOpen="false";
-    $("#appNavToggle").setAttribute("aria-expanded","false");
+    closeMenus();
     $("#appNavCurrent").textContent={creative:"創作台",gallery:"畫廊",datasets:"資料集",tagger:"打標器"}[view];
     document.querySelectorAll(".app-nav-button[data-view]").forEach(button => button.setAttribute("aria-current",button.dataset.view===view?"page":"false"));
-    document.querySelectorAll(".app-settings-menu").forEach(menu => { menu.open=false; });
+  }
+  function isSameWorkbenchRoute(route) {
+    if (document.body.dataset.appView !== route.view) return false;
+    const active = window.PromptHubNavigation?.current?.();
+    if (!active || active.view !== route.view) return false;
+    if (route.view === "creative") {
+      if (root.hidden || $("#workbenchCreation").hidden) return false;
+      const targetEngine = route.engine || state.engine;
+      if (targetEngine !== state.engine || (active.engine && active.engine !== targetEngine)) return false;
+      if (targetEngine === "agent") return !$("#workbenchAgentHost").hidden;
+      const currentProject = window.SodaStudio?.current?.()?.project;
+      if ($("#workbenchGenerationHost").hidden || !currentProject) return false;
+      return !route.project || route.project === currentProject.project_id;
+    }
+    if (route.view === "gallery") {
+      if ($("#galleryPage").hidden) return false;
+      const targetTab = ["online", "soda-wildcards"].includes(route.tab) ? route.tab : "local";
+      const activeTab = ["online", "soda-wildcards"].includes(active.tab) ? active.tab : "local";
+      return targetTab === activeTab
+        && (route.kind || "") === (active.kind || "")
+        && (route.asset || "") === (active.asset || "");
+    }
+    if (route.view === "datasets") {
+      if (root.hidden || $("#workbenchDatasets").hidden) return false;
+      return (route.project || "") === (active.project || "")
+        && (route.step || "") === (active.step || "")
+        && (route.tab || "") === (active.tab || "");
+    }
+    if (route.view === "tagger") {
+      if (root.hidden || $("#workbenchTagger").hidden) return false;
+      return (route.project || "") === (active.project || "");
+    }
+    return false;
   }
   function latestCanvasImage() {
     return window.SodaStudio.current().images.findLast(item => item.kind === "candidate" && item.availability !== "missing");
@@ -111,13 +159,21 @@
   }
   function positionCandidateUpload(inTagger) {
     if (inTagger) {
-      taggerImportHost.append(candidateUpload, captionBatchButton);
-      taggerRunSettingsHost.appendChild(captionSettings);
+      if (taggerBackButton) studio.querySelector(".studio-project-title")?.prepend(taggerBackButton);
+      if (taggerImportTools) taggerImportTools.open = false;
+      if (captionSettings) captionSettings.open = false;
+      taggerImportHost.append(
+        ...[taggerGalleryButton, candidateUpload, taggerImportTools, captionSettings, captionBatchButton].filter(Boolean)
+      );
       return;
+    }
+    if (taggerHeadingActions && taggerBackButton && taggerGalleryButton) {
+      taggerHeadingActions.append(taggerBackButton, taggerGalleryButton);
     }
     candidateUploadPlaceholder.after(candidateUpload);
     captionBatchPlaceholder.after(captionBatchButton);
     captionSettingsPlaceholder.after(captionSettings);
+    if (taggerImportTools) taggerImportToolsPlaceholder.after(taggerImportTools);
   }
   function updateTaggerFlow() {
     const descriptions={
@@ -130,18 +186,97 @@
     $("#workbenchTaggerFlow").textContent=descriptions[$("#studioCaptionMethod").value] || descriptions.vision;
   }
   async function open(view,options={}) {
-    const run=++state.serial;
-    if (!await saveBeforeNavigation(run) || run!==state.serial) return;
-    window.SodaPromptLibrary?.closeDetail();
     const incoming=options.route || {view};
     const route={...incoming,view:["projects","studio"].includes(view)?"datasets":view==="comfy"?"gallery":view};
     if (view==="studio") route.step=incoming.step || "review";
     if (view==="projects") route.project="";
+    if (route.view==="creative") route.engine=incoming.engine || state.engine;
+    if (!options.forceReload && isSameWorkbenchRoute(route)) {
+      closeMenus();
+      return true;
+    }
+    const previousView=document.body.dataset.appView || "";
+    const run=++state.serial;
+    if (!await saveBeforeNavigation(run) || run!==state.serial) return;
+    window.SodaPromptLibrary?.closeDetail();
     if (route.view!=="gallery") state.returnToTagger=false;
     positionCandidateUpload(route.view==="tagger");
+    const enteringNewView = previousView !== route.view;
+    if (route.view === "creative") {
+      const prevEngine = state.engine;
+      state.engine = route.engine;
+      localStorage.setItem("soda-generation-engine", state.engine);
+      if (enteringNewView) {
+        hideScreens();
+        updateNavigation(route.view);
+        $("#workbenchCreation").hidden = false;
+        $("#workbenchDatasets").hidden = true;
+        $("#workbenchTagger").hidden = true;
+        taggerImportHost.hidden = true;
+        $("#studioTaggerJobs").hidden = true;
+        $("#studioTaggerSelection").hidden = true;
+      } else {
+        closeMenus();
+      }
+      document.querySelectorAll("[data-generation-engine]").forEach(button =>
+        button.setAttribute("aria-pressed", String(button.dataset.generationEngine === state.engine))
+      );
+      $("#workbenchCreation").dataset.loading = "true";
+      $("#workbenchStatus").hidden = true;
+      try {
+        if (state.engine === "agent") {
+          window.PromptHubNavigation.commit(route, options.historyMode || "push");
+          await window.SodaAgent?.open();
+          if (run !== state.serial) return;
+          $("#workbenchGenerationHost").hidden = true;
+          $("#creationParameterShortcut").hidden = true;
+          $("#workbenchAgentHost").hidden = false;
+        } else {
+          const draft = await api("/api/workbench/drafts/" + state.engine, {});
+          if (run !== state.serial) return;
+          const current = window.SodaStudio.current();
+          if (current.project?.project_id === draft.project_id && current.project.revision !== draft.revision) current.project = null;
+          route.project = draft.project_id;
+          window.PromptHubNavigation.commit(route, options.historyMode || "push");
+          if (studio.parentElement !== $("#workbenchGenerationHost")) {
+            $("#workbenchGenerationHost").appendChild(studio);
+          }
+          studio.hidden = false;
+          jobsHome.after($("#studioJobs"));
+          await window.ensureDatasetStudio({...route, step: "generate"});
+          if (run !== state.serial) return;
+          if (referencePanel.parentElement !== referenceDetails) referenceDetails.appendChild(referencePanel);
+          referencePanel.hidden = false;
+          canvas.hidden = false;
+          if (window.SodaStudio.current().project.studio.backend !== state.engine) window.SodaStudio.setFields({backend: state.engine});
+          updateCanvas();
+          $("#workbenchAgentHost").hidden = true;
+          $("#workbenchGenerationHost").hidden = false;
+          $("#creationParameterShortcut").hidden = state.engine !== "novelai";
+          window.dispatchEvent(new Event("soda-studio-populated"));
+        }
+        delete $("#workbenchCreation").dataset.loading;
+        $("#workbenchStatus").hidden = true;
+        if (enteringNewView && previousView) {
+          window.playPromptHubViewEnter?.("creative", $("#workbenchCreation"));
+        } else if (prevEngine !== state.engine) {
+          const targetHost = state.engine === "agent" ? $("#workbenchAgentHost") : $("#workbenchGenerationHost");
+          window.playPromptHubViewEnter?.("creative-engine", targetHost);
+        }
+        window.dispatchEvent(new Event("soda-creation-ready"));
+        if (run === state.serial) {
+          window.PromptHubNavigation.restore(route);
+          return true;
+        }
+      } catch (error) {
+        delete $("#workbenchCreation").dataset.loading;
+        message(error.message, true);
+        window.PromptHubNavigation.restore(route);
+      }
+      return;
+    }
     hideScreens(); updateNavigation(route.view);
-    $("#appNavToggle small").textContent="打開選單";
-    $("#workbenchCreation").hidden=route.view!=="creative";
+    $("#workbenchCreation").hidden=true;
     $("#workbenchDatasets").hidden=route.view!=="datasets";
     $("#workbenchTagger").hidden=route.view!=="tagger";
     taggerImportHost.hidden=route.view!=="tagger";
@@ -149,41 +284,7 @@
     $("#studioTaggerSelection").hidden=route.view!=="tagger";
     $("#workbenchStatus").hidden=true;
     try {
-      if (route.view==="creative") {
-        state.engine=route.engine || state.engine;
-        route.engine=state.engine;
-        localStorage.setItem("soda-generation-engine",state.engine);
-        document.querySelectorAll("[data-generation-engine]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.generationEngine===state.engine)));
-        $("#workbenchGenerationHost").hidden=true;
-        $("#workbenchAgentHost").hidden=true;
-        $("#creationParameterShortcut").hidden=true;
-        message("正在載入創作台…");
-        if (state.engine==="agent") {
-          window.PromptHubNavigation.commit(route,options.historyMode || "push");
-          await window.SodaAgent?.open();
-          if (run!==state.serial) return;
-          $("#workbenchAgentHost").hidden=false;
-        } else {
-          const draft=await api("/api/workbench/drafts/"+state.engine,{});
-          if (run!==state.serial) return;
-          const current=window.SodaStudio.current();
-          if(current.project?.project_id===draft.project_id&&current.project.revision!==draft.revision)current.project=null;
-          route.project=draft.project_id;
-          window.PromptHubNavigation.commit(route,options.historyMode || "push");
-          $("#workbenchGenerationHost").appendChild(studio); studio.hidden=false;
-          jobsHome.after($("#studioJobs"));
-          await window.ensureDatasetStudio({...route,step:"generate"});
-          if (run!==state.serial) return;
-          referenceDetails.appendChild(referencePanel); referencePanel.hidden=false;
-          canvas.hidden=false;
-          if (window.SodaStudio.current().project.studio.backend!==state.engine) window.SodaStudio.setFields({backend:state.engine});
-          updateCanvas();
-          $("#workbenchGenerationHost").hidden=false;
-          $("#creationParameterShortcut").hidden=state.engine!=="novelai";
-          window.dispatchEvent(new Event("soda-studio-populated"));
-        }
-        $("#workbenchStatus").hidden=true;
-      } else if (route.view==="tagger") {
+      if (route.view==="tagger") {
         window.PromptHubNavigation.commit(route,options.historyMode || "push");
         $("#workbenchTaggerProjects").hidden=Boolean(route.project);
         $("#workbenchTaggerEditor").hidden=!route.project;
@@ -197,6 +298,7 @@
           state.dataset="";
           await taggingProjectList();
         }
+        if (enteringNewView && previousView) window.playPromptHubViewEnter?.("tagger", $("#workbenchTagger"));
       } else if (route.view==="datasets") {
         root.dataset.datasetOpen=String(Boolean(route.project));
         window.PromptHubNavigation.commit(route,options.historyMode || "push");
@@ -220,6 +322,7 @@
           if (route.tab==="jobs") $("#workbenchDatasetJobs").appendChild($("#studioJobs"));
           else jobsHome.after($("#studioJobs"));
         } else await datasetList();
+        if (enteringNewView && previousView) window.playPromptHubViewEnter?.("datasets", $("#workbenchDatasets"));
       } else {
         window.PromptHubNavigation.commit(route,options.historyMode || "push");
         root.hidden=true; $("#galleryPage").hidden=false;
@@ -230,6 +333,7 @@
         if(tab==="soda-wildcards") await window.SodaWildcardGallery.open();
         if(run!==state.serial)return;
         if (tab==="local" && route.asset) await window.SodaGallery?.open(route.asset);
+        if (enteringNewView && previousView) window.playPromptHubViewEnter?.("gallery", $("#galleryPage"));
       }
       if (run===state.serial) {
         window.PromptHubNavigation.restore(route);
@@ -240,13 +344,25 @@
   async function applySlots(fields, options = {}) {
     const engine = options.engine || (state.engine === "agent" ? "comfyui" : state.engine);
     if (!await open("creative",{route:{view:"creative",engine}})) return;
-    const recipe=window.SodaStudio.current().project.studio;
-    const updates = Object.fromEntries(Object.entries(fields).map(([name,value])=>[name,options.replace ? value : [recipe[name],value].filter(Boolean).join("\n")]));
-    if (options.manualBody) {
-      updates.text_mode = "manual";
-      updates.locked_values = {...recipe.locked_values};
-      delete updates.locked_values.body;
+    const {project, pendingDraft} = window.SodaStudio.current();
+    if (pendingDraft || !project || (project.studio.backend && project.studio.backend !== engine)) {
+      throw new Error("请先确认创作台的草稿版本，再重新应用。");
     }
+    const recipe = project.studio;
+    const updates = {};
+    const locked = {...recipe.locked_values};
+    for (const [name, value] of Object.entries(fields)) {
+      const replace = options.replace || (options.replaceBody && name === "body");
+      if (!replace && !value) continue;
+      updates[name] = replace ? value : [recipe[name], value].filter(Boolean).join("\n");
+      if (updates[name].length > 32000) throw new Error("单栏超过 32000 字，请精简后再应用。");
+      delete locked[name];
+      if (name === "prefix" && recipe.prefix_rows?.length) {
+        updates.prefix_rows = replace ? [] : [...recipe.prefix_rows, {text:value, enabled:true}];
+      }
+    }
+    updates.locked_values = locked;
+    if (options.manualBody && "body" in updates) updates.text_mode = "manual";
     window.SodaStudio.setFields(updates);
     await window.SodaStudio.save();
   }
@@ -304,9 +420,11 @@
     }
   }
   async function repair(assetId) {
+    const serial=state.serial;
     const asset=await api('/api/gallery/assets/'+encodeURIComponent(assetId));
+    if (serial!==state.serial) return;
     if(state.engine==='agent'){
-      await open('creative',{route:{view:'creative',engine:'agent'}});
+      if (!await open('creative',{route:{view:'creative',engine:'agent'}})) return;
       window.SodaAgent.attach(asset);return;
     }
     const engine=state.engine==='novelai'?'novelai':'comfyui';
@@ -392,5 +510,14 @@
   });
   $("#workbenchOpenAdded").addEventListener("click",async()=>{$("#workbenchDatasetDialog").close();const view=state.returnToTagger?"tagger":"datasets";state.returnToTagger=false;await open(view,{route:view==="tagger"?{view,project:state.dataset}:{view,project:state.dataset,step:"review"}});});
   new MutationObserver(updateCanvas).observe($("#studioRecentImages"),{childList:true});
-  window.SodaWorkbench={handles:view=>["creative","gallery","datasets","tagger","projects","studio","comfy"].includes(view),open,hide:()=>{state.serial++;root.hidden=true;},saveBeforeNavigation,applySlots,applyPromptFields,addToDataset,repair};
+  window.SodaWorkbench={handles:view=>["creative","gallery","datasets","tagger","projects","studio","comfy"].includes(view),open,hide:()=>{state.serial++;root.hidden=true;},saveBeforeNavigation,applySlots,applyPromptFields,addToDataset,repair,
+    addLoraToWorkbench: async item => {
+      if (!await open("creative", {route:{view:"creative", engine:"comfyui"}})) return;
+      const {project, pendingDraft} = window.SodaStudio.current();
+      if (pendingDraft || project?.studio.backend !== "comfyui") return message("请先确认创作台的草稿版本，再挂载 LoRA。", true);
+      try {
+        window.SodaStudio.addLora(item);
+        await window.SodaStudio.save();
+      } catch (error) { message(error.message, true); }
+    }};
 })();

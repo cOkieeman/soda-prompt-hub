@@ -30,7 +30,7 @@ WORKSPACE_HTML = r"""
           <button class="dataset-primary" id="datasetZipUpload" type="button" disabled>上传并导入 zip</button>
         </label>
         <label>显示名称（可选）<input id="datasetName" maxlength="160" placeholder="角色名 / 项目名"></label>
-        <button class="dataset-primary" id="datasetImportSubmit" type="submit">读取文件夹并开始检查</button>
+        <button class="dataset-primary" id="datasetImportSubmit" type="submit">导入并扫描</button>
         <div class="dataset-import-progress" id="datasetImportProgress" hidden>
           <strong id="datasetImportProgressTitle">正在导入 zip</strong>
           <progress id="datasetImportProgressBar" value="0" max="1"></progress>
@@ -38,7 +38,7 @@ WORKSPACE_HTML = r"""
           <div class="dataset-action-row"><button id="datasetZipCancel" type="button">取消</button></div>
         </div>
         <div class="dataset-manifest-note" id="datasetManifestNote" hidden></div>
-        <p class="dataset-hint">只读取并建立本机工作区，不会移动、改名或覆盖文件夹中的任何内容；上传的 zip 只解压到 Prompt Hub 自己的目录。</p>
+        <p class="dataset-hint">只读扫描原文件夹，不修改源图与原始 .txt。</p>
       </form>
       <div class="dataset-sidebar-head"><strong>最近工作区</strong><span id="datasetWorkspaceCount">0</span></div>
       <div id="datasetWorkspaceList" class="dataset-workspace-list"></div>
@@ -66,92 +66,88 @@ WORKSPACE_HTML = r"""
         </section>
         <div class="dataset-stats" id="datasetStats"></div>
         <section class="dataset-curation-panel" data-dataset-stage-panel="3">
-          <div class="dataset-curation-head"><div><span class="section-label">03 · 准备标签</span><h3 id="datasetCurationTitle">选择一种方式准备图片说明</h3></div><p id="datasetCurationHint">优先使用已有 `.txt`；缺少 Anima 标签时再运行 WD14。所有结果先保存在 Prompt Hub，不写回原文件夹。</p></div>
+          <div class="dataset-curation-head"><div><span class="section-label">03 · 准备标签</span><h3 id="datasetCurationTitle">标注与标签整理</h3></div><p id="datasetCurationHint">优先复用已有 .txt，缺失时使用自动打标。</p></div>
           <div class="dataset-curation-block dataset-caption-rules" id="datasetCaptionRules">
-            <strong>说明文字设置</strong>
-            <p class="dataset-hint">下面两种自动生成方式共用这些设置。读取已有 `.txt` 不受影响。</p>
+            <strong>标注规则</strong>
             <div class="dataset-thresholds">
-              <label>训练内容<select id="datasetCaptionMode"></select></label>
-              <label id="datasetCaptionTriggerWrap" hidden><span id="datasetCaptionTriggerLabel">触发词</span><input id="datasetCaptionTrigger" maxlength="80" placeholder="例如 miru"></label>
-              <label>说明长度<input id="datasetCaptionMaxTokens" type="number" min="40" max="2000" step="10"></label>
+              <label>训练类型<select id="datasetCaptionMode"></select></label>
+              <label id="datasetCaptionTriggerWrap" hidden><span id="datasetCaptionTriggerLabel">触发词</span><input id="datasetCaptionTrigger" maxlength="80" placeholder="例如 linpianpian"></label>
+              <label>最大长度<input id="datasetCaptionMaxTokens" type="number" min="40" max="2000" step="10"></label>
             </div>
             <p id="datasetCaptionModeHint" class="dataset-hint"></p>
-            <label class="dataset-inline-check"><input id="datasetCaptionMediaTags" type="checkbox"> 保留图片真实媒材（摄影、插画、3D 等）</label>
+            <label class="dataset-inline-check"><input id="datasetCaptionMediaTags" type="checkbox"> 保留媒材标签（摄影 / 插画 / 3D）</label>
             <details id="datasetCaptionOptions">
-              <summary>可选内容</summary>
+              <summary>更多选项</summary>
               <div class="dataset-caption-options" id="datasetCaptionOptionList"></div>
             </details>
             <div class="dataset-caption-presets">
-              <label>已保存的设置<select id="datasetCaptionPreset"><option value="">不套用</option></select></label>
-              <label>另存为<input id="datasetCaptionPresetName" maxlength="40" placeholder="例如 肖像-miru"></label>
-              <div class="dataset-action-row"><button id="datasetCaptionPresetSave" type="button">保存当前设置</button><button id="datasetCaptionPresetDelete" type="button">删除所选</button></div>
-              <p id="datasetCaptionPresetHint" class="dataset-hint">设置只存在这台机器的浏览器里，不会写进工作区。</p>
+              <label>预设<select id="datasetCaptionPreset"><option value="">不使用预设</option></select></label>
+              <label>另存为<input id="datasetCaptionPresetName" maxlength="40" placeholder="例如 肖像-林翩翩"></label>
+              <div class="dataset-action-row"><button id="datasetCaptionPresetSave" type="button">保存预设</button><button id="datasetCaptionPresetDelete" type="button">删除</button></div>
+              <p id="datasetCaptionPresetHint" class="dataset-hint"></p>
             </div>
           </div>
           <div class="dataset-curation-grid">
             <div class="dataset-curation-block">
-              <strong>方案 A · 接续已有 .txt</strong>
-              <p class="dataset-hint">适合已经打过标签的数据集。先看会影响哪些图片，确认后写入所选格式，并留下可回退的修改记录。</p>
-              <div class="dataset-thresholds"><label>写入哪种格式<select id="datasetSourceCaptionProfile"><option value="anima">Anima 标签</option><option value="krea2">Krea 2 自然语言</option></select></label><label>写入后的状态<select id="datasetSourceCaptionStatus"><option value="draft">待审核</option><option value="reviewed">已人工审核</option></select></label></div>
-              <label class="dataset-inline-check"><input id="datasetSourceCaptionOverwrite" type="checkbox"> 替换这种格式已有的内容</label>
-              <div class="dataset-action-row"><button data-source-caption-scope="all">预览全部图片</button><button data-source-caption-scope="selected">预览已选图片</button><button id="datasetSourceCaptionApply" disabled>确认写入并保存修改记录</button></div>
-              <p id="datasetSourceCaptionResult" class="dataset-hint">默认只填空白内容，不改原 `.txt`，也不运行 WD14。</p>
+              <strong>导入已有 .txt</strong>
+              <div class="dataset-thresholds"><label>目标格式<select id="datasetSourceCaptionProfile"><option value="anima">Anima 标签</option><option value="krea2">Krea 2 自然语言</option></select></label><label>导入状态<select id="datasetSourceCaptionStatus"><option value="draft">待审核</option><option value="reviewed">已确认</option></select></label></div>
+              <label class="dataset-inline-check"><input id="datasetSourceCaptionOverwrite" type="checkbox"> 覆盖已有内容</label>
+              <div class="dataset-action-row"><button data-source-caption-scope="all">预览全部</button><button data-source-caption-scope="selected">预览已选</button><button id="datasetSourceCaptionApply" disabled>确认写入</button></div>
+              <p id="datasetSourceCaptionResult" class="dataset-hint">默认仅填充空白标注。</p>
             </div>
             <div class="dataset-curation-block" data-caption-profile="anima">
-              <strong>方案 B · 本地或联合打标生成 Anima 草稿</strong>
-              <p class="dataset-hint">只在缺少 Anima 标签时使用。结果是待人工检查的草稿，不会直接进入交付版本。</p>
-              <div class="dataset-thresholds"><label>打标模型<select id="datasetTaggerMode"><option value="wd14">WD14 本地模型</option><option value="model">使用模型</option></select></label><label id="datasetTaggerModelWrap" hidden>用于打标的模型<select id="datasetTaggerModel"><option value="">正在读取视觉模型……</option></select></label></div>
-              <p id="datasetTaggerHint" class="dataset-hint">默认使用 WD14；也可以改用已连接的视觉模型生成 Booru 标签草稿。</p>
-              <div class="dataset-thresholds" id="datasetWd14Thresholds"><label>图片类型<select id="datasetLocalTaggerModel"><option value="">正在读取本地打标模型……</option></select></label><p class="dataset-hint" id="datasetWd14Calibration">正在读取打标模型设置……</p></div>
-              <div class="dataset-action-row"><button data-wd14-scope="selected">为已选生成草稿</button><button data-wd14-scope="untagged">补齐未打标草稿</button><button data-wd14-scope="failed">重试失败项</button><button class="dataset-advanced-only" data-wd14-scope="all">高级：全部重跑</button></div>
+              <strong>自动打标（Anima）</strong>
+              <div class="dataset-thresholds"><label>打标方式<select id="datasetTaggerMode"><option value="wd14">WD14 本地</option><option value="model">视觉模型</option></select></label><label id="datasetTaggerModelWrap" hidden>视觉模型<select id="datasetTaggerModel"><option value="">加载中…</option></select></label></div>
+              <p id="datasetTaggerHint" class="dataset-hint"></p>
+              <div class="dataset-thresholds" id="datasetWd14Thresholds"><label>本地模型<select id="datasetLocalTaggerModel"><option value="">加载中…</option></select></label><p class="dataset-hint" id="datasetWd14Calibration"></p></div>
+              <div class="dataset-action-row"><button data-wd14-scope="selected">打标已选图片</button><button data-wd14-scope="untagged">补全未打标</button><button data-wd14-scope="failed">重试失败</button><button class="dataset-advanced-only" data-wd14-scope="all">全部重跑</button></div>
             </div>
             <div class="dataset-curation-block" data-caption-profile="anima">
-              <strong>方案 C · 批量整理 Anima 标签</strong>
-              <p class="dataset-hint">对已选图片统一增删标签。先预览变化，确认时才写入并建立快照。</p>
+              <strong>批量增删标签</strong>
               <label>增加标签<input id="datasetBulkAdd" list="datasetTagSuggestions" placeholder="银发, solo"></label><label>删除标签<input id="datasetBulkRemove" list="datasetTagSuggestions" placeholder="水印, text"></label>
               <datalist id="datasetTagSuggestions"></datalist>
-              <div class="dataset-action-row"><label class="dataset-inline-check"><input id="datasetBulkSort" type="checkbox"> 排序</label><button id="datasetBulkPreview">预览标签修改</button><button id="datasetBulkApply" disabled>确认写入并建快照</button></div>
-              <p id="datasetBulkResult" class="dataset-hint">先选择图片，再预览。确认修改前会自动保存一份可回退记录。</p>
+              <div class="dataset-action-row"><label class="dataset-inline-check"><input id="datasetBulkSort" type="checkbox"> 排序</label><button id="datasetBulkPreview">预览改动</button><button id="datasetBulkApply" disabled>确认写入</button></div>
+              <p id="datasetBulkResult" class="dataset-hint">自动生成快照，支持随时回滚。</p>
             </div>
             <div class="dataset-curation-block" data-caption-profile="krea2">
-              <strong>方案 D · Krea 2 视觉草稿</strong>
-              <label>本地视觉模型<select id="datasetKrea2Model"><option value="">正在读取 LM Studio……</option></select></label>
-              <div class="dataset-action-row"><button data-krea2-vlm-scope="selected">为已选生成草稿</button><button data-krea2-vlm-scope="missing">补齐缺少的草稿</button><button data-krea2-vlm-scope="failed">重试失败项</button></div>
-              <p id="datasetKrea2QueueHint" class="dataset-hint">模型只生成英文草稿，不会覆盖已经确认的 Krea 2 说明；请在图片详情中对照并确认。</p>
+              <strong>视觉标注（Krea 2）</strong>
+              <label>视觉模型<select id="datasetKrea2Model"><option value="">加载中…</option></select></label>
+              <div class="dataset-action-row"><button data-krea2-vlm-scope="selected">标注已选图片</button><button data-krea2-vlm-scope="missing">补全未标注</button><button data-krea2-vlm-scope="failed">重试失败</button></div>
+              <p id="datasetKrea2QueueHint" class="dataset-hint">生成英文自然语言标注，不覆盖已确认项。</p>
             </div>
             <div class="dataset-curation-block">
-              <strong>标签统计与修改记录</strong>
-              <div id="datasetAnalytics" class="dataset-analytics">尚未产生标签统计。</div>
-              <div class="dataset-snapshot-row"><select id="datasetSnapshot"><option value="">选择修改记录</option></select><button id="datasetRollbackSnapshot">恢复到这里</button></div>
-              <p class="dataset-hint">修改记录只保存 Prompt Hub 内的说明文字变化；恢复旧记录也不会改写原 `.txt`。</p>
+              <strong>标签统计与历史快照</strong>
+              <div id="datasetAnalytics" class="dataset-analytics">暂无标签统计。</div>
+              <div class="dataset-snapshot-row"><select id="datasetSnapshot"><option value="">选择快照版本</option></select><button id="datasetRollbackSnapshot">回滚</button></div>
+              <p class="dataset-hint"></p>
             </div>
           </div>
         </section>
         <section class="dataset-assets-panel" data-dataset-stage-panel="2,4">
-          <div class="dataset-stage-heading"><div><span class="section-label" id="datasetAssetStepLabel">02 · 检查问题</span><h3 id="datasetAssetStepTitle">检查坏图、重复和缺失项</h3></div><p id="datasetAssetStepHint">先处理会阻止交付的问题；近似重复只提醒，不会自动删除。</p></div>
+          <div class="dataset-stage-heading"><div><span class="section-label" id="datasetAssetStepLabel">02 · 检查问题</span><h3 id="datasetAssetStepTitle">素材审核与筛选</h3></div><p id="datasetAssetStepHint">排查坏图、重复图与缺失标注。</p></div>
           <div class="dataset-toolbar">
-            <label>图片状态<select id="datasetValidity"><option value="all">全部图片</option><option value="valid">有效图片</option><option value="invalid">坏图</option></select></label>
-            <label>原始 .txt<select id="datasetCaptionFilter"><option value="all">全部</option><option value="paired">已有原说明</option><option value="missing">缺少原说明</option></select></label>
-            <label>人工审核<select id="datasetReviewFilter"><option value="all">全部</option><option value="pending">未审核</option><option value="approved">保留</option><option value="needs_review">待复查</option><option value="excluded">排除</option></select></label>
-            <label>重复检查<select id="datasetDuplicateFilter"><option value="all">全部</option><option value="exact">完全重复</option><option value="near">近似重复</option><option value="unique">无重复</option></select></label>
-            <label class="dataset-advanced-only">文件格式<select id="datasetFormatFilter"><option value="all">全部格式</option></select></label>
+            <label>图片状态<select id="datasetValidity"><option value="all">全部</option><option value="valid">有效</option><option value="invalid">坏图</option></select></label>
+            <label>原始 .txt<select id="datasetCaptionFilter"><option value="all">全部</option><option value="paired">已有</option><option value="missing">缺失</option></select></label>
+            <label>审核状态<select id="datasetReviewFilter"><option value="all">全部</option><option value="pending">未审核</option><option value="approved">保留</option><option value="needs_review">待复查</option><option value="excluded">排除</option></select></label>
+            <label>重复检测<select id="datasetDuplicateFilter"><option value="all">全部</option><option value="exact">完全重复</option><option value="near">近似重复</option><option value="unique">无重复</option></select></label>
+            <label class="dataset-advanced-only">格式<select id="datasetFormatFilter"><option value="all">全部</option></select></label>
             <label class="dataset-advanced-only">最短边<select id="datasetSizeFilter"><option value="0">不限</option><option value="512">≥ 512</option><option value="768">≥ 768</option><option value="1024">≥ 1024</option></select></label>
           </div>
           <div class="dataset-bulkbar">
-            <label><input type="checkbox" id="datasetSelectVisible"> 选择当前筛选结果</label>
+            <label><input type="checkbox" id="datasetSelectVisible"> 全选当前筛选</label>
             <span id="datasetSelectionCount">已选 0 张</span>
-            <button data-bulk-status="approved">审核通过并保留</button><button data-bulk-status="needs_review">标记待复查</button><button data-bulk-status="excluded">排除所选</button><button id="datasetBulkKrea2Confirm" type="button">写入 Krea 2</button><button id="datasetClearSelection">清空选择</button>
+            <button data-bulk-status="approved">通过并保留</button><button data-bulk-status="needs_review">待复查</button><button data-bulk-status="excluded">排除</button><button id="datasetBulkKrea2Confirm" type="button">写入 Krea 2</button><button id="datasetClearSelection">清空</button>
             <span id="datasetBulkKrea2Result" class="dataset-hint"></span>
           </div>
           <div class="dataset-bulkbar" id="datasetReviewToolsBar">
             <label for="datasetTriggerWord">触发词</label>
-            <input id="datasetTriggerWord" class="dataset-trigger-input" type="text" maxlength="120" placeholder="例如 soda_char" aria-label="要插入到最前面的触发词">
+            <input id="datasetTriggerWord" class="dataset-trigger-input" type="text" maxlength="120" placeholder="例如 linpianpian" aria-label="触发词">
             <button id="datasetInsertTrigger" type="button">插入触发词</button>
-            <button id="datasetConfirmCaptions" type="button">标记说明已确认</button><button id="datasetBulkTranslate" type="button">批次翻译</button>
+            <button id="datasetConfirmCaptions" type="button">批量确认标注</button><button id="datasetBulkTranslate" type="button">批量翻译对照</button>
             <span id="datasetReviewToolsResult" class="dataset-hint"></span>
           </div>
-          <p class="dataset-write-note" id="datasetReviewToolsNote">触发词会插到所选图片当前格式说明的最前面，已确认的说明保持确认状态；「标记说明已确认」只改判断不改文字；批次翻译只生成中文对照，交付的始终是英文原文。</p>
-          <p class="dataset-write-note" id="datasetReviewWriteNote">这些按钮只写入 Prompt Hub 的审核记录，不会移动或删除源图片。</p>
+          <p class="dataset-write-note" id="datasetReviewToolsNote" hidden></p>
+          <p class="dataset-write-note" id="datasetReviewWriteNote" hidden></p>
           <div class="dataset-results-head"><strong id="datasetResultCount">0 张</strong><span id="datasetScanTime"></span></div>
           <nav id="datasetPagination" class="dataset-pagination" aria-label="数据集分页" hidden>
             <button id="datasetPreviousPage" type="button">上一页</button>

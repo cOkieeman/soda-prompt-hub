@@ -110,6 +110,7 @@
 
   move("#studioProviderField", "#creationConnection");
   move("#studioWorkflowField", "#creationComfyContent");
+  move("#studioLoraPanel", "#creationComfyContent");
   move("#studioImportWorkflow", "#creationComfyContent");
   move("#studioComfyUrlField", "#creationComfyContent");
   ["#studioReferenceBindings", "#studioPostprocess"].forEach(selector => detailFor(selector, "#creationComfyContent"));
@@ -213,6 +214,7 @@
       else layout.append(results);
       layout.append(footer);
       workflowTop.append($("#studioWorkflowControls"));
+      if ($("#studioLoraPanel")) workflowTop.append($("#studioLoraPanel"));
     } else {
       $("#creationPositive").append(bodyEditor);
       $("#creationNegative").append(negativeEditor);
@@ -222,6 +224,7 @@
       prefixField.insertBefore($("#studioToggleRows"), $("#studioPrefixRows"));
       $("#creationComfyContent").prepend($("#studioWorkflowField"));
       $("#creationComfyContent").append($("#studioWorkflowControls"));
+      if ($("#studioLoraPanel")) $("#creationComfyContent").append($("#studioLoraPanel"));
       resultDetails.append(results);
       editor.append(footer);
     }
@@ -267,11 +270,6 @@
   }
 
   function setFields(fields) { window.SodaStudio.setFields(fields); }
-  function setPrompt(value) {
-    const field = state.tab === "negative" ? "negative" : state.tab === "fixed" ? "prefix" : "body";
-    setFields({[field]: value});
-    updateTextState();
-  }
 
   function fitHeight() {
     if (layout.getBoundingClientRect().height && !$("#workbenchCreation").hidden) {
@@ -873,8 +871,33 @@
     const tags = recipe().suffix.split(",").map(tag => tag.trim()).filter(Boolean);
     setFields({suffix: (tags.includes("transparent background") ? tags.filter(tag => tag !== "transparent background") : ["transparent background", ...tags]).join(", ")});
   });
-  $("#creationClear").addEventListener("click", () => { state.cleared = {tab: state.tab, prefix: recipe().prefix, body: recipe().body, negative: recipe().negative, suffix: recipe().suffix}; if (state.tab === "fixed") setFields({prefix: "", suffix: ""}); else setPrompt(""); $("#creationUndoClear").hidden = false; });
-  $("#creationUndoClear").addEventListener("click", () => { if (!state.cleared) return; const {tab, ...fields} = state.cleared; setFields(fields); selectTab(tab); state.cleared = null; $("#creationUndoClear").hidden = true; });
+  $("#creationClear").addEventListener("click", () => {
+    const value = recipe();
+    if (!value) return;
+    const names = state.tab === "fixed" ? ["prefix", "suffix"] : [state.tab === "negative" ? "negative" : "body"];
+    const fields = {}, locked = {}, updates = {locked_values:{...value.locked_values}};
+    for (const name of names) {
+      fields[name] = value[name];
+      updates[name] = "";
+      if (Object.hasOwn(updates.locked_values, name)) locked[name] = updates.locked_values[name];
+      delete updates.locked_values[name];
+    }
+    if (state.tab === "fixed") {
+      fields.prefix_rows = value.prefix_rows || [];
+      updates.prefix_rows = [];
+    }
+    state.cleared = {tab:state.tab, projectId:current().project.project_id, fields, locked};
+    setFields(updates);
+    $("#creationUndoClear").hidden = false;
+  });
+  $("#creationUndoClear").addEventListener("click", () => {
+    const saved = state.cleared;
+    state.cleared = null;
+    $("#creationUndoClear").hidden = true;
+    if (!saved || saved.projectId !== current().project?.project_id) return;
+    setFields({...saved.fields, locked_values:{...recipe().locked_values, ...saved.locked}});
+    selectTab(saved.tab);
+  });
   $("#creationRandomSettings").addEventListener("click", () => { const section = $("#creationRandom"); section.open = !section.open; $("#creationRandomSettings").setAttribute("aria-expanded", String(section.open)); });
   $("#studioWildcardV2Edit").addEventListener("click", () => {
     $("#creationRandom").open = true;

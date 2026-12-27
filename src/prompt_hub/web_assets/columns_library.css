@@ -1,0 +1,128 @@
+/* Shared five tracks let the center reclaim a closed rail and its gutter.
+   Match nai_browser.css specificity in both modes of the shared archive. */
+body[data-app-view] #archiveWorkspace[data-columns]:has(#naiRecipeFilters):not([hidden]),
+#discoveryPage[data-columns]:not([hidden]) {
+  display:grid;
+  position:relative;
+  gap:0;
+  align-items:start;
+  grid-template-columns:var(--soda-left) var(--soda-gap-left) minmax(0,1fr) var(--soda-gap-right) var(--soda-right);
+  min-height:calc(100dvh - 192px);
+}
+body[data-app-view] #archiveWorkspace[data-columns]:has(#naiRecipeFilters) > aside:first-child,
+#discoveryPage[data-columns] > .shelf-scope {
+  grid-area:1/1;
+  padding:10px 10px 20px;
+  box-shadow:none;
+}
+body[data-app-view] #archiveWorkspace[data-columns]:has(#naiRecipeFilters) > main,
+#discoveryPage[data-columns] > .shelf-matches {
+  grid-area:1/3;
+  min-width:0;
+  padding:8px 4px 24px;
+  background:transparent;
+  box-shadow:none;
+}
+body[data-app-view="prompts"] #archiveWorkspace[data-columns]:has(#naiRecipeFilters):not([hidden]) > .library-selection,
+:is(#archiveWorkspace,#discoveryPage)[data-columns] > .shelf-inspector {
+  grid-area:1/5;
+  display:block;
+  padding:14px;
+  overflow-wrap:anywhere;
+  border:1px solid var(--line);
+  box-shadow:none;
+  background:var(--paper);
+}
+body[data-app-view] #archiveWorkspace[data-columns]:has(#naiRecipeFilters) > aside:first-child,
+body[data-app-view="prompts"] #archiveWorkspace[data-columns]:has(#naiRecipeFilters) > .library-selection,
+:is(#archiveWorkspace,#discoveryPage)[data-columns] > :is(.shelf-scope,.shelf-inspector) {
+  min-width:0;
+  min-height:0;
+  position:sticky;
+  top:var(--soda-rail-top);
+  max-height:calc(100dvh - var(--soda-rail-top) - 12px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  align-self:start;
+}
+#archiveWorkspace[data-columns]:has(#naiRecipeFilters)[data-left-closed=true] > aside:first-child,
+#discoveryPage[data-columns][data-left-closed=true] > .shelf-scope,
+:is(#archiveWorkspace,#discoveryPage)[data-columns][data-right-closed=true] > :is(.library-selection,.shelf-inspector) {
+  display:none!important;
+}
+#archiveWorkspace[data-columns]:has(#naiRecipeFilters) > .library-selection :is(.library-selection-row span,.rating-control) { overflow-wrap:anywhere; min-width:0 }
+#archiveWorkspace[data-columns]:has(#naiRecipeFilters) > .library-selection .rating-control { flex-wrap:wrap }
+#archiveWorkspace[data-columns]:has(#naiRecipeFilters) > .library-selection :is(.library-detail,.library-compose) { grid-template-columns:minmax(0,1fr) }
+#archiveWorkspace[data-columns]:has(#naiRecipeFilters) > .library-selection :is(.library-toolbar,button,label) { max-width:100%; white-space:normal }
+#archiveWorkspace[data-columns="prompts.nai"] > .library-selection[data-recipe-view=mix] #libraryDetail { display:none!important }
+#archiveWorkspace[data-columns]:has(#naiRecipeFilters) > main { container:shelf / inline-size }
+#archiveWorkspace[data-columns]:has(#naiRecipeFilters) > main :is(.results-head,.library-tabs,.library-toolbar) { flex-wrap:wrap }
+#archiveWorkspace[data-columns]:has(#naiRecipeFilters) > main .results-head :is(h2,#status) { overflow-wrap:anywhere; min-width:0 }
+#archiveWorkspace[data-columns]:has(#naiRecipeFilters) > main #archivePagination { flex-wrap:wrap }
+#archiveWorkspace[data-columns]:has(#naiRecipeFilters) > aside:first-child :is(select,input,button) { max-width:100% }
+@container shelf (max-width:680px) {
+  body[data-app-view="prompts"] #archiveWorkspace[data-columns]:has(#naiRecipeFilters) > main :is(.results-head,#naiRecipeFilters:not([hidden]),#archivePagination,.library-toolbar:has(.nai-browser-tools)) {
+    grid-column:1/-1; grid-row:auto; justify-content:flex-start; margin-block:0;
+  }
+  #archiveWorkspace[data-columns]:has(#naiRecipeFilters) > main #results { margin-top:6px }
+}
+#archiveWorkspace[data-columns]:has(#naiRecipeFilters) .character-card[data-previewing],
+#discoveryPage[data-columns] .discovery-card[data-previewing] {
+  border-color:var(--ink);
+  outline:2px solid var(--acid);
+  outline-offset:1px;
+}
+#discoveryPage[data-columns] .discovery-hero { display:block }
+#discoveryPage[data-columns] .discovery-hero h1 { margin:0 0 16px; font-size:1.34rem }
+#discoveryPage[data-columns] .discovery-modes { flex-direction:column; gap:4px }
+#discoveryPage[data-columns] .discovery-mode-button { text-align:left; padding-inline:10px }
+#discoveryPage[data-columns] .discovery-mode-button[aria-pressed=true] { background:var(--paper-deep); color:var(--ink); box-shadow:inset 3px 0 var(--acid) }
+#discoveryPage[data-columns] .visual-search-panel { padding:0; border:0 }
+#discoveryPage[data-columns] .visual-search-layout,
+#discoveryPage[data-columns] .visual-control-grid,
+#discoveryPage[data-columns] .visual-search-controls { grid-template-columns:minmax(0,1fr); gap:10px }
+#discoveryPage[data-columns] .visual-drop { min-height:145px }
+#discoveryPage[data-columns] .discovery-settings { margin-top:18px }
+#discoveryPage[data-columns] .discovery-settings summary strong { display:block; margin:4px 0 0 }
+#discoveryPage[data-columns] .discovery-index { padding:12px; overflow-wrap:anywhere }
+#discoveryPage[data-columns] .shelf-scope :is(input,button,select,progress) { width:100%; min-width:0; max-width:100%; overflow-wrap:anywhere }
+#discoveryPage[data-columns] .visual-action { font-size:.86rem; padding:8px }
+#discoveryPage[data-columns] .shelf-matches { container:matches / inline-size }
+#discoveryPage[data-columns] .discovery-search { margin-block:0 12px; grid-template-columns:minmax(0,1fr) minmax(122px,24%) auto }
+#discoveryPage[data-columns] .discovery-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,202px),1fr)) }
+#discoveryPage[data-columns] .discovery-card { cursor:pointer }
+#discoveryPage[data-columns] .discovery-card p { max-height:5.8em; overflow:hidden }
+#discoveryPage[data-columns] .discovery-card :is(h3,.discovery-meta) {
+  display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;
+}
+#discoveryPage[data-columns] .discovery-card .shelf-view { border:none; border-top:1px solid var(--line); width:100% }
+@container matches (max-width:550px) {
+  #discoveryPage[data-columns] .discovery-search { grid-template-columns:minmax(0,1fr) auto }
+  #discoveryPage[data-columns] #discoveryQuery { grid-column:1/-1 }
+}
+.shelf-inspector h2 { margin:0 0 14px; font:600 1.02rem/1.5 var(--font-ui) }
+.shelf-inspector h3 { margin:10px 0 4px; font:600 1.14rem/1.4 var(--font-ui) }
+.shelf-inspector .shelf-muted, .shelf-inspector .shelf-status, .shelf-inspector .shelf-story {
+  font:.875rem/1.7 var(--font-ui);
+  margin:6px 0;
+  color:var(--muted);
+}
+.shelf-inspector .shelf-story { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:5; overflow:hidden }
+.shelf-inspector .shelf-image, .shelf-inspector .shelf-portrait {
+  display:block;
+  width:100%;
+  max-height:36dvh;
+  object-fit:contain;
+  background:var(--paper-deep);
+}
+.shelf-inspector .shelf-original { color:var(--muted); font-size:.84rem }
+.shelf-inspector .shelf-image img { object-fit:contain }
+.shelf-inspector .shelf-label { display:block; margin-top:15px; color:var(--muted); font-size:.84rem }
+.shelf-inspector .shelf-label select { display:block; width:100%; min-width:0; margin-top:6px; padding:8px; font:inherit; color:var(--ink); background:var(--field-bg); border:1px solid var(--line) }
+.shelf-inspector .shelf-excerpt { background:var(--field-bg); padding:10px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:31dvh; overflow:auto; font:.875rem/1.65 var(--font-ui); margin:12px 0 }
+.shelf-inspector .shelf-actions { display:flex; gap:6px; flex-wrap:wrap; margin:12px 0 }
+.shelf-action { padding:8px; flex:1 1 auto; background:var(--paper); color:var(--ink); border:1px solid var(--line); cursor:pointer; font:.875rem/1.5 var(--font-ui) }
+.shelf-action:hover { border-color:var(--ink); background:var(--paper-deep) }
+.shelf-action.primary { background:var(--signal-fill); color:var(--on-signal) }
+.shelf-action.primary:hover { background:var(--signal-hover) }

@@ -156,11 +156,42 @@
   $("#gallerySelectPage").addEventListener("change",event=>{window.SodaGallery.items().forEach(item=>event.target.checked?selected.add(item.asset_id):selected.delete(item.asset_id));renderSelection();});
   $("#galleryClearSelection").addEventListener("click",()=>{selected.clear();renderSelection();});
   $("#galleryAddSelected").addEventListener("click",()=>window.SodaWorkbench.addToDataset([...selected]).catch(error=>{$("#galleryStatus").textContent=error.message;}));
-  const detail=document.createElement("section");detail.id="galleryHubGeneration";
+  const detail=document.createElement("section");detail.id="galleryHubGeneration";detail.className="gallery-hub-generation";
   $("#galleryGenerationContent").before(detail);
+  detail.addEventListener("click", async event => {
+    const copyBtn = event.target.closest("[data-hub-copy]");
+    if (!copyBtn) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const slot = copyBtn.closest("details");
+    const text = slot?.querySelector("pre")?.textContent || "";
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    const prev = copyBtn.textContent;
+    copyBtn.textContent = window.t?.("已复制") || "已复制";
+    copyBtn.dataset.copied = "true";
+    setTimeout(() => {
+      if (copyBtn.isConnected) {
+        copyBtn.textContent = prev;
+        delete copyBtn.dataset.copied;
+      }
+    }, 1200);
+  });
   const actions=document.createElement("div");actions.className="workbench-actions";
-  actions.innerHTML='<button type="button" id="gallerySendDataset">加入資料集</button><button type="button" id="galleryReusePrompt">送到創作台</button>';
-  $("#galleryDetailDialog .gallery-detail-fields").prepend(actions);
+  actions.innerHTML='<button type="button" id="gallerySendDataset">加入数据集</button><button type="button" id="galleryReusePrompt">发送到创作台</button>';
+  ($("#galleryFootCta")||$("#galleryDetailDialog .gallery-detail-fields")).append(actions);
+  const engineLabels={comfyui:"ComfyUI",novelai:"NovelAI",agent:"Agent",openai:"图片 API"};
   let active=null;
   window.addEventListener("soda-gallery-opened",event=>{
     active=event.detail;const record=active.hub_generation;
@@ -170,9 +201,22 @@
     detail.hidden=!record;
     $("#galleryReusePrompt").disabled=!record?.prompt?.positive;
     $("#gallerySendDataset").disabled=active.availability==="offline";
-    if(record)detail.innerHTML='<h3>創作記錄</h3><p>'+esc(record.recipe?.creation_origin==="agent"?"Agent":record.backend)+'</p>'+["prefix","body","negative","suffix"].map((field,index)=>'<details'+(field==="body"?' open':'')+'><summary>'+["主題與風格","正文","負面詞","後綴與簽名"][index]+'</summary><pre data-i18n-ignore>'+esc(record.prompt?.[field]||"")+'</pre></details>').join("")+'<details><summary>實際請求與參考記錄</summary><pre data-i18n-ignore>'+esc(JSON.stringify({request:record.request,references:record.references,job_id:record.job_id,seed:record.prompt?.seed,text_seed:record.prompt?.text_seed},null,2))+'</pre></details>';
+    if(record){
+      const originKey=record.recipe?.creation_origin==="agent"?"agent":String(record.backend||"").toLowerCase();
+      const engineName=engineLabels[originKey]||record.backend||"Studio";
+      const seedVal=record.prompt?.seed;
+      const slotDefs=[["prefix","主题与风格"],["body","正文"],["negative","负面词"],["suffix","后缀与署名"]];
+      const slotsHtml=slotDefs.map(([field,label])=>{
+        const raw=String(record.prompt?.[field]||"").trim();
+        const oneLine=raw.replace(/\s+/g," ").slice(0,68);
+        return `<details class="gallery-hub-slot${raw?"":" is-empty"}"${field==="body"&&raw?" open":""}><summary class="gallery-hub-slot-summary"><span class="gallery-hub-chevron" aria-hidden="true"></span><span class="gallery-hub-slot-title">${esc(label)}</span>${raw?`<span class="gallery-hub-slot-preview" data-i18n-ignore>${esc(oneLine)}</span><button type="button" class="gallery-hub-copy" data-hub-copy="${esc(field)}">复制</button>`:'<span class="gallery-hub-slot-empty">未填写</span>'}</summary>${raw?`<pre data-i18n-ignore>${esc(raw)}</pre>`:'<p class="gallery-hub-empty-body">本次生成未填写此栏位。</p>'}</details>`;
+      }).join("");
+      const techJson=JSON.stringify({request:record.request,references:record.references,job_id:record.job_id,seed:record.prompt?.seed,text_seed:record.prompt?.text_seed},null,2);
+      const techHtml=`<details class="gallery-hub-slot is-tech"><summary class="gallery-hub-slot-summary"><span class="gallery-hub-chevron" aria-hidden="true"></span><span class="gallery-hub-slot-title">实际请求与参考记录</span><span class="gallery-hub-tech-badge" data-i18n-ignore>JSON</span><button type="button" class="gallery-hub-copy" data-hub-copy="request">复制</button></summary><pre data-i18n-ignore>${esc(techJson)}</pre></details>`;
+      detail.innerHTML=`<div class="gallery-hub-head"><div class="gallery-hub-head-left"><h3>创作记录</h3><span class="gallery-hub-engine" data-i18n-ignore>${esc(engineName)}</span></div>${seedVal!=null&&seedVal!==""?`<span class="gallery-hub-seed" data-i18n-ignore>Seed ${esc(seedVal)}</span>`:""}</div><div class="gallery-hub-slots">${slotsHtml}${techHtml}</div>`;
+    }
     const records=active.hub_generations||[];
-    if(records.length>1){const label=document.createElement('label');label.textContent=window.t?.('生成版本')||'生成版本';const select=document.createElement('select');select.innerHTML=records.map((entry,index)=>'<option value="'+index+'">'+esc(entry.recipe?.creation_origin==='agent'?'Agent':entry.backend)+' · '+esc(entry.created_at?new Date(entry.created_at).toLocaleString():String(index+1))+'</option>').join('');select.value=String(records.findIndex(entry=>entry.job_id===record?.job_id));select.addEventListener('change',()=>{const selected=records[Number(select.value)];window.dispatchEvent(new CustomEvent('soda-gallery-opened',{detail:{...active,hub_generation:selected}}));});label.appendChild(select);detail.prepend(label);}
+    if(records.length>1){const label=document.createElement('label');label.className='gallery-hub-version';label.innerHTML='<span>'+esc(window.t?.('生成版本')||'生成版本')+'</span>';const select=document.createElement('select');select.innerHTML=records.map((entry,index)=>'<option value="'+index+'">'+esc(entry.recipe?.creation_origin==='agent'?'Agent':(engineLabels[String(entry.backend||'').toLowerCase()]||entry.backend))+' · '+esc(entry.created_at?new Date(entry.created_at).toLocaleString():String(index+1))+'</option>').join('');select.value=String(records.findIndex(entry=>entry.job_id===record?.job_id));select.addEventListener('change',()=>{const selected=records[Number(select.value)];window.dispatchEvent(new CustomEvent('soda-gallery-opened',{detail:{...active,hub_generation:selected}}));});label.appendChild(select);detail.querySelector('.gallery-hub-head')?.after(label);}
     if(record?.references?.some(ref=>ref.asset_id)){const references=document.createElement('div');references.className='gallery-hub-references';references.innerHTML=record.references.filter(ref=>ref.asset_id).map(ref=>'<a href="/api/gallery/assets/'+esc(ref.asset_id)+'/media/original" target="_blank" rel="noreferrer"><img src="/api/gallery/assets/'+esc(ref.asset_id)+'/media/thumbnail" alt="'+esc(ref.role)+'" loading="lazy"></a>').join('');detail.appendChild(references);}
 
   });

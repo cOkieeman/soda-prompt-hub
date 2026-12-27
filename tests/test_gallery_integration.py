@@ -21,6 +21,7 @@ from prompt_hub.maintenance import BackupManager, verify_backup
 from prompt_hub.remote_nodes import RemoteNodeStore
 from prompt_hub.visual_assets import VisualAssetCatalog
 from prompt_hub.web_capture import WebCaptureService
+from tests.path_links import linked_file
 
 
 def _png(color="red"):
@@ -268,9 +269,11 @@ def test_real_app_rejects_gallery_root_and_symlink_escape(client, settings, tmp_
         assert rejected.status_code == 422
     source = tmp_path / "bounded-source"
     source.mkdir()
-    secret = tmp_path / "private.png"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    secret = outside / "private.png"
     secret.write_bytes(_png())
-    (source / "escaped.png").symlink_to(secret)
+    linked_file(source / "escaped.png", secret)
     _, job = _register_and_scan(client, source)
     assert job["result"]["imported"] == 0
     assert len(job["result"]["failed"]) == 1

@@ -116,6 +116,17 @@
     fetching = true;
     try {
       data = await request("/api/optional-models");
+      if (!attempted && data.onboarding) {
+        attempted = true;
+        firstRun = !data.onboarding.completed;
+        if (firstRun) {
+          (data.onboarding.selected || []).forEach(id => selected.add(id));
+          try {
+            const saved = JSON.parse(sessionStorage.getItem("optional-model-selection-" + data.models_root) || "[]");
+            saved.filter(id => data.models.some(model => model.id === id)).forEach(id => selected.add(id));
+          } catch {}
+        }
+      }
       if (!restoredSelection) {
         restoredSelection = true;
         try {
@@ -222,23 +233,4 @@
     window.dispatchEvent(new Event("optional-models-changed"));
   });
   document.querySelector("#optionalModelsServices").addEventListener("click", async () => { await close(); window.openModelEndpoints?.(); });
-  async function offerModels() {
-    if (attempted) return;
-    attempted = true;
-    try {
-      const status = await request("/api/optional-models");
-      if (status.onboarding.completed) return;
-      firstRun = true;
-      (status.onboarding.selected || []).forEach(id => selected.add(id));
-      try {
-        const saved = JSON.parse(sessionStorage.getItem("optional-model-selection-" + status.models_root) || "[]");
-        saved.filter(id => status.models.some(model => model.id === id)).forEach(id => selected.add(id));
-      } catch {}
-      if (document.querySelector("dialog[open]")) { attempted = false; setTimeout(offerModels, 1500); return; }
-      await window.openOptionalModels();
-    } catch { attempted = false; }
-  }
-  window.addEventListener("prompt-hub-language-ready", () => setTimeout(offerModels, 250), {once:true});
-  if (document.readyState !== "loading") setTimeout(offerModels, 500);
-  else document.addEventListener("DOMContentLoaded", () => setTimeout(offerModels, 500), {once:true});
 })();

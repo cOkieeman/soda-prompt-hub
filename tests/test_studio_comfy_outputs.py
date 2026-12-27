@@ -15,8 +15,8 @@ from prompt_hub.api import create_app
 from prompt_hub.background_jobs import BackgroundJobRunner, BackgroundJobStore
 from prompt_hub.gallery import GalleryError, GalleryStore
 from prompt_hub.studio_outputs import collect_comfy_images
-from prompt_hub.studio_store import StudioError
-from prompt_hub.studio_workflows import final_output_node
+from prompt_hub.studio_store import StudioError, normalize_recipe
+from prompt_hub.studio_workflows import compile_graph, final_output_node
 from prompt_hub.windows_worker_core import WorkerError
 
 
@@ -25,6 +25,105 @@ def client(settings, monkeypatch):
     monkeypatch.setattr(BackgroundJobRunner, "start", lambda _self: None)
     with TestClient(create_app(settings)) as test_client:
         yield test_client
+
+
+@pytest.mark.parametrize("title", ["positive", "body"])
+def test_loras_reach_preview_and_submitted_graph(client, monkeypatch, title):
+    original = {
+        "1": {"class_type": "CLIPTextEncode", "_meta": {"title": title}, "inputs": {"text": ""}},
+        "2": {
+            "class_type": "Lora Loader (LoraManager)",
+            "inputs": {"loras": {"__value__": [{"name": "First", "active": False}]}},
+        },
+        "3": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}},
+    }
+    base = "/api/studio/projects/" + client.post(
+        "/api/studio/projects", json={"title": "LoRA QA"}
+    ).json()["project_id"]
+    imported = client.post("/api/studio/workflows?target=anima", json=original).json()
+    loras = [
+        {
+            "relative_path": "sub/first.safetensors",
+            "trigger_words": ["first", "unused"],
+            "active_triggers": ["first"],
+            "strength": 0.25,
+            "clip_strength": 0.5,
+        },
+        {"name": "off", "enabled": False, "trigger_words": ["disabled"]},
+        {"name": "silent", "trigger_words": ["ignored"], "active_triggers": []},
+        {"name": "next", "trigger_words": ["FIRST", "second"]},
+        *[{"name": f"model-{i}"} for i in range(65)],
+    ]
+    recipe = {
+        "body": "body",
+        "prefix": "prefix",
+        "suffix": "suffix",
+        "text_mode": "manual",
+        "workflow_id": imported["profile_id"],
+        "loras": loras,
+    }
+    saved = client.put(base, json={"studio": recipe}).json()
+    assert saved["studio"]["loras"][2]["active_triggers"] == []
+    preview = client.post(base + "/preview", json={"count": 1}).json()
+    expected = "prefix\n\nfirst, second\n\nbody\n\nsuffix"
+    assert preview["rows"][0]["positive"] == expected
+    response = client.post(base + "/generate", json={"preview_id": preview["preview_id"]})
+    assert response.status_code == 202, response.text
+    job_id = response.json()["job_ids"][0]
+    payload = client.get("/api/jobs/" + job_id).json()["payload"]
+    submitted = []
+
+    def queue(graph, **_):
+        submitted.append(graph)
+        msg = "stop before GPU"
+        raise WorkerError(msg)
+
+    monkeypatch.setattr(
+        "prompt_hub.studio_service.ComfyUIClient",
+        lambda *_, **__: SimpleNamespace(queue_prompt=queue),
+    )
+    with pytest.raises(WorkerError, match="stop before GPU"):
+        client.app.state.studio.generation_job(
+            payload, SimpleNamespace(job_id=job_id, update=lambda *_: None)
+        )
+    assert submitted[0]["1"]["inputs"]["text"] == expected
+    entries = submitted[0]["2"]["inputs"]["loras"]["__value__"]
+    assert len(entries) == 68
+    assert [item["name"] for item in entries[:3]] == ["First", "silent", "next"]
+    assert entries[0]["active"]
+    assert entries[0]["strength"] == 0.25
+    assert entries[0]["clipStrength"] == 0.5
+    assert not original["2"]["inputs"]["loras"]["__value__"][0]["active"]
+
+
+def test_lora_wildcard_v2_preserves_impact_body_and_rejects_ambiguous_names():
+    graph = {
+        "1": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+        "2": {"class_type": "KSampler", "inputs": {"positive": ["1", 0]}},
+        "3": {"class_type": "Lora Loader (LoraManager)", "inputs": {"loras": {"__value__": []}}},
+    }
+    recipe = normalize_recipe({
+        "wildcard_v2": {"enabled": True},
+        "loras": [
+            {"relative_path": "a/file.safetensors", "trigger_words": ["word"], "strength": 0}
+        ],
+    })
+    row = {"prefix": "", "body": "draw", "suffix": "", "positive": "word, draw"}
+    result = compile_graph(graph, recipe, row)
+    assert result["1"]["inputs"]["text"] == "word, draw"
+    assert result["3"]["inputs"]["loras"]["__value__"][0]["strength"] == 0
+    recipe["loras"].append({"relative_path": "b/FILE.safetensors"})
+    with pytest.raises(StudioError, match="同名 LoRA"):
+        compile_graph(graph, recipe, row)
+
+
+def test_missing_lora_loader_rejected_only_for_active_loras():
+    row = {"body": "body", "prefix": "", "suffix": "", "positive": "body"}
+    recipe = {"loras": [{"name": "model", "enabled": False}]}
+    assert compile_graph({}, recipe, row) == {}
+    recipe["loras"][0]["enabled"] = True
+    with pytest.raises(StudioError, match="LoraManager"):
+        compile_graph({}, recipe, row)
 
 
 def png(color, *, compression=6, changed_pixel=False):

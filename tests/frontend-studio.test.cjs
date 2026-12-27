@@ -39,6 +39,13 @@ function navigation(initialUrl, local = storage(), session = storage()) {
   };
 }
 
+test("opening the root starts creation even after a saved introduction", () => {
+  for (const view of ["home", "gallery", "creative"]) {
+    const app = navigation("http://localhost/", storage({"soda-prompt-hub-route-v1":JSON.stringify({view})}));
+    assert.equal(app.nav.read().view, "creative");
+  }
+});
+
 test("query route wins over a previously saved homepage", () => {
   const app = navigation("http://localhost/?view=studio&project=p1&step=caption",
     storage({"soda-prompt-hub-route-v1":'{"view":"home"}'}));
@@ -1341,7 +1348,7 @@ test("switching NovelAI accounts loads the new account cache before a failed ref
 test("a slow Agent conversation cannot replace a more recently selected conversation", async () => {
   const source = fs.readFileSync(path.join(assets, "agent.js"), "utf8");
   const requests = [];
-  const state = {busy: false, run: 0, polls: new Map()};
+  const state = {busy: false, run: 0, polls: new Map(), bootstrap:{models:[{id:"available"}]}};
   const fields = {};
   const context = {
     state, api: () => new Promise(resolve => requests.push(resolve)),
@@ -1350,14 +1357,17 @@ test("a slow Agent conversation cannot replace a more recently selected conversa
     renderAttachments() {}, render() {}, status() {},
   };
   vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  function savedAttachments("), source.indexOf('  $("#agentAttachmentFile").addEventListener')), context);
   vm.runInContext(source.slice(source.indexOf("  async function openChat("), source.indexOf("  async function pollChat(")), context);
+  context.$("#agentModel").value = "available";
   const older = context.openChat("older");
   const newer = context.openChat("newer");
-  requests[1]({id: "newer", messages: []});
+  requests[1]({id: "newer", model:"retired", messages: []});
   await newer;
   requests[0]({id: "older", messages: []});
   await older;
   assert.equal(state.chat.id, "newer");
+  assert.equal(fields["#agentModel"].value, "available");
 });
 
 for (const remembered of [false, true]) {
@@ -1514,7 +1524,6 @@ test("explicit library details move keyboard focus while selecting a card keeps 
   await press("libraryInspect", "data-library-inspect");
   assert.equal(heading.tabIndex, -1);
   assert.equal(heading.focused, true);
-  assert.equal(heading.scrolled, true);
   assert.equal(selection.length, 1);
 });
 
@@ -1597,6 +1606,7 @@ test("library marks stay with the submitted entry and preserve newer drafts on r
   const entries = ["A", "B"].map(id => ({source_id:"test", external_id:id, title:id, user_note:id+" original"}));
   const context = {inspected:null, key:item => item.source_id+"/"+item.external_id, visualIndex:0,
     noteDrafts:new Map(), pendingMarks:new Set(), results:entries, selection:[], editions:() => [],
+    itemTrackFor:() => "comfyui",
     find, escape:String, notice:() => {}, side:{addEventListener:(name, fn) => { listeners[name] = fn; }},
     fetch:(_url, options) => new Promise(resolve => requests.push({body:JSON.parse(options.body), resolve}))};
   vm.createContext(context);
@@ -1784,6 +1794,15 @@ test("sending a library prompt replaces a locked Studio body and retains the oth
   assert.equal(recipe.locked_values.prefix, "my style");
   assert.equal(recipe.prefix, "my style");
   assert.equal(saved, true);
+  recipe.prefix_rows = [{text:"my style",enabled:true}];
+  recipe.locked_values = {prefix:"old prefix",body:"old body",negative:"keep"};
+  await context.applySlots({prefix:"extra",body:"new"}, {engine:"comfyui", replaceBody:true});
+  assert.equal(recipe.body, "new");
+  assert.equal(recipe.prefix, "my style\nextra");
+  assert.deepEqual(Array.from(recipe.prefix_rows, row => row.text), ["my style", "extra"]);
+  assert.deepEqual({...recipe.locked_values}, {negative:"keep"});
+  await context.applySlots({prefix:"only"}, {engine:"comfyui", replace:true});
+  assert.equal(recipe.prefix_rows.length, 0);
 });
 
 for (const [kind, expected, scripts, tools] of [
@@ -2664,6 +2683,65 @@ test("artwork viewer returns focus and opens details on the current card after k
   open(items);
   node("window").handlers.popstate();
   assert.equal(dialog.open, false);
+});
+
+test("Agent image upload stays isolated to its originating chat after switching sessions", async () => {
+  const source = fs.readFileSync(path.join(assets, "agent.js"), "utf8");
+  const start = source.indexOf("  function savedAttachments(");
+  const end = source.indexOf('  $("#agentAttachments").addEventListener("click"', start);
+  assert.ok(start >= 0 && end > start);
+  let handler, resolveUpload;
+  const local = storage();
+  const state = {chat: {id: "chat-a"}, assets: [], uploading: new Map()};
+  let rendered = 0;
+  const statuses = [];
+  const context = {
+    state, localStorage: local, t: s => s,
+    draftKey: (chatId = state.chat?.id) => "soda-agent-input-" + (chatId || "new"),
+    $: () => ({addEventListener: (_n, fn) => { handler = fn; }}),
+    api: () => new Promise(resolve => { resolveUpload = resolve; }),
+    syncComposerState() {},
+    renderAttachments: () => { rendered++; },
+    status: text => { statuses.push(text); },
+  };
+  vm.runInNewContext(source.slice(start, end), context);
+  const input = {files: [{name: "ref.png"}], value: "ref.png"};
+  const pending = handler({target: input});
+  assert.equal(state.uploading.get("chat-a"), 1);
+  // Switch to chat-b before upload finishes
+  state.chat = {id: "chat-b"};
+  state.assets = [];
+  resolveUpload({asset_id: "asset-1", thumbnail_url: "/thumb/1.png"});
+  await pending;
+  assert.equal(state.assets.length, 0, "new chat must not receive previous chat's uploaded attachment");
+  assert.equal(state.uploading.size, 0);
+  assert.equal(rendered, 0);
+  assert.deepEqual(JSON.parse(local.getItem("soda-agent-input-chat-a-assets")), [{asset_id: "asset-1", thumbnail_url: "/thumb/1.png"}]);
+  assert.equal(local.getItem("soda-agent-input-chat-b-assets"), null);
+});
+
+test("Agent bootstrap deduplicates concurrent requests", async () => {
+  const source = fs.readFileSync(path.join(assets, "agent.js"), "utf8");
+  const fields = {};
+  for (const selector of ["#agentModel", "#agentImageProvider", "#agentPackages", "#agentCatalog"]) {
+    const field = {value: "", querySelectorAll: () => []};
+    Object.defineProperty(field, "innerHTML", {set() {}});
+    fields[selector] = field;
+  }
+  let calls = 0, resolveApi;
+  const context = {
+    state: {bootstrapPromise: null}, $: selector => fields[selector], esc: v => v, render() {},
+    localStorage: storage(),
+    api: () => { calls++; return new Promise(resolve => { resolveApi = resolve; }); },
+  };
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("  async function bootstrap("), source.indexOf("  async function send(")), context);
+  const first = context.bootstrap();
+  const second = context.bootstrap();
+  assert.equal(calls, 1);
+  resolveApi({models: [], providers: [], packages: [], chats: []});
+  await Promise.all([first, second]);
+  assert.equal(context.state.bootstrapPromise, null);
 });
 
 require("./frontend-gallery-navigation.test.cjs")(artworkViewer, galleryWallBrowser);

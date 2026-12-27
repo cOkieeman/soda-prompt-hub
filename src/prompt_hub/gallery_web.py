@@ -47,22 +47,58 @@ GALLERY_HTML = r"""
   </footer>
 </dialog>
 <dialog class="gallery-detail-dialog" id="galleryDetailDialog" aria-labelledby="galleryDetailTitle">
-  <div class="gallery-detail-head"><div><span class="eyebrow" id="galleryDetailKind">图片</span><h2 id="galleryDetailTitle">图片详情</h2></div><div class="gallery-inline-actions"><button type="button" id="galleryDelete">删除图片</button><button id="galleryDetailClose" type="button" aria-label="关闭图片详情">×</button></div></div>
-  <div class="gallery-detail-layout"><div class="gallery-detail-image"><img id="galleryDetailImage" alt="画廊图片"><p id="galleryDetailAvailability"></p><a id="galleryOpenOriginal" target="_blank" rel="noreferrer">打开原图 ↗</a></div>
-    <div class="gallery-detail-fields">
-      <section class="gallery-generation-panel" aria-labelledby="galleryGenerationTitle"><h3 id="galleryGenerationTitle">生成信息</h3><p class="gallery-note" id="galleryEvidenceScope"></p><div id="galleryGenerationContent"></div><ul id="galleryEvidenceWarnings" class="gallery-evidence-warnings"></ul><details id="galleryProjectSnapshot" hidden><summary>关联项目的计划设置</summary><p class="gallery-note">这是项目保存的计划，不代表这张图实际执行了这些参数。</p><pre id="galleryProjectSnapshotData"></pre></details></section>
-      <form id="galleryAssetForm"><div class="gallery-form-pair"><label>名称<input id="galleryAssetTitle" maxlength="300"></label><label>分类<select id="galleryAssetKind"><option value="work">我的作品</option><option value="reference">收集参考</option></select></label></div><label class="gallery-check"><input id="galleryAssetFavorite" type="checkbox">收藏这张图</label><div class="gallery-form-pair"><label>作者<input id="galleryAssetAuthor" maxlength="300"></label><label>来源链接<input id="galleryAssetSource" type="url" maxlength="2000" placeholder="https://…"></label></div><label>标签<input id="galleryAssetTags" maxlength="3000" placeholder="逗号分隔，例如：雨夜、门框构图、暖光"></label><label>所属图集<input id="galleryAssetAlbums" maxlength="2000" placeholder="逗号分隔，可填写新图集名称"></label><label>喜欢什么 / 实测备注<textarea id="galleryAssetNote" maxlength="6000" rows="3" placeholder="记录值得参考的镜头、动作、光线，或这次搭配的效果"></textarea></label><label>关联绘图项目<select id="galleryAssetProject"><option value="">暂不关联</option></select></label><button type="submit" class="gallery-primary">保存整理</button></form>
-      <section class="gallery-reference-panel"><h3>作为创作参考</h3><label>加入哪个项目<select id="galleryReferenceProject"></select></label><label>参考什么<select id="galleryReferencePurpose"><option value="style">画风</option><option value="composition">镜头与构图</option><option value="action">动作与互动</option><option value="lighting">光线</option><option value="scene">场景与空间</option><option value="all">整体参考</option></select></label><div class="gallery-inline-actions"><button type="button" id="galleryAddReference">加入参考</button><button type="button" id="galleryOpenProject">进入所选项目 →</button></div></section>
-      <section class="gallery-analysis-panel"><h3>AI 拆解这张图</h3><label>看图模型<select id="galleryVisionModel"></select></label><p class="gallery-note">图片会发送给所选模型。分析先预览，确认后才保存；没有生成信息时不猜底模或 LoRA。</p><button id="galleryAnalyze" type="button">按参考用途分析</button><div id="galleryAnalysisContent"></div><button id="gallerySaveAnalysis" type="button" class="gallery-primary" hidden>确认保存这次分析</button></section>
-      <details class="gallery-metadata"><summary>原始元数据与文件记录</summary><pre id="galleryMetadata"></pre></details>
+  <div class="gallery-detail-layout">
+    <div class="gallery-detail-image">
+      <div class="gallery-detail-stage"><img id="galleryDetailImage" alt="画廊图片"></div>
+      <div class="gallery-detail-stage-foot"><p id="galleryDetailAvailability"></p><a id="galleryOpenOriginal" target="_blank" rel="noreferrer">打开原图 ↗</a></div>
     </div>
-  </div><p class="gallery-status" id="galleryDetailStatus" role="status" aria-live="polite"></p>
+    <div class="gallery-detail-fields">
+      <div class="gallery-detail-head">
+        <div class="gallery-detail-head-copy">
+          <span class="gallery-detail-kicker"><span class="eyebrow" id="galleryDetailKind">图片</span><span class="gallery-detail-kicker-en">SELECTED WORK</span></span>
+          <h2 id="galleryDetailTitle">图片详情</h2>
+          <div class="gallery-detail-chips" id="galleryDetailChips"></div>
+          <p class="gallery-detail-note-preview" id="galleryDetailNotePreview" hidden></p>
+        </div>
+        <button id="galleryDetailClose" type="button" aria-label="关闭图片详情" autofocus>×</button>
+      </div>
+      <div class="gallery-detail-scroll">
+        <div class="gallery-quick-bar" id="galleryQuickBar">
+          <button type="button" id="galleryQuickFavorite" aria-pressed="false">♡ 收藏</button>
+          <button type="button" id="galleryQuickEdit">编辑信息</button>
+          <button type="button" id="galleryQuickAnalyze">AI 拆解</button>
+        </div>
+        <section class="gallery-generation-panel" aria-labelledby="galleryGenerationTitle">
+          <div class="gallery-section-head"><h3 id="galleryGenerationTitle">生成资料</h3><span class="gallery-section-en">GENERATION DATA</span></div>
+          <p class="gallery-note" id="galleryEvidenceScope"></p>
+          <div id="galleryGenerationContent"></div>
+          <ul id="galleryEvidenceWarnings" class="gallery-evidence-warnings"></ul>
+          <details id="galleryProjectSnapshot" hidden><summary>关联项目的计划设置</summary><p class="gallery-note">这是项目保存的计划，不代表这张图实际执行了这些参数。</p><pre id="galleryProjectSnapshotData"></pre></details>
+        </section>
+        <details class="gallery-accordion" id="galleryEditAccordion">
+          <summary><span>编辑作品信息</span><small>EDIT METADATA</small></summary>
+          <form id="galleryAssetForm"><label>名称<input id="galleryAssetTitle" maxlength="300" placeholder="输入作品标题"></label><div class="gallery-form-classify-row"><label>分类<select id="galleryAssetKind"><option value="work">我的作品</option><option value="reference">收集参考</option></select></label><label class="gallery-check"><input id="galleryAssetFavorite" type="checkbox">收藏</label></div><div class="gallery-form-pair"><label>作者<input id="galleryAssetAuthor" maxlength="300" placeholder="可选"></label><label>来源链接<input id="galleryAssetSource" type="url" maxlength="2000" placeholder="https://…"></label></div><div class="gallery-chip-field"><span>标签</span><input id="galleryAssetTags" type="hidden" maxlength="3000"><div class="gallery-chip-editor" id="galleryTagsChipBox"><input id="galleryTagChipInput" class="gallery-chip-input" type="text" placeholder="输入标签按回车添加…"></div></div><div class="gallery-chip-field"><span>图集</span><input id="galleryAssetAlbums" type="hidden" maxlength="2000"><div class="gallery-chip-editor" id="galleryAlbumsChipBox"><input id="galleryAlbumChipInput" class="gallery-chip-input" type="text" placeholder="输入或点选图集…"></div><div class="gallery-album-quick-picks" id="galleryAlbumQuickPicks" hidden></div></div><label>备注<textarea id="galleryAssetNote" maxlength="6000" rows="3" placeholder="记录镜头、光线、搭配心得等"></textarea></label><label>关联项目<select id="galleryAssetProject"><option value="">不关联</option></select></label><button type="submit" class="gallery-primary">保存修改</button></form>
+        </details>
+        <details class="gallery-accordion" id="galleryRefAnalysisAccordion">
+          <summary><span>创作参考与 AI 拆解</span><small>REFERENCE &amp; ANALYSIS</small></summary>
+          <section class="gallery-reference-panel"><h3>加入创作参考</h3><label>目标项目<select id="galleryReferenceProject"></select></label><label>参考维度<select id="galleryReferencePurpose"><option value="style">画风</option><option value="composition">镜头与构图</option><option value="action">动作与互动</option><option value="lighting">光线</option><option value="scene">场景与空间</option><option value="all">整体参考</option></select></label><div class="gallery-inline-actions"><button type="button" id="galleryAddReference">加入参考</button><button type="button" id="galleryOpenProject">打开项目 →</button></div></section>
+          <section class="gallery-analysis-panel"><h3>AI 画面拆解</h3><label>视觉模型<select id="galleryVisionModel"></select></label><button id="galleryAnalyze" type="button">开始分析</button><div id="galleryAnalysisContent"></div><button id="gallerySaveAnalysis" type="button" class="gallery-primary" hidden>保存分析</button></section>
+        </details>
+        <details class="gallery-accordion gallery-metadata"><summary><span>原始元数据</span><small>RAW METADATA</small></summary><pre id="galleryMetadata"></pre></details>
+        <p class="gallery-status" id="galleryDetailStatus" role="status" aria-live="polite"></p>
+      </div>
+      <footer class="gallery-detail-foot">
+        <button type="button" id="galleryDelete" class="gallery-danger-link">移除图片</button>
+        <div class="gallery-detail-foot-cta" id="galleryFootCta"></div>
+      </footer>
+    </div>
+  </div>
 </dialog>
 <dialog class="gallery-confirm-dialog" id="galleryDeleteDialog" aria-labelledby="galleryDeleteTitle" aria-describedby="galleryDeleteDescription">
-  <h2 id="galleryDeleteTitle">从 Hub 删除这张图片？</h2>
+  <h2 id="galleryDeleteTitle">从画廊移除这张图片？</h2>
   <p id="galleryDeleteName" data-i18n-ignore></p>
-  <p id="galleryDeleteDescription">将删除这张图在 Hub 中的记录、收藏、备注和分析。源文件保留；目录重扫不会重新添加，仍可手动添加。</p>
+  <p id="galleryDeleteDescription">仅删除画廊索引、收藏与备注，保留磁盘原图。</p>
   <p class="gallery-status" id="galleryDeleteStatus" role="status" aria-live="polite"></p>
-  <div class="gallery-inline-actions"><button type="button" id="galleryDeleteCancel" autofocus>取消</button><button type="button" id="galleryDeleteConfirm" class="gallery-primary">确认删除</button></div>
+  <div class="gallery-inline-actions"><button type="button" id="galleryDeleteCancel" autofocus>取消</button><button type="button" id="galleryDeleteConfirm" class="gallery-primary">确认移除</button></div>
 </dialog>
 """

@@ -88,10 +88,11 @@
     active.remoteFavorite=result.favorite;$("#onlineRemoteFavorite").textContent=result.favorite?"移除遠端收藏":"加入遠端收藏";
   }));
   async function action(button, callback) {
+    const run = state.detailRun;
     button.disabled = true;
     try { await callback(); }
-    catch (error) { if (error.name !== "AbortError") $("#onlineDetailStatus").textContent = error.message; }
-    finally { button.disabled = false; }
+    catch (error) { if (run === state.detailRun && error.name !== "AbortError") $("#onlineDetailStatus").textContent = error.message; }
+    finally { if (run === state.detailRun) button.disabled = false; }
   }
   async function save() {
     const {source, id, media_index = 0} = state.active;
@@ -114,7 +115,7 @@
   $("#onlineFeed").addEventListener("change",()=>{state.page=1;capabilities();if($("#onlineFeed").value==="remote_favorites"&&!$("#onlineRemoteUser").value){$("#onlineStatus").textContent="填寫使用者名稱後載入遠端收藏。";return;}search();});
   $("#onlineCodex").addEventListener("change",()=>{state.page=1;state.codex=$("#onlineCodex").value;search();});
   $("#onlinePrevious").addEventListener("click",()=>{state.page=Math.max(1,state.page-1);search();});$("#onlineNext").addEventListener("click",()=>{state.page++;search();});
-  $("#onlineGrid").addEventListener("click",event=>{const button=event.target.closest("[data-online-open]");if(button){const index=Number(button.dataset.onlineOpen);if(host.gallerySelect&&button.classList.contains("gallery-image-button"))host.gallerySelect(index);else inspect(state.items[index]);}});
+  $("#onlineGrid").addEventListener("click",event=>{const button=event.target.closest("[data-online-open]");if(button){const index=Number(button.dataset.onlineOpen);if(host.gallerySelect)host.gallerySelect(index,{keepClosed:true});inspect(state.items[index]);}});
   $("#onlineClose").addEventListener("click",()=>{state.detailRun++;dialog.close();});dialog.addEventListener("cancel",()=>{state.detailRun++;});
   $("#onlineMediaChoices").addEventListener("click", event => {
     const button = event.target.closest("[data-online-media]");
@@ -139,8 +140,8 @@
     if(index>=0){state.items[index].favorite=favorite;host.galleryUpdated?.(index)}
     if(state.active?.source===item.source&&state.active.id===item.id)state.active.favorite=favorite;
   };
-  $("#onlineFavorite").addEventListener("click",event=>action(event.currentTarget,async()=>{const item=state.active;await host.toggleFavorite(item);$("#onlineFavorite").textContent=item.favorite?"取消收藏":"收藏";window.SodaOnlineViewer?.favorite();}));
-  $("#onlineSendPrompt").addEventListener("click",event=>action(event.currentTarget,async()=>{const prompt=state.active.prompt;dialog.close();await window.SodaWorkbench.applySlots({body:prompt});}));
+  $("#onlineFavorite").addEventListener("click",event=>action(event.currentTarget,async()=>{const item=state.active;await host.toggleFavorite(item);if(state.active!==item)return;$("#onlineFavorite").textContent=item.favorite?"取消收藏":"收藏";window.SodaOnlineViewer?.favorite();}));
+  $("#onlineSendPrompt").addEventListener("click",event=>action(event.currentTarget,async()=>{const prompt=$("#onlinePrompt").textContent;if(!prompt.trim())return;dialog.close();await window.SodaWorkbench.applySlots({body:prompt});}));
   $("#onlineSave").addEventListener("click",event=>action(event.currentTarget,save));
   $("#onlineDataset").addEventListener("click",event=>action(event.currentTarget,async()=>{const asset=await save();dialog.close();await window.SodaWorkbench.addToDataset([asset.asset_id]);}));
   document.querySelectorAll("[data-gallery-tab]").forEach(button=>button.addEventListener("click",()=>window.setPromptHubView("gallery",{route:{view:"gallery",tab:button.dataset.galleryTab}})));

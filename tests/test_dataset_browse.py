@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 import prompt_hub.dataset_workspace as workspace_module
 from prompt_hub.api import create_app
 from prompt_hub.dataset_workspace import DatasetWorkspaceError, DatasetWorkspaceStore
+from tests.path_links import directory_link
 
 
 @pytest.fixture
@@ -176,7 +177,7 @@ def test_browse_unreadable_subdir_is_skipped_not_fatal(store, scoped_home, monke
 def test_browse_skips_symlink_directories(store, scoped_home) -> None:
     outside = scoped_home.parent / f"outside-{scoped_home.name}"
     outside.mkdir(exist_ok=True)
-    (scoped_home / "link").symlink_to(outside)
+    directory_link(scoped_home / "link", outside)
     payload = store.browse_directory(scoped_home)
     assert "link" not in {entry["name"] for entry in payload["entries"]}
     skipped = next(item for item in payload["skipped"] if item["name"] == "link")

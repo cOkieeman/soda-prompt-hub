@@ -28,6 +28,7 @@ from prompt_hub.visual_model import (
     download_bundled_visual_model,
     scan_onnx_candidates,
 )
+from tests.path_links import directory_link, linked_file
 
 
 class _FakeResponse:
@@ -493,7 +494,7 @@ def test_scan_onnx_candidates_stays_inside_models_root(tmp_path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "escape.onnx").write_bytes(b"onnx")
-    (models / "linked").symlink_to(outside, target_is_directory=True)
+    directory_link(models / "linked", outside)
 
     results = scan_onnx_candidates(models)
     filenames = [item["filename"] for item in results]
@@ -651,10 +652,11 @@ def test_custom_api_rejects_file_outside_models_root(settings) -> None:
 
 def test_detect_api_rejects_symlink_inside_models_root(settings) -> None:
     settings.models_root.mkdir(parents=True, exist_ok=True)
-    outside = settings.library_root / "outside.onnx"
+    target = settings.library_root / "outside"
+    target.mkdir()
+    outside = target / "outside.onnx"
     outside.write_bytes(b"not-allowed")
-    linked = settings.models_root / "linked.onnx"
-    linked.symlink_to(outside)
+    linked = linked_file(settings.models_root / "linked.onnx", outside)
 
     with TestClient(create_app(settings)) as client:
         resp = client.post(

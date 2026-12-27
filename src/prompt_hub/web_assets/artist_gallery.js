@@ -15,9 +15,9 @@ window.mountArtistGallery = ({api,root,esc,link}) => {
     #onlineGalleryForm .online-feed-buttons{flex:1 1 70%}
     #onlineGalleryForm #onlineQueryField,#onlineGalleryForm #onlineRemoteUserField{flex:1 1 180px}
     #onlineGalleryForm #onlineCodexField{max-width:min(100%,255px)}
-    #onlineGalleryHost #onlineGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 14px;padding:0;margin:15px 0}
+    #onlineGalleryHost #onlineGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tile,205px)),1fr));gap:16px 12px;padding:0;margin:15px 0}
     #onlineGrid .gallery-card{background:transparent;border:0;min-width:0}
-    #onlineGrid .gallery-image-button{aspect-ratio:1/1.04;background:#2b2d26;display:block;width:100%}
+    #onlineGrid .gallery-image-button{background:var(--paper-deep);display:block;width:100%}
     #onlineGrid .gallery-image-button img{object-fit:cover;object-position:center 16%}
     #onlineGrid .gallery-image-button[aria-current=true]{outline:2px solid #d7e455;outline-offset:2px}
     #onlineGrid .gallery-card-body{display:flex;gap:6px;align-items:center;padding:8px 0 0;min-width:0}
@@ -25,7 +25,20 @@ window.mountArtistGallery = ({api,root,esc,link}) => {
     #onlineGrid .gallery-card-body small{display:none}
     #onlineGrid .promptExcerpt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:7;overflow:hidden;text-align:left;overflow-wrap:anywhere;padding:0 18px;line-height:1.8;font-size:13px;color:#d1cebe}
     #onlineGrid .gallery-card-body button{padding:2px 6px;min-height:0;font-size:12px}
-    @media(max-width:1350px){#onlineGalleryHost #onlineGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    #onlineGalleryHost #onlineGrid .gallery-image-button{aspect-ratio:4/5;overflow:hidden;padding:0}
+    #onlineGrid .gallery-image-button img{width:100%;height:100%}
+    #onlineGrid .gallery-image-button:focus-visible{outline:2px solid var(--acid);outline-offset:2px}
+    #onlineGrid .gallery-card-body button{border:none;background:none;color:var(--muted)}
+    #onlineGrid .gallery-card-body button:hover{color:var(--ink)}
+    #onlineGrid .gallery-image-button .promptExcerpt{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:5px;height:100%;padding:14px;background:var(--paper-deep);color:var(--ink);line-height:1.55;font:14px/1.5 var(--font-ui)}
+    #onlineGrid .promptExcerpt b{font:600 12px var(--font-ui);color:var(--muted);margin-bottom:6px}
+    #onlineGrid .promptExcerpt span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #onlineGrid .promptExcerpt small{color:var(--muted)}
+    @media(max-width:650px){#onlineGalleryHost #onlineGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(prefers-reduced-motion:no-preference){
+      #onlineGrid .gallery-image-button img{transition:transform .35s cubic-bezier(.2,.75,.25,1)}
+      #onlineGrid .gallery-image-button:hover img{transform:scale(1.035)}
+    }
   `;
   document.head.append(style);
   ui.innerHTML=`<style>
@@ -94,6 +107,47 @@ window.mountArtistGallery = ({api,root,esc,link}) => {
   #browse{min-height:75vh}
   #browse h1{font-family:Georgia,SimSun,serif}
   @media(max-width:980px){aside,#inspector{position:static;max-height:none}#browse{min-height:0}}
+  :host{--edge:var(--border-subtle,var(--line,rgba(232,229,217,.12)));--quiet:var(--text-secondary,var(--muted,#b2b3a4));background:var(--bg-app,var(--paper,#161814));color:var(--text-primary,var(--ink,#e8e5d9));color-scheme:inherit;font-family:var(--font-ui,system-ui,sans-serif)}
+  aside,article{background:var(--bg-panel,var(--paper,#1b1d19));border-radius:4px;border:1px solid var(--edge)}
+  select,input,textarea,.tray,.box{background:var(--bg-field,var(--field-bg,#151713));border-radius:4px;border:1px solid var(--border-default,var(--edge));color:inherit}
+  button{border-radius:4px;transition:background-color .15s ease,border-color .15s ease,color .15s ease,transform .09s ease}
+  button:not(:disabled):active{transform:scale(.985)}
+  aside button.active{background:var(--bg-selected,#2d3127);color:var(--text-primary,var(--ink));box-shadow:inset 2.5px 0 var(--accent-citrus,#d7e455);border-radius:4px}
+  #tabs .active,button:hover,a:hover,summary:hover{color:var(--text-primary,var(--ink));border-color:var(--border-strong,rgba(232,229,217,.28))}
+  button.hot{background:var(--accent-primary,#9a321f);color:#fff8eb;border-color:transparent;font-weight:600}
+  button.hot:hover{background:var(--accent-primary-hover,#b33c26);color:#fff8eb}
+  button.primary{background:var(--accent-primary,#9a321f);color:#fff8eb;border-color:transparent;font-weight:600}
+  button.primary:hover{background:var(--accent-primary-hover,#b33c26);color:#fff8eb}
+  #browse h1{font-family:Georgia,"Songti SC",var(--font-ui,system-ui,sans-serif);font-size:20px;font-weight:600;letter-spacing:-.01em}
+  #browse>.line{flex-wrap:wrap;gap:8px;align-items:center}
+  #browseTools{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+  #browseTools button{font-size:12.5px;padding:5px 10px;border:1px solid var(--border-default,var(--edge));background:var(--bg-surface,var(--paper-deep))}
+  #browseTools button[aria-pressed=true]{background:var(--bg-selected,#2d3127);color:var(--text-primary,var(--ink));border-color:var(--accent-citrus-border,rgba(215,228,85,.4))}
+  #inspector h2{font-size:15px;font-weight:650}
+  #enlarge{border-radius:8px;overflow:hidden;border:1px solid var(--edge)}
+  #enlarge img{max-height:min(44vh,460px)}
+  #enlarge:has(img){overflow:hidden}
+  #enlarge:not(:has(img)){display:none}
+  @media(min-width:981px){
+    #browse{padding:12px 14px}
+    aside,#inspector{padding:12px}
+    aside>h2{display:none}
+    aside>h4:first-of-type{margin-top:2px}
+  }
+  main[data-columns]{
+    display:grid;grid-template-columns:var(--soda-left) var(--soda-gap-left) minmax(0,1fr) var(--soda-gap-right) var(--soda-right);
+    align-items:stretch;position:relative;
+    height:calc(100dvh - var(--soda-nav-height, 52px) - 72px);min-height:500px;overflow:hidden
+  }
+  main[data-columns]>aside{grid-column:1;grid-row:1;height:100%;max-height:none;position:static;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+  main[data-columns]>section{grid-column:3;grid-row:1;max-width:100%;height:100%;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+  main[data-columns]>article{grid-column:5;grid-row:1;height:100%;max-height:none;position:static;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+  main[data-left-closed=true]>aside,main[data-right-closed=true]>article{display:none}
+  main[data-columns] .line{flex-wrap:wrap}
+  main[data-columns] #catalog,main[data-columns] #browse{min-height:0}
+  main[data-columns] #catalog #grid{grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr))}
+  main[data-columns] #review .score{grid-template-columns:auto minmax(0,1fr) 40px}
+  main[data-columns] #browse{padding-inline:12px}
   </style><main><aside><h2>在线画廊</h2><h4>图库来源</h4><div id="catalogs"></div><hr>
   <button id="artistMode">▤　画师采集</button>
   <form id="search"><input id="query" placeholder="画师名或链接" required aria-label="画师名或链接"><button title="解析账号">→</button></form>
@@ -101,7 +155,8 @@ window.mountArtistGallery = ({api,root,esc,link}) => {
   <hr><h4>采集管理</h4><button id="records">◷　采集记录</button><div hidden id="history"></div>
   <button id="compare">▣　重复图对比</button><a href="${root}/accounts" target="_blank" rel="noopener">♙　站点账号</a>
   </aside>
-  <section id="browse"><div class="line"><h1 id="sourceName"></h1><small id="browseCount"></small></div><slot></slot></section>
+  <section id="browse"><div class="line"><h1 id="sourceName"></h1><small id="browseCount"></small>
+    <div id="browseTools"><button id="tileSize" aria-pressed="false">大图</button></div></div><slot></slot></section>
   <article id="inspector"><div class="line"><h2>作品详情</h2><button id="browsePrev" class="push nav">〈</button><small id="browsePosition"></small><button class="nav" id="browseNext">〉</button></div><div id="inspectBody"></div></article>
   <section id="catalog"><div class="line"><h1 id="title">查找画师</h1><small id="count"></small><button id="filter" class="push">▽　筛选</button><button id="probe" class="hot">↻　探测新作</button></div>
   <div id="status" role="status">输入画师名或主页链接，解析后确认来源。</div>
@@ -118,6 +173,43 @@ window.mountArtistGallery = ({api,root,esc,link}) => {
   <article id="review"><div class="line"><h2>作品审核</h2><button id="prev" class="push nav">〈</button><small id="position"></small><button class="nav" id="next">〉</button></div>
   <div id="detail"></div><div style="margin-top:auto"><hr><div class="line"><small>仅更新 Anima 草稿</small><small class="push">AI 复核已关闭</small></div></div></article></main>`;
 
+  const layout=ui.querySelector("main");
+  const uiText=(cn,tw,en)=>({"zh-TW":tw,en})[document.documentElement.lang]||cn;
+  function localizeTools(){
+    $("tileSize").textContent=uiText("大图","大圖","Large");
+    grid.querySelectorAll(".promptExcerpt b").forEach(el=>el.textContent=uiText("提示词配方","提示詞配方","Recipe"));
+  }
+  localizeTools();
+  new MutationObserver(localizeTools).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
+
+  const desktop=matchMedia("(min-width: 801px)");
+  let columns=null;
+  function layoutMode(){
+    const key=$("browse").hidden?"gallery.artist":"gallery.online";
+    if(columns && desktop.matches && columns.key===key)return;
+    columns?.destroy();
+    columns=null;
+    if(!desktop.matches||!window.SodaColumns)return;
+    if(!ui.getElementById("sodaColumnsStyle"))ui.append(document.getElementById("sodaColumnsStyle").cloneNode(true));
+    const artist=key==="gallery.artist";
+    columns=window.SodaColumns.mount({
+      key,root:layout,left:layout.querySelector("aside"),center:artist?$("catalog"):$("browse"),
+      right:artist?$("review"):$("inspector"),widths:[artist?218:184,artist?356:()=>Math.round(Math.min(370,Math.max(292,innerWidth*.22)))],
+      min:[172,258],centerMin:artist?540:670,collapse:"left",
+      labels:[()=>uiText("来源","來源","Sources"),()=>artist?uiText("审核","審核","Review"):uiText("详情","詳情","Details")]
+    });
+  }
+  desktop.addEventListener("change",layoutMode);
+  window.addEventListener("soda-columns-ready",layoutMode);
+  $("tileSize").onclick=()=>{
+    const large=$("tileSize").getAttribute("aria-pressed")!=="true";
+    $("tileSize").setAttribute("aria-pressed",String(large));
+    grid.style.setProperty("--tile",large?"300px":"205px");
+  };
+  grid.addEventListener("dblclick",event=>{
+    const card=event.target.closest(".gallery-image-button");
+    if(card)card.closest(".gallery-card").querySelector(".gallery-card-body button")?.click();
+  });
   const historyKey="hub.artist.gallery.v1";
   const records=()=>JSON.parse(localStorage.getItem(historyKey)||"[]");
   const label=s=>({pixiv:"Pixiv",twitter:"X",danbooru:"Danbooru",bluesky:"Bluesky",yandere:"Yande.re",safebooru_org:"Safebooru",quicktagcloud:"QuickTagCloud",gelbooru:"Gelbooru",aitag:"AI TAG",safebooru:"Safebooru"})[s]||s;
@@ -185,6 +277,7 @@ window.mountArtistGallery = ({api,root,esc,link}) => {
     browse.hidden=inspector.hidden=artistMode;
     catalog.hidden=review.hidden=$("artistSources").hidden=!artistMode;
     $("artistMode").classList.toggle("active",artistMode);
+    layoutMode();
     for(const el of $("catalogs").children)el.classList.toggle("active",!artistMode&&el.dataset.value===source.value);
   }
   function syncSource(){
@@ -243,20 +336,44 @@ window.mountArtistGallery = ({api,root,esc,link}) => {
       }catch(error){notice.textContent=error.message}finally{button.disabled=false}
     };
   }
-  host.galleryResults=list=>{
-    rows=list;
-    for(const el of grid.querySelectorAll(".gallery-no-image")){
-      const item=list[Number(el.parentElement.dataset.onlineOpen)];
-      if(item?.prompt&&!item.pending){
-        el.classList.add("promptExcerpt");
-        el.textContent=item.prompt;
+  function renderRecipe(el){
+    if(!el)return;
+    const item=rows[Number(el.parentElement.dataset.onlineOpen)];
+    if(item?.prompt&&!item.pending){
+      el.classList.add("promptExcerpt");
+      const terms=item.prompt.split(/[,，\n]/).map(term=>term.trim()).filter(Boolean);
+      const names=[...new Set(terms.map(term=>term.replace(/^(?:-?[\d.]+::)?(?:artist:)?/i,"").replace(/::$/,"").trim()).filter(Boolean))];
+      el.dataset.i18nIgnore="";
+      el.setAttribute("aria-label",item.prompt);
+      const heading=document.createElement("b");
+      heading.textContent=uiText("提示词配方","提示詞配方","Recipe");
+      el.replaceChildren(heading);
+      for(const name of names.slice(0,5)){
+        const line=document.createElement("span");
+        line.textContent=name;
+        el.append(line);
+      }
+      if(names.length>5){
+        const rest=document.createElement("small");
+        rest.textContent="+ "+(names.length-5);
+        el.append(rest);
       }
     }
+  }
+  host.galleryResults=list=>{
+    rows=list;
+    grid.querySelectorAll(".gallery-no-image").forEach(renderRecipe);
     show(0);
   };
-  host.galleryUpdated=index=>{if(index===focusIndex)show(index)};
-  host.gallerySelect=index=>{
-    if(window.innerWidth<=980)inspector.scrollIntoView({block:"start"});
+  host.galleryUpdated=index=>{
+    renderRecipe(grid.querySelector('[data-online-open="'+index+'"] .gallery-no-image'));
+    if(index===focusIndex)show(index);
+  };
+  host.gallerySelect=(index,options)=>{
+    if(!options?.keepClosed){
+      if(!columns)inspector.scrollIntoView({block:"start"});
+      else if(columns.isClosed("right"))columns.setClosed("right",false);
+    }
     show(index);
   };
   for(const [id,step] of [["browsePrev",-1],["browseNext",1]])$(id).onclick=()=>{

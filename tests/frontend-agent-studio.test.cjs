@@ -16,6 +16,7 @@ async function conversation(reply, existing = {}, revision = "a614a51") {
   const packages = [];
   function $(selector) {
     return elements[selector] ||= {
+      dataset: {},
       value: selector === "#agentModel" ? "chat" : "",
       addEventListener(name, handler) { this[name] = handler; },
       dispatchEvent(event) { this[event.type](event); },
@@ -37,7 +38,7 @@ async function conversation(reply, existing = {}, revision = "a614a51") {
   const storage = new Map([["soda-agent-chat", chat.id]]);
   const reviews = [];
   const context = {
-    $, Event, document: {querySelector: $}, crypto: {randomUUID: () => "new-id"},
+    $, Event, requestAnimationFrame: fn => fn(), document: {querySelector: $}, crypto: {randomUUID: () => "new-id"},
     localStorage: {
       getItem: key => storage.get(key), setItem: (key,value) => storage.set(key,value),
       removeItem: key => storage.delete(key),
@@ -225,6 +226,42 @@ test("a slow reply removes submitted attachments but keeps newly typed text and 
   assert.equal(input.value, "next");
   assert.equal(storage.get("soda-agent-input-conversation"), "next");
   assert.deepEqual(JSON.parse(storage.get("soda-agent-input-conversation-assets")), [{asset_id:"next"}]);
+});
+
+test("pending uploads block only their originating chat and stay with its draft", async () => {
+  const {$, context, chat, storage, requests} = await conversation("ready");
+  const originalFetch = context.fetch;
+  const other = {id:"other", messages:[], model:"retired-model"};
+  let finish;
+  context.fetch = async (url, options) => {
+    if (url.startsWith("/api/gallery/import")) return new Promise(resolve => { finish = resolve; });
+    if (url.endsWith("/other")) return {ok:true, json:async () => other};
+    return originalFetch(url, options);
+  };
+  const switchTo = async id => {
+    $("#agentChats").click({target:{closest:() => ({dataset:{agentChat:id}})}});
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const input = $("#agentInput");
+  input.value = "waiting";
+  input.dispatchEvent(new Event("input"));
+  const upload = $("#agentAttachmentFile").change({target:{files:[{name:"a.png"}]}});
+  assert.equal($("#agentSend").disabled, true);
+  $("#agentComposer").submit({preventDefault() {}});
+  assert.equal(requests.length, 0);
+  await switchTo(other.id);
+  input.value = "independent";
+  input.dispatchEvent(new Event("input"));
+  assert.equal($("#agentSend").disabled, false);
+  assert.equal($("#agentModel").value, "chat");
+  finish({ok:true, json:async () => ({asset_id:"from-first",thumbnail_url:"thumb"})});
+  await upload;
+  assert.equal($("#agentAttachments").innerHTML, "");
+  assert.deepEqual(JSON.parse(storage.get("soda-agent-input-other-assets")), []);
+  await switchTo(chat.id);
+  assert.match($("#agentAttachments").innerHTML, /thumb/);
+  assert.equal(input.value, "waiting");
+  assert.equal($("#agentSend").disabled, false);
 });
 
 test("retry replays the earlier assets, leaving the current draft and references alone", async () => {

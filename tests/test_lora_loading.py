@@ -49,7 +49,7 @@ const window={loadPromptHubResourceCatalog,ensureTagLabels:(tags,options)=>{
  return new Promise(resolve=>{resolveLabels=resolve;});
 }};
 (async()=>{
-  fail=true;await loadLoras();assert.equal(state.loraLoaded,false);
+  fail=true;assert.equal(await loadLoras(),null);assert.equal(state.loraLoaded,false);
   assert.match($('#remoteLoraResultStatus').textContent,/清单未能加载/);
   fail=false;
   await Promise.race([loadLoras(),new Promise((_,reject)=>setTimeout(
@@ -62,7 +62,8 @@ const window={loadPromptHubResourceCatalog,ensureTagLabels:(tags,options)=>{
   $('#remoteLoraTranslationStatus').textContent='AI stopped';
   resolveLabels(true);await new Promise(setImmediate);
   assert.equal($('#remoteLoraTranslationStatus').textContent,'AI stopped');
-  fail=true;await loadLoras().catch(()=>{});
+  fail=true;assert.equal(await loadLoras(),null);
+  assert.equal(state.catalog.length,626);
   assert.match($('#remoteLoraStatus').textContent,/offline/);
   assert.equal($('#remoteLoraReload').disabled,false);
   fail=false;const before=requests;await Promise.all([loadLoras(),loadLoras()]);

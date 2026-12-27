@@ -492,7 +492,7 @@ def test_page_paginates_long_lists_and_loads_model_tabs_on_demand(settings) -> N
 
     for marker in (
         'id="archivePagination"',
-        "archivePageSize = 48",
+        "archivePageSize = 24",
         "archiveTotal",
         "offset: String((archivePage - 1) * archivePageSize)",
         "renderPromptPage()",

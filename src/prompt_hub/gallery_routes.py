@@ -76,6 +76,9 @@ def create_gallery_router(
         lora: Annotated[str, Query(max_length=1000)] = "",
         favorite: bool = False,
         backend: Literal["", "comfyui", "novelai", "openai", "agent"] = "",
+        root_id: Annotated[str, Query(max_length=120)] = "",
+        folder: Annotated[str, Query(max_length=240)] = "",
+        availability: Literal["all", "online", "offline"] = "all",
         offset: Annotated[int, Query(ge=0)] = 0,
         limit: Annotated[int, Query(ge=1, le=200)] = 48,
         view: Literal["summary", "card"] = "summary",
@@ -88,6 +91,9 @@ def create_gallery_router(
             lora=lora,
             favorite=favorite,
             backend=backend,
+            root_id=root_id,
+            folder=folder,
+            availability=availability,
             offset=offset,
             limit=limit,
             card_view=view == "card",
@@ -113,12 +119,19 @@ def create_gallery_router(
             raise HTTPException(status_code=422, detail=str(error)) from error
 
     @router.post("/api/gallery/roots/{root_id}/scan", status_code=status.HTTP_202_ACCEPTED)
-    def scan_root(root_id: str) -> dict[str, Any]:
+    def scan_root(root_id: str, prune_unmarked: bool = False) -> dict[str, Any]:
         try:
             store.require_root(root_id)
         except KeyError as error:
             raise HTTPException(status_code=404, detail="Gallery root not found") from error
-        return job_runner.submit("gallery_scan", {"root_id": root_id})
+        payload = {"root_id": root_id}
+        if prune_unmarked:
+            payload["prune_unmarked"] = True
+        return job_runner.submit("gallery_scan", payload)
+
+    @router.post("/api/gallery/prune-offline")
+    def prune_offline(include_marked: bool = False) -> dict[str, Any]:
+        return store.prune_offline(include_marked=include_marked)
 
     @router.get("/api/gallery/albums")
     def list_albums() -> list[str]:
