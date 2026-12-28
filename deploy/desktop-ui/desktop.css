@@ -962,3 +962,87 @@ body[data-product="worker"][data-phase="busy"] .rail-track i {
 .setup-guide section:not([hidden]) { animation: setup-appear .22s ease-out; }
 @keyframes setup-appear { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .setup-guide section:not([hidden]) { animation: none; } }
+
+/* Windows launcher: keep the controls readable even at minimum window size. */
+body:is([data-product="desktop"], [data-product="worker"]) {
+  --label: clamp(12px, 1.2vw, 15px);
+  --copy: clamp(14px, 1.42vw, 18px);
+  --action: clamp(14px, 1.48vw, 18px);
+}
+body:is([data-product="desktop"], [data-product="worker"]) .secondary-actions button {
+  font: 600 var(--action)/1.45 var(--sans);
+  letter-spacing: 0;
+  color: var(--field-text);
+  padding: 4px 0;
+  border-bottom-color: var(--line);
+}
+body:is([data-product="desktop"], [data-product="worker"]) .secondary-actions {
+  margin-top: 15px;
+  gap: 6px clamp(14px, 1.6vw, 24px);
+}
+body:is([data-product="desktop"], [data-product="worker"]) .workspace-grid {
+  grid-template-columns: minmax(0, 1.1fr) minmax(356px, .9fr);
+}
+body:is([data-product="desktop"], [data-product="worker"]) :is(.workspace-intro, .system-panel) {
+  padding: clamp(15px, 3vh, 32px) clamp(19px, 2.7vw, 46px);
+  overflow-y: auto;
+  min-width: 0;
+}
+body:is([data-product="desktop"], [data-product="worker"]) .workspace-intro > * { flex-shrink: 0; }
+body:is([data-product="desktop"], [data-product="worker"]) :is(.title-bar, .build-label, .eyebrow, .panel-heading time, .status-row strong, .task-lane-heading strong, .program-card span, .program-card small, .status-rail) {
+  font-size: var(--label);
+  letter-spacing: .035em;
+}
+body:is([data-product="desktop"], [data-product="worker"]) :is(.brand-name, .status-row h3, .task-lane h3, .step-card h3, .error-card h3, .program-card strong, .program-update, .error-card button, .toast) {
+  font-size: var(--action);
+  line-height: 1.35;
+}
+body:is([data-product="desktop"], [data-product="worker"]) .hero-description {
+  font-size: clamp(16px, 1.62vw, 21px);
+  max-width: 32em;
+  margin-top: 14px;
+  line-height: 1.6;
+}
+body:is([data-product="desktop"], [data-product="worker"]) .primary-action {
+  width: min(100%, clamp(248px, 26vw, 340px));
+  min-height: clamp(49px, 7.5vh, 64px);
+  font: 700 clamp(18px, 1.8vw, 23px)/1.3 var(--sans);
+}
+body:is([data-product="desktop"], [data-product="worker"]) :is(.status-row p, .task-lane p, .step-card > div > p:last-child, .error-card > p:not(.eyebrow)) {
+  font: 400 var(--copy)/1.45 var(--sans);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+body:is([data-product="desktop"], [data-product="worker"]) .status-row {
+  padding: clamp(7px, 1.6vh, 19px) 0;
+  grid-template-columns: 5px minmax(0, 1fr);
+  position: relative;
+}
+body:is([data-product="desktop"], [data-product="worker"]) .status-row h3 { padding-right: 7em; }
+body:is([data-product="desktop"], [data-product="worker"]) .status-row strong {
+  position: absolute;
+  top: clamp(7px, 1.6vh, 19px);
+  right: 0;
+}
+body:is([data-product="desktop"], [data-product="worker"]) .status-mark { height: 100%; }
+body:is([data-product="desktop"], [data-product="worker"]) .program-update { padding: 7px 11px; margin-left: 8px; }
+body:is([data-product="desktop"], [data-product="worker"]) .program-card small { clear: both; }
+body:is([data-product="desktop"], [data-product="worker"]) .settings-sheet :is(label, input, textarea, button:not(.settings-close), p, small, span:not(.settings-index)) { font-size: 15px; }
+body:is([data-product="desktop"], [data-product="worker"]) .setup-guide :is(p, li, input, button) { font-size: 15px; }
+body[data-product="worker"] .error-card :is(button, .eyebrow) { color: var(--warning); }
+@media (max-height: 660px), (max-width: 900px) {
+  body:is([data-product="desktop"], [data-product="worker"]) .hero-copy h1 { font-size: 40px; line-height: .98; }
+  body:is([data-product="desktop"], [data-product="worker"]) .hero-copy { padding: 12px 0; }
+  body:is([data-product="desktop"], [data-product="worker"]) :is(.step-card, .error-card, .task-lane) { padding: 9px; gap: 7px; }
+  body:is([data-product="desktop"], [data-product="worker"]) :is(.step-card, .error-card, .task-lane, .program-card, .status-list) { margin-top: 9px; }
+  body:is([data-product="desktop"], [data-product="worker"]) .status-row { padding: 6px 0; }
+  body:is([data-product="desktop"], [data-product="worker"]) .status-row strong { top: 6px; }
+}
+@media (max-height: 599px) {
+  body:is([data-product="desktop"], [data-product="worker"]) .system-panel { padding-block: 10px; }
+  body:is([data-product="desktop"], [data-product="worker"]) .system-panel :is(.panel-heading .eyebrow, .program-card span, .error-card .eyebrow) { display: none; }
+  body:is([data-product="desktop"], [data-product="worker"]) .status-row { padding-block: 4px; }
+  body:is([data-product="desktop"], [data-product="worker"]) .status-row p { margin-top: 2px; }
+  body:is([data-product="desktop"], [data-product="worker"]) .program-card small { clear: none; }
+  body[data-product="worker"] .task-lane { padding-block: 6px; }
+}
