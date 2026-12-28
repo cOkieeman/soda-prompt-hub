@@ -2,11 +2,11 @@
 
 ## 先看你拿到哪种包
 
-- 如果使用另一台 Windows 电脑执行任务，打开 [1.4.0 发行页](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)，下载 `Soda-Compute-Worker-1.4.0-Setup.exe`。已内置 Python，从开始菜单打开控制台。
-- Windows 单机用户在同一页下载 `Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe`。桌面版由启动器管理本机 Core 和 Worker。
+- 如果使用另一台 Windows 电脑执行任务，打开 [Windows 1.4.0 修订 5](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0-windows-r5)，下载 `Soda-Compute-Worker-1.4.0.5-Setup.exe`。已内置 Python，从开始菜单打开控制台。
+- Windows 单机用户在同一页下载 `Soda-Prompt-Hub-Desktop-1.4.0.5-Setup.exe`。桌面版由启动器管理本机 Core 和 Worker。
 - 以下 ZIP、脚本和 Python 准备步骤供维护人员使用纯脚本便携包时参考。
 
-1.4.0 标为 Pre-release，Windows 安装器尚未签名。请核对同一发行页上的 `SHA256SUMS.txt`。
+Windows 安装器尚未签名。请核对同一发行页上的 [Windows 安装包校验值](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0-windows-r5/Soda-Windows-1.4.0.5-Setup-SHA256SUMS.txt)。
 
 这个目录是可以独立放到 Windows 上运行的 Worker 发布包。它通过 SMB 共享目录接收 Mac 发来的
 任务，只访问 Windows 本机的 ComfyUI，不需要把 ComfyUI 开放到局域网。

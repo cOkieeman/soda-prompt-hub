@@ -6,8 +6,8 @@
 
 ## 下载与首次配置
 
-1. 打开 [1.4.0 发行页](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)，下载 `Soda-Compute-Worker-1.4.0-Setup.exe`。Mac 端也用同版 DMG。
-2. 这是预发布包，Windows 安装器未签名。先核对 `SHA256SUMS.txt`，遇到拦截时查看[排错说明](TROUBLESHOOTING.md)。
+1. 打开 [Windows 1.4.0 修订 5](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0-windows-r5)，下载 `Soda-Compute-Worker-1.4.0.5-Setup.exe`。Mac 端请从[其他平台](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)下载 1.4.0 DMG。
+2. Windows 安装器未签名。先核对 [Windows 安装包校验值](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0-windows-r5/Soda-Windows-1.4.0.5-Setup-SHA256SUMS.txt)，遇到拦截时查看[排错说明](TROUBLESHOOTING.md)。
 3. 在 Windows 安装并从开始菜单打开 Soda Compute Worker。安装器已包含 Python 3.12。
 4. 在这台 Windows 电脑上启动 ComfyUI，确认实际地址能打开。Worker 默认连接 `http://127.0.0.1:8188`，如果自己的端口是 `8190`，就改成 `http://127.0.0.1:8190`。
 5. 在「设置」确认共享任务目录和 ComfyUI 地址，按需填写 LoRA 和模型目录，点「保存并检查」。配置有效后，按界面状态确认接收服务已启动。

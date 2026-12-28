@@ -2,7 +2,7 @@
 
 Soda Prompt Hub 是个本地画图工作台。可以在这里攒提示词、收参考图，接上 ComfyUI 或 NovelAI 出图。想练 LoRA 时，从画廊里挑图，打标、改词，再把训练集交给训练器。
 
-**[下载 Windows 桌面版 1.4.0](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe)** · [macOS](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Prompt-Hub-1.4.0-macOS-arm64.dmg) · [Linux 实验版](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/soda-prompt-hub-linux-x86_64-1.4.0-20261227.tar.gz) · [全部文件与更新说明](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)
+**[下载 Windows 桌面版 1.4.0 修订 5](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0-windows-r5/Soda-Prompt-Hub-Desktop-1.4.0.5-Setup.exe)** · [macOS](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Prompt-Hub-1.4.0-macOS-arm64.dmg) · [Linux 实验版](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/soda-prompt-hub-linux-x86_64-1.4.0-20261227.tar.gz) · [全部文件与更新说明](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)
 
 [界面预览](#界面预览) · [下载安装](#下载安装) · [第一次出图](#第一次出图) · [整理提示词和参考图](#整理提示词和参考图) · [制作训练集](#制作训练集) · [常见问题与文档](#常见问题与文档) · [关于这个项目](#关于这个项目)
 
@@ -18,14 +18,14 @@ Soda Prompt Hub 是个本地画图工作台。可以在这里攒提示词、收�
 
 ## 下载安装
 
-1. 在[仓库首页](https://github.com/cOkieeman/soda-prompt-hub)右侧点 [Releases](https://github.com/cOkieeman/soda-prompt-hub/releases)，找到 [1.4.0](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)。这版标为 `Pre-release`，绿色的 `Latest` 可能还指向旧版。
-2. Windows 10／11 x64 选 [`Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe`](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe)，单机装这一份就够了。`Code → Download ZIP` 下载的是源码。Apple Silicon Mac、Linux x86_64 和双机用户看[快速开始](docs/QUICK_START.md)。
+1. 打开 [Windows 1.4.0 修订 5](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0-windows-r5)，首次安装选文件名以 `-Setup.exe` 结尾的完整安装包。已有「检查更新」按钮的用户可以直接在启动器更新。
+2. Windows 10／11 x64 选 [`Soda-Prompt-Hub-Desktop-1.4.0.5-Setup.exe`](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0-windows-r5/Soda-Prompt-Hub-Desktop-1.4.0.5-Setup.exe)，单机装这一份就够了。`Code → Download ZIP` 下载的是源码。Apple Silicon Mac、Linux x86_64 和双机用户看[快速开始](docs/QUICK_START.md)。
 
-| 点开 Releases 标题 | 在 1.4.0 发行页按系统选文件 |
+| 点开 Releases 标题 | 选择 Windows 完整安装包（旧版截图仅示意入口） |
 | --- | --- |
-| [![GitHub 仓库右侧的 Releases 标题和旧版 Latest 链接](docs/images/1.4/github-releases.png)](https://github.com/cOkieeman/soda-prompt-hub/releases) | [![发行页下载表，第一行为 Windows Desktop，第二行为独立 Worker](docs/images/1.4/github-downloads.png)](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0) |
+| [![GitHub 仓库右侧的 Releases 标题和旧版 Latest 链接](docs/images/1.4/github-releases.png)](https://github.com/cOkieeman/soda-prompt-hub/releases) | [![发行页下载表，第一行为 Windows Desktop，第二行为独立 Worker](docs/images/1.4/github-downloads.png)](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0-windows-r5) |
 
-3. 升级前先备份资料、退出旧版。Windows 安装器还没签名，Mac 包也还没公证。安装前先对照 [SHA256SUMS.txt](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/SHA256SUMS.txt) 校验。
+3. 升级前先备份资料、退出旧版。Windows 安装器还没签名，Mac 包也还没公证。安装前先对照 [Windows 安装包校验值](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0-windows-r5/Soda-Windows-1.4.0.5-Setup-SHA256SUMS.txt) 或 [其他平台校验值](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/SHA256SUMS.txt) 校验。
 4. 从 Windows 开始菜单启动 Soda Prompt Hub。等启动器显示「本机工作台已经准备好」，点[「打开工作台」](docs/images/1.4/windows-launcher.png)，浏览器会打开 `http://127.0.0.1:8777/`。
 5. 第一次打开会有[五步引导](docs/images/1.4/quick-tour.png)，可以跳过，以后在「设置 → 新手引导」里重看。左右栏都能拖动、收起，每一页都会单独记住布局。
 

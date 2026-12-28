@@ -4,16 +4,16 @@
 
 ## 下载安装包
 
-打开 [1.4.0 发行页](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)，在「下载」表或底部的 `Assets` 里按系统下载。1.4.0 目前是预发布版，仓库侧栏的 `Latest` 可能还指着旧版本。
+首次安装请选择 [Windows 1.4.0 修订 5](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0-windows-r5) 的完整安装程序，已经包含大字号和在线更新。Mac 和 Linux 请到[其他平台](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)下载。
 
-- Windows 10／11 x64 选 [Desktop Setup](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe)。单机装这一份就够了。如果用另一台 Windows 电脑做计算，在那台电脑上装 [Compute Worker Setup](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Compute-Worker-1.4.0-Setup.exe)。
+- Windows 10／11 x64 选 [Desktop Setup](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0-windows-r5/Soda-Prompt-Hub-Desktop-1.4.0.5-Setup.exe)。单机装这一份就够了。如果用另一台 Windows 电脑做计算，在那台电脑上装 [Compute Worker Setup](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0-windows-r5/Soda-Compute-Worker-1.4.0.5-Setup.exe)。
 - Apple Silicon Mac 选 [macOS arm64 DMG](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/Soda-Prompt-Hub-1.4.0-macOS-arm64.dmg)。搭配 Windows 多机计算时，两边要升级到相同版本。
 - Linux x86_64 选[实验性源码包](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/soda-prompt-hub-linux-x86_64-1.4.0-20261227.tar.gz)。解压后进入 `soda-prompt-hub` 目录，按 [Linux 指南](linux/README.md) 运行 `./deploy/linux/install.sh`，运行前需要装好 `uv` 并保持联网。
 
-目前 Windows 安装器还没签名，Mac 包用的是临时签名且还没公证。安装前请对照 [SHA256SUMS.txt](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/SHA256SUMS.txt) 核对文件名和哈希。在 Windows 的下载目录里打开 PowerShell，用下面这条命令就能算出安装包的哈希值。
+目前 Windows 安装器还没签名，Mac 包用的是临时签名且还没公证。安装前请对照 [Windows 安装包校验值](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0-windows-r5/Soda-Windows-1.4.0.5-Setup-SHA256SUMS.txt) 或 [其他平台校验值](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0/SHA256SUMS.txt) 核对文件名和哈希。在 Windows 的下载目录里打开 PowerShell，用下面这条命令就能算出安装包的哈希值。
 
 ```powershell
-Get-FileHash .\Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe -Algorithm SHA256
+Get-FileHash .\Soda-Prompt-Hub-Desktop-1.4.0.5-Setup.exe -Algorithm SHA256
 ```
 
 如果系统拦截或提示「已损坏」，先看[安装说明](COMMERCIAL_RELEASE.md)和[排错](TROUBLESHOOTING.md)，不要关掉系统安全保护。
@@ -26,7 +26,7 @@ Get-FileHash .\Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe -Algorithm SHA256
 
 ## Windows 单机首次启动
 
-1. 运行 `Soda-Prompt-Hub-Desktop-1.4.0-Setup.exe`，安装包自带 Python、Node、Git 和 CPU 打标依赖。
+1. 运行 `Soda-Prompt-Hub-Desktop-1.4.0.5-Setup.exe`，安装包自带 Python、Node、Git 和 CPU 打标依赖。
 2. 从开始菜单启动 Soda Prompt Hub，等 Core 就绪后点「打开工作台」，默认地址是 `http://127.0.0.1:8777/`。
 3. 需要打标时，在第一次弹出的窗口里勾选「WD14 · 二次元打标」并点「下载所选模型」。如果跳过了，之后也能在「设置 → 设备连接 → 管理模型」里补装。等状态显示「可用」，就可以按[演示](../README.md#导入训练图)导入图片。
 4. 用 ComfyUI 出图前，先启动它并确认网页能打开。展开「创作台 → ComfyUI 工作流 → 工作流与参考」，在「ComfyUI 地址」里填同一个网址。启动器里本机 Worker 默认连的 ComfyUI 端口是 `8188`，创作台新草稿默认是 `8190`，按实际情况分别改就行。

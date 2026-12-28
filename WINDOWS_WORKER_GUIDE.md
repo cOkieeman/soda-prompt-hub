@@ -1,6 +1,6 @@
 # Windows Worker 交付说明
 
-Mac 管理另一台 Windows 电脑时，从 [1.4.0 发行页](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)下载 `Soda-Compute-Worker-1.4.0-Setup.exe`。安装后从开始菜单打开控制台，按[Windows Worker 指南](docs/WINDOWS_WORKER.md)配置 ComfyUI 和共享任务目录。
+Mac 管理另一台 Windows 电脑时，从 [Windows 1.4.0 修订 5](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0-windows-r5)下载 `Soda-Compute-Worker-1.4.0.5-Setup.exe`。安装后从开始菜单打开控制台，按[Windows Worker 指南](docs/WINDOWS_WORKER.md)配置 ComfyUI 和共享任务目录。
 
 [Windows 单机版](docs/QUICK_START.md#windows-单机首次启动)已经管理本机 Worker，不用单独安装这份执行器。
 
