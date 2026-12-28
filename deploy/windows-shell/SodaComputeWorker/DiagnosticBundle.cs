@@ -23,6 +23,15 @@ internal static partial class DiagnosticBundle
         "errorTitle",
     ];
 
+    internal static string ExportDirectory()
+    {
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        if (!Directory.Exists(directory))
+            directory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        Directory.CreateDirectory(directory);
+        return directory;
+    }
+
     internal static string Create(
         string productSlug,
         string productName,
@@ -33,14 +42,7 @@ internal static partial class DiagnosticBundle
         IEnumerable<string> metadataPaths)
     {
         var generatedAt = DateTimeOffset.UtcNow;
-        var destinationRoot = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            "Downloads");
-        if (!Directory.Exists(destinationRoot))
-        {
-            destinationRoot = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        }
-        Directory.CreateDirectory(destinationRoot);
+        var destinationRoot = ExportDirectory();
 
         var stem = $"{productSlug}-Diagnostics-{generatedAt:yyyyMMdd-HHmmss}";
         var archivePath = Path.Combine(destinationRoot, $"{stem}.zip");
@@ -160,17 +162,17 @@ internal static partial class DiagnosticBundle
         }
     }
 
-    private static string ReadTail(string path)
+    internal static string ReadTail(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var offset = Math.Max(0, stream.Length - MaxLogBytes);
+        var length = stream.Length;
+        var offset = Math.Max(0, length - MaxLogBytes);
         stream.Seek(offset, SeekOrigin.Begin);
-        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        if (offset > 0)
-        {
-            _ = reader.ReadLine();
-        }
-        return reader.ReadToEnd();
+        var bytes = new byte[length - offset];
+        var count = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+        var start = offset == 0 ? 0 : Array.IndexOf(bytes, (byte)'\n', 0, count) + 1;
+        if (offset > 0 && start == 0) return string.Empty;
+        return Encoding.UTF8.GetString(bytes, start, count - start).TrimStart('\uFEFF');
     }
 
     private static string Redact(string value)

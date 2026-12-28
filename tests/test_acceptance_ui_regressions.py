@@ -80,6 +80,45 @@ const api=async(url,options)=>{calls.push({url,...options.body});
     )
 
 
+def test_catalog_retries_only_explicit_preflight_conflicts() -> None:
+    api = REMOTE_SCRIPT[
+        REMOTE_SCRIPT.index("  async function api(") : REMOTE_SCRIPT.index(
+            "  function setRemoteTabCount("
+        )
+    ]
+    submit = REMOTE_SCRIPT[
+        REMOTE_SCRIPT.index("  async function submitCatalog(") : REMOTE_SCRIPT.index(
+            "  async function syncCatalogLive("
+        )
+    ]
+    run_js(
+        api
+        + submit
+        + r"""
+const assert=require('node:assert/strict');
+let attempts=0, waits=0;
+const setTimeout=(resolve,ms)=>{assert.equal(ms,2000); waits++; resolve();};
+const reply=(status,delay)=>({status,ok:status===201,headers:{get:()=>delay},
+    json:async()=>status===201?{task_id:'ok'}:{detail:'pending'}});
+let fetch=async()=>++attempts<3?reply(409,'2'):reply(201);
+(async()=>{
+  assert.equal((await submitCatalog('/sync')).task_id,'ok');
+  assert.equal(attempts,3); assert.equal(waits,2);
+  for(const result of [reply(422),reply(409),reply(503,'2'),null]) {
+    attempts=0;
+    fetch=async()=>{attempts++; if(!result) throw Error('connection lost'); return result;};
+    await assert.rejects(submitCatalog('/sync'));
+    assert.equal(attempts,1);
+  }
+  attempts=0;
+  fetch=async()=>{attempts++;return reply(409,'2');};
+  await assert.rejects(submitCatalog('/sync'),/pending/);
+  assert.equal(attempts,5);
+})().catch(error=>{console.error(error);process.exitCode=1;});
+"""
+    )
+
+
 def test_live_offline_status_replaces_old_ready_badge() -> None:
     script = REMOTE_SCRIPT[
         REMOTE_SCRIPT.index("  function renderLiveConnection(") : REMOTE_SCRIPT.index(

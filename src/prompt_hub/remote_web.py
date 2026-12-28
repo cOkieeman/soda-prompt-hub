@@ -272,7 +272,16 @@ REMOTE_SCRIPT = r"""
   const savedLoraLayout=(()=>{try{return localStorage.getItem('soda-lora-layout-v1')==='split'?'split':'grid';}catch{return 'grid';}})();
   const state={captionAssist: null, nodes:[],catalog:[],loras:[],modelsCatalog:[],models:[],tasks:[],taskTimer:null,taskLoading:null,endpoints:[],discoveredEndpointModels:[],verifiedEndpointBaseUrl:'',verifiedEndpointApiKey:'',editingEndpointId:'',endpointModelQuery:'',endpointDirty:false,remoteView:'tasks',showAllTasks:false,loraQuery:'',loraRoot:'',loraCategory:'',loraPage:1,loraLayout:savedLoraLayout,modelQuery:'',modelType:'',modelFolder:'',modelPage:1,collapsedLoraRoots:new Set(),collapsedModelTypes:new Set(),loraTreeReady:false,modelTreeReady:false,loraLoaded:false,modelLoaded:false,previewAsset:null,previewKind:'',previewIndex:0};
   const remoteStateLabels={ready:'共享目录已就绪',mount_missing:'共享目录未挂载',mount_ready_bridge_unprepared:'需要创建任务文件夹',bridge_read_only:'共享目录不可写',not_configured:'尚未配置'};
-  async function api(url,options={}) { const response=await fetch(url,options); const payload=await response.json().catch(()=>({})); if(!response.ok) throw new Error(payload.detail||`请求失败: ${response.status}`); return payload; }
+  async function api(url,options={}) {
+    const response=await fetch(url,options);
+    const payload=await response.json().catch(()=>({}));
+    if(!response.ok) {
+      const error=new Error(payload.detail||`请求失败: ${response.status}`);
+      if(response.status===409) error.retryAfter=Number(response.headers.get('Retry-After'));
+      throw error;
+    }
+    return payload;
+  }
   function setRemoteTabCount(view,count) { const target=$(`[data-remote-view="${view}"] .remote-section-tab-count`); if(target) target.textContent=String(count); }
   function setRemoteView(view,{focus=false,syncRoute=true}={}) { if(!['tasks','loras','models','endpoints'].includes(view)) return; state.remoteView=view; if(syncRoute&&window.PromptHubNavigation?.current()?.view==='remote') window.PromptHubNavigation.commit({view:'remote',tab:view},'push',{preserveScroll:true}); document.querySelectorAll('[data-remote-view]').forEach(tab=>{ const active=tab.dataset.remoteView===view; tab.setAttribute('aria-selected',String(active)); tab.tabIndex=active?0:-1; if(active&&focus) tab.focus(); }); document.querySelectorAll('[data-remote-panel]').forEach(panel=>{ panel.hidden=panel.dataset.remotePanel!==view; }); ensureRemoteViewData(view).catch(error=>{ const target=view==='models'?'#remoteModelStatus':view==='loras'?'#remoteLoraStatus':'#remoteTaskSummary'; $(target).textContent=`读取失败：${error.message}，请重新读取或切换页面重试。`; }); if(view==='tasks') scheduleTaskPoll(); }
   window.openModelEndpoints=()=>window.setPromptHubView?.('remote',{route:{view:'remote',tab:'endpoints'}});
@@ -519,7 +528,7 @@ REMOTE_SCRIPT = r"""
   function openLoraPreviews(loraId) { openAssetPreviews(state.catalog.find(value=>value.lora_id===loraId),'lora'); }
   function openModelPreviews(assetId) { openAssetPreviews(state.modelsCatalog.find(value=>value.asset_id===assetId),'model'); }
   function payload(card,node) { return {label:card.querySelector('[data-node-field="label"]').value.trim(),role:node.role,host:card.querySelector('[data-node-field="host"]').value.trim(),smb_mount:card.querySelector('[data-node-field="smb_mount"]').value.trim()||(card.querySelector('[data-node-field="smb_share"]').value.trim()?'/Volumes/'+card.querySelector('[data-node-field="smb_share"]').value.trim():''),smb_share:card.querySelector('[data-node-field="smb_share"]').value.trim(),enabled:card.querySelector('[data-node-field="enabled"]').checked,capabilities:node.capabilities||[],notes:''}; }
-  function renderDiagnostic(card,result) { const message=card.querySelector('[data-remote-message]'),badge=card.querySelector('[data-remote-state]'),version=card.querySelector('[data-remote-worker-version]'),compatibility=result.worker_compatibility||{},compatibilityState=compatibility.state||'not_checked'; badge.textContent=compatibilityState==='incompatible'?'Worker 需要更新':result.worker_ready?'上次自检通过 · 正在确认在线状态':remoteStateLabels[result.state]||'状态待确认'; badge.className=`remote-state ${compatibilityState==='incompatible'?'incompatible':result.state}`; message.textContent=compatibilityState==='incompatible'?'共享目录连接正常，但当前 Worker 无法与本版通信。更新 Worker 后请重新检查。':result.worker_ready?`历史自检记录（不代表当前在线）：Python / ${result.worker_status?.python||'未知'} · 设备 / ${result.worker_status?.hostname||'未知'}`:result.state==='ready'?'共享目录已就绪；等待 Windows 运行“1-先自检.bat”。':result.state==='mount_missing'?'Mac 还看不到这个 SMB 目录。请先在 Finder 连接服务器并挂载。':result.state==='mount_ready_bridge_unprepared'?'SMB 已挂载；可以建立五个交付目录。':result.state==='bridge_read_only'?'共享目录当前不可写，请检查 Windows 共享权限。':result.state==='not_configured'?'尚未填写主机地址和 SMB 挂载路径。':'当前状态需要进一步检查。'; version.className=`remote-worker-compatibility ${compatibilityState}`; version.textContent=compatibility.message||'Worker 版本尚未检查。'; }
+  function renderDiagnostic(card,result) { const message=card.querySelector('[data-remote-message]'),badge=card.querySelector('[data-remote-state]'),version=card.querySelector('[data-remote-worker-version]'),compatibility=result.worker_compatibility||{},compatibilityState=compatibility.state||'not_checked'; badge.textContent=compatibilityState==='incompatible'?'Worker 需要更新':result.worker_ready?'已收到设备信息 · 正在确认在线状态':remoteStateLabels[result.state]||'状态待确认'; badge.className=`remote-state ${compatibilityState==='incompatible'?'incompatible':result.state}`; message.textContent=compatibilityState==='incompatible'?'共享目录连接正常，但当前 Worker 无法与本版通信。更新 Worker 后请重新检查。':result.worker_ready?`上次设备检查：Python / ${result.worker_status?.python||'未知'} · 设备 / ${result.worker_status?.hostname||'未知'}`:result.state==='ready'?'任务目录已就绪，等 Worker 自动报告状态。':result.state==='mount_missing'?'Mac 还看不到这个 SMB 目录。请先在 Finder 连接服务器并挂载。':result.state==='mount_ready_bridge_unprepared'?'SMB 已挂载；可以建立五个交付目录。':result.state==='bridge_read_only'?'共享目录当前不可写，请检查 Windows 共享权限。':result.state==='not_configured'?'尚未填写主机地址和 SMB 挂载路径。':'当前状态需要进一步检查。'; version.className=`remote-worker-compatibility ${compatibilityState}`; version.textContent=compatibility.message||'Worker 版本尚未检查。'; }
   async function diagnoseNode(card,nodeId) { const message=card.querySelector('[data-remote-message]'),badge=card.querySelector('[data-remote-state]'); badge.textContent='正在检查'; badge.className='remote-state'; message.textContent='正在检查共享目录与 Windows Worker 状态…'; try { const result=await api(`/api/remote-nodes/${encodeURIComponent(nodeId)}/diagnostics`,{signal:AbortSignal.timeout(15000)}); renderDiagnostic(card,result); return result; } catch(error) { badge.textContent='暂时无法检查'; badge.className='remote-state failed'; message.textContent=`暂时无法检查设备：${['TimeoutError','AbortError'].includes(error.name)?'检查超时，请确认共享目录可访问后重试。':error.message}`; return null; } }
   async function diagnoseSavedNodes() { await Promise.all(state.nodes.map(node=>{ const card=[...document.querySelectorAll('[data-remote-node]')].find(item=>item.dataset.remoteNode===node.node_id); return card?diagnoseNode(card,node.node_id):Promise.resolve(null); })); }
   async function act(card,action) {
@@ -538,7 +547,7 @@ REMOTE_SCRIPT = r"""
       const result=await diagnoseNode(card,nodeId);
       if(!result) return {tone:'error',text:'检查未完成。请查看下方原因，然后重新检查。'};
       const ready=result.state==='ready'&&result.worker_compatibility?.state!=='incompatible';
-      return {tone:ready?'success':'warning',text:ready?'检查完成：共享目录可读写。Worker 自检详情见下方。':'检查完成：设备仍需处理，请按下方说明操作。'};
+      return {tone:ready?'success':'warning',text:ready?'检查完成：共享目录可读写。Worker 状态见下方。':'检查完成：设备仍需处理，请按下方说明操作。'};
     }
     if(action==='prepare') {
       if(!confirm('确认在已挂载的 SMB 目录中建立 prompt-hub/outbox、inbox、processing、completed、failed 五个文件夹？')) return {tone:'warning',text:'已取消，没有创建文件夹。'};
@@ -673,12 +682,24 @@ REMOTE_SCRIPT = r"""
   function clearLoraFilters() { state.loraQuery=''; state.loraRoot=''; state.loraCategory=''; $('#remoteLoraQuery').value=''; renderLoras(true); }
   $('#remoteLoraClear').addEventListener('click',clearLoraFilters);
   $('#remoteLoraResetPath').addEventListener('click',clearLoraFilters);
+  async function submitCatalog(syncPath, tracker) {
+    // Only a preflight conflict with Retry-After guarantees nothing was enqueued.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await api(syncPath, {method: 'POST'});
+      } catch (error) {
+        if (attempt >= 4 || !(error.retryAfter > 0 && error.retryAfter <= 2)) throw error;
+        tracker?.update({detail: '正在等待计算设备就绪…', percent: 15});
+        await new Promise(resolve => setTimeout(resolve, error.retryAfter * 1000));
+      }
+    }
+  }
   async function syncCatalogLive(kind, button) {
     const isLora = kind === 'loras';
     const title = isLora ? '同步 LoRA 清单' : '同步底模清单';
     const syncPath = isLora ? '/api/remote-nodes/compute-5060ti/lora-catalog/sync' : '/api/remote-nodes/compute-5060ti/model-catalog/sync';
     const importSuffix = isLora ? 'import-lora-catalog' : 'import-model-catalog';
-    const tracker = window.SodaActivity?.start({title, detail: '正在发送同步请求到本机 Worker…', percent: 15});
+    const tracker = window.SodaActivity?.start({title, detail: '正在请求同步清单…', percent: 15});
     async function reloadCatalog() {
       if (!isLora) return loadModels($('#remoteModelQuery').value.trim());
       if (state.loraLoading) await state.loraLoading;
@@ -687,12 +708,12 @@ REMOTE_SCRIPT = r"""
     }
     button.disabled = true;
     try {
-      const created = await api(syncPath, {method: 'POST'});
+      const created = await submitCatalog(syncPath, tracker);
       const taskId = created?.task_id;
       if (!taskId) {
         throw new Error('同步未返回任务编号，请检查设备连接。');
       }
-      tracker?.update({detail: '本机 Worker 正在扫描清单（不复制模型文件）…', percent: 40});
+      tracker?.update({detail: '正在扫描目录，不复制模型文件…', percent: 40});
       const deadline = Date.now() + 75000;
       let readyTask = null;
       while (Date.now() < deadline) {

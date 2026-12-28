@@ -6,8 +6,8 @@
   <meta name="color-scheme" content="light">
   <link rel="icon" href="data:,">
   <title>Soda Prompt Hub</title>
-  <link rel="stylesheet" href="desktop.css?v=desktop-shell-9">
-  <script src="desktop.js?v=desktop-shell-8" defer></script>
+  <link rel="stylesheet" href="desktop.css?v=desktop-shell-12">
+  <script src="desktop.js?v=desktop-shell-11" defer></script>
 </head>
 <body data-phase="checking" data-product="mac">
   <main class="desktop-shell" aria-live="polite">
@@ -40,6 +40,7 @@
         <nav class="secondary-actions" aria-label="启动器操作">
           <button type="button" data-command="restartCore" id="restartAction">重新启动</button>
           <button type="button" data-command="openLogs" id="logsAction">查看日志</button>
+          <button type="button" data-command="exportErrorLog" class="windows-only" id="errorLogAction" title="保存近期错误摘要为 TXT 并在文件夹中显示" hidden>导出错误日志</button>
           <button type="button" data-command="exportDiagnostics" class="windows-only" id="diagnosticsAction" hidden>导出诊断</button>
           <button type="button" data-command="openDataFolder" id="folderAction">数据目录</button>
           <button type="button" data-command="toggleLocalWorker" class="desktop-only" id="computeAction" hidden>启动本机计算</button>
@@ -134,6 +135,7 @@
         </section>
 
         <div class="program-card">
+          <button type="button" class="windows-only program-update" data-command="checkProgramUpdate" hidden>检查更新</button>
           <span>PROGRAM</span>
           <strong id="programVersion">Soda Prompt Hub</strong>
           <small id="programDetail">Stable · Local first</small>

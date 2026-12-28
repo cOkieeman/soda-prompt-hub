@@ -22,6 +22,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Updates\*.cs" Link="Updates\%(Filename)%(Extension)" />
+    <Content Include="..\Updates\apply.py;..\Updates\revision.txt">
+      <Link>updates\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <EmbeddedResource Include="..\..\desktop-ui\app-icon.ico" LogicalName="PromptHub.AppIcon" />
   </ItemGroup>

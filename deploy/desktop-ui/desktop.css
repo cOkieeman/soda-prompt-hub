@@ -243,6 +243,21 @@ button:focus-visible {
   -webkit-app-region: no-drag;
 }
 
+body:is([data-product="desktop"], [data-product="worker"]) .secondary-actions {
+  gap: 7px 14px;
+}
+
+body:is([data-product="desktop"], [data-product="worker"]) .secondary-actions button {
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.secondary-actions button:not(:disabled):hover,
+body[data-phase="attention"] #errorLogAction {
+  color: var(--field-text);
+  box-shadow: inset 0 -1px currentColor;
+}
+
 .secondary-actions button:disabled {
   opacity: 0.35;
   cursor: not-allowed;
@@ -501,6 +516,21 @@ body[data-product="mac"] .system-panel { overflow-y: auto; }
   font-weight: 800;
   letter-spacing: 0.08em;
 }
+
+.program-update {
+  float: right;
+  margin-top: 5px;
+  padding: 4px 7px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  color: inherit;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.program-update:hover, .program-update:focus-visible { background: var(--acid); color: var(--ink); }
 
 .program-card strong {
   display: block;

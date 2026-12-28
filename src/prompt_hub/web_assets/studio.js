@@ -2314,13 +2314,19 @@
       if (!file) return;
       action($("#studioImportWorkflow"), async () => {
         const parameters = new URLSearchParams({filename:file.name,label:file.name.replace(/\.json$/i,""),target:state.project.target_profile});
-        const workflow = await api(`/workflows?${parameters}`, {method:"POST",body:file});
+        const workflow = await api(`/workflows?${parameters}`, {method:"POST",body:file}).catch(error => {
+          const detail = error.status ? `HTTP ${error.status} · ${error.message}` : error.message;
+          window.SodaActivity?.start({title:"导入工作流"}).fail(detail);
+          throw error;
+        });
         await bootstrap();
         bindStudioWorkflow(state.project.studio, workflow);
         populateRecipe();
         markChanged();
         await saveCurrent();
-        notice(`已匯入 ${workflow.node_count} 個節點，可調整欄位對應。`);
+        notice(workflow.import_format === "comfyui_ui"
+          ? `已轉換畫布，匯入 ${workflow.node_count} 個執行節點。請核對欄位與輸出節點。`
+          : `已匯入 ${workflow.node_count} 個節點，可調整欄位對應。`);
       });
     });
     $("#studioAnnotationFiles").addEventListener("change", async event => {

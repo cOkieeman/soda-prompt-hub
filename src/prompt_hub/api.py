@@ -502,6 +502,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "process_id": os.getpid(),
         }
 
+    @application.get("/api/system/update-idle")
+    def update_idle() -> bool:
+        return not any(job_store.list_jobs(status=s, limit=1) for s in ("running", "queued"))
+
     @application.get("/api/system/version")
     def system_version() -> dict[str, Any]:
         return system_version_info(active_settings)

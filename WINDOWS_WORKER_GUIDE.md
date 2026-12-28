@@ -7,7 +7,7 @@ Mac 管理另一台 Windows 电脑时，从 [1.4.0 发行页](https://github.com
 使用纯脚本便携包的维护人员可按[离线教程](deploy/windows-worker/README-WINDOWS.md)操作。
 
 ```text
-校验发行包 → 0-首次配置.bat → 启动 ComfyUI → 1-先自检.bat → 2-启动Worker.bat
+校验发行包 → 0-首次配置.bat → 启动 ComfyUI → 2-启动Worker.bat
 ```
 
 版本兼容、升级和 Mac/Windows 文件关系分别见：

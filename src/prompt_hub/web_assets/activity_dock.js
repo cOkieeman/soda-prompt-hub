@@ -51,6 +51,67 @@
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const isActiveStatus = s => s === "queued" || s === "running";
 
+  const version = document.currentScript?.dataset.version || "未知";
+
+  // Derive the report from fixed labels and technical markers. A job's raw message
+  // can contain arbitrary prompts, paths, request bodies or credentials.
+  const reportTitles = new Set([
+    ...Object.values(JOB_LABELS), ...SYNC_FETCH_RULES.map(rule => rule.title),
+    "同步 LoRA 清单", "同步底模清单", "导入工作流", "取消任务失败", "重试任务失败",
+  ]);
+  const failureReasons = [
+    [/尚未启用|不支持.*清单/, "Worker 未启用对应的清单能力"],
+    [/尚未配置.*目录/, "尚未配置模型目录"],
+    [/目录均不可用|目录不存在/, "目录不可用"],
+    [/等待清单回传超时/, "等待清单回传超时"],
+    [/无法连接 ComfyUI|无法访问 ComfyUI/, "无法连接 ComfyUI"],
+    [/未返回任务编号/, "同步未返回任务编号"],
+    [/心跳|未上线|未连接|离线/, "设备连接或心跳异常"],
+    [/API Forma|画布|连线|节点|控件|工作流|SetNode/i, "工作流校验失败"],
+    [/out of memory|显存不足/i, "内存或显存不足"],
+    [/permission denied|拒绝访问|访问被拒/i, "访问被拒绝"],
+    [/timeout|timed out|超时/i, "操作超时"],
+    [/network|failed to fetch|网络连接失败/i, "网络连接失败"],
+    [/not found|找不到|不存在/i, "找不到文件或资源"],
+  ];
+
+  function errorSummary(detail) {
+    const value = String(detail || "").slice(0, 4096);
+    const codes = value.match(/(?:HTTP(?: 状态码)?[ :]*|请求失败（|請求失敗 )([45]\d\d)\b/i);
+    const technical = value.match(/\b(?:WinError \d{1,6}|Errno \d{1,6}|[A-Za-z]{1,36}(?:Error|Exception))\b/);
+    const node = value.match(/节点\s*(\d{1,9})\b/);
+    const reason = value.match(/控件顺序无法确定|触发词状态不完整|LoRA 参数不完整|控件数据无效|缺少有效的画布尺寸|编号无效|缺少变量名|编号重复|变量名重复|子图定义重复|找不到对应的 SetNode|运行模式不受支持|子图循环引用或嵌套过深|重复连线|连线形成循环|输出无法解析|没有可执行节点|缺少有效的文件名前缀|循环连线|节点、控件或连线不完整|丢失或不匹配|没有输出端口/);
+    const parts = [
+      codes && "HTTP " + codes[1], technical?.[0], node && "节点 " + node[1],
+      reason?.[0] || failureReasons.find(([pattern]) => pattern.test(value))?.[1],
+    ].filter(Boolean);
+    return parts.join(" · ") || "执行失败，详细内容已省略";
+  }
+
+  function exportErrors() {
+    const tasks = allTasks().filter(task => task.status === "failed");
+    if (!tasks.length) return;
+    const now = new Date().toISOString();
+    const rows = tasks.slice(0, 100).map(task => {
+      const title = reportTitles.has(task.title) ? task.title : "后台任务";
+      const source = task.source === "server" ? "服务端" : "工作台";
+      return "[" + new Date(task.updatedAt).toISOString() + "] " + source + " / " + title + " · " + errorSummary(task.detail);
+    });
+    const lines = [
+      "Soda Prompt Hub " + version + " · 工作台错误日志", "导出时间 " + now,
+      "当前面板最近 " + rows.length + " 条失败记录（UTC），已省略原始请求及私人内容。", "", ...rows, "",
+    ];
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + lines.join("\r\n")], {type:"text/plain;charset=utf-8"}));
+    try {
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "Soda-Prompt-Hub-错误日志-" + now.replace(/[:.]/g, "-") + ".txt";
+      link.click();
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }
+  }
+
   const localTasks = new Map();
   const serverJobs = new Map();
   let expanded = false;
@@ -76,6 +137,10 @@
         </div>
       </header>
       <div class="activity-drawer-list" id="sodaActivityList"></div>
+      <div class="activity-error-export" id="sodaActivityErrors" hidden>
+        <span>仅保存到本机 · TXT</span>
+        <button type="button" id="sodaActivityExport" class="activity-drawer-btn">导出错误日志</button>
+      </div>
     </div>
     <div class="activity-dock-pill" id="sodaActivityPill" role="button" tabindex="0" aria-expanded="false">
       <span class="activity-dock-icon" id="sodaActivityIcon" aria-hidden="true"></span>
@@ -215,6 +280,7 @@
     dock.querySelector("#sodaActivityToggle").textContent = expanded ? "▾" : "▴";
 
     if (expanded) {
+      dock.querySelector("#sodaActivityErrors").hidden = !tasks.some(task => task.status === "failed");
       dock.querySelector("#sodaActivityList").innerHTML = tasks.map(task => {
         const running = isActiveStatus(task.status);
         const indet = running && task.percent == null;
@@ -381,6 +447,10 @@
         start({title:op === "cancel" ? "取消任务失败" : "重试任务失败"}).fail(error.message);
         kickPoll();
       }
+      return;
+    }
+    if (event.target.closest("#sodaActivityExport")) {
+      exportErrors();
       return;
     }
     if (event.target.closest("#sodaActivityClear")) {

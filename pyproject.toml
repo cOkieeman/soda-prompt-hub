@@ -76,6 +76,8 @@ ignore = ["COM812", "CPY001", "D", "ISC001"]
 allowed-confusables = ["，", "；", "／", "×"]
 
 [tool.ruff.lint.per-file-ignores]
+"deploy/windows-shell/Updates/apply.py" = ["EM101", "EM102", "FBT003", "INP001", "RUF001", "TRY301"]
+"scripts/build_windows_update.py" = ["EM101", "EM102", "TRY003"]
 "tests/**/*.py" = ["ANN", "PLR2004", "S101"]
 "tests/test_dataset_curation.py" = ["PLR0915"]
 "tests/test_visual_model.py" = ["S310"]

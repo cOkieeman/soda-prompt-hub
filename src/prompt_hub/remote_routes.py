@@ -11,6 +11,17 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from prompt_hub.desktop_connection import connection_summary, reconnect_url
 from prompt_hub.remote_nodes import RemoteNodeError, RemoteNodeStore
+from prompt_hub.remote_nodes_support import CatalogPendingError
+
+
+def _catalog_submit_error(error: RemoteNodeError) -> HTTPException:
+    if isinstance(error, CatalogPendingError):
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+            headers={"Retry-After": "2"},
+        )
+    return HTTPException(status_code=404 if "尚未登记" in str(error) else 422, detail=str(error))
 
 
 class RemoteNodeInput(BaseModel):
@@ -211,8 +222,7 @@ def create_remote_router(store: RemoteNodeStore) -> APIRouter:
         try:
             return store.submit_lora_catalog_snapshot(node_id)
         except RemoteNodeError as error:
-            code = 404 if "尚未登记" in str(error) else 422
-            raise HTTPException(status_code=code, detail=str(error)) from error
+            raise _catalog_submit_error(error) from error
 
     @router.post(
         "/api/remote-nodes/{node_id}/tasks/{task_id}/import-lora-catalog",
@@ -261,8 +271,7 @@ def create_remote_router(store: RemoteNodeStore) -> APIRouter:
         try:
             return store.submit_model_catalog_snapshot(node_id)
         except RemoteNodeError as error:
-            code = 404 if "尚未登记" in str(error) else 422
-            raise HTTPException(status_code=code, detail=str(error)) from error
+            raise _catalog_submit_error(error) from error
 
     @router.post(
         "/api/remote-nodes/{node_id}/tasks/{task_id}/import-model-catalog",

@@ -2,6 +2,7 @@ import html
 import json
 import re
 
+from prompt_hub import __version__
 from prompt_hub.comfy_web import COMFY_HTML, COMFY_SCRIPT, COMFY_STYLES
 from prompt_hub.creative_web import CREATIVE_HTML, CREATIVE_SCRIPT, CREATIVE_STYLES
 from prompt_hub.gallery_web import GALLERY_HTML, GALLERY_SCRIPT, GALLERY_STYLES
@@ -210,7 +211,9 @@ INDEX_HTML = INDEX_HTML.replace(
     "".join(
         f"<script>{read_web_asset(name + '.js')}</script>" for name in ("columns", *_COLUMN_MODULES)
     )
-    + f"<script>{read_web_asset('activity_dock.js')}</script>"
+    + f'<script data-version="{html.escape(__version__)}">'
+    + read_web_asset("activity_dock.js")
+    + "</script>"
     + "</body>",
     1,
 )

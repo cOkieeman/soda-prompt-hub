@@ -53,6 +53,10 @@ ZIP 内文件时间和权限使用固定值；同一提交、同一工具链重�
 
 发布前必须解压并重新计算清单中每个文件的 SHA-256，还要扫描绝对个人路径、token 和真实配置。
 
+## Windows 增量更新
+
+1.4.0、Fix1 和修订 2 可直接用对应的 `-Update.exe` 升到修订 3。后续可在更新提醒中选择后台下载，也可以通过托盘菜单安装 `.sodapatch`。构建、签名、发布附件和验证流程见 [Windows 程序更新](WINDOWS_UPDATES.md)。
+
 ## Mac 更新策略
 
 商业 DMG 通过覆盖 `/Applications/Soda Prompt Hub.app` 升级，个人资料目录保持不变。源码 ZIP 的安全

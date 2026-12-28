@@ -40,11 +40,11 @@ Windows 可以共享 `D:\PromptHub-Bridge`；Mac 通过 Finder 挂载后可能�
 4. 按当前电脑的盘符修改 `bridge_root`、`lora_roots` 和 `model_roots`；不使用的模型类型可以删除。
 5. 启动 ComfyUI，并确认浏览器能打开 `http://127.0.0.1:8188`。
 6. 纯脚本包需Python 3.12；Setup已经内置运行时，跳过此项。
-7. 图形包直接打开 `Soda Compute Worker.exe`，有效配置下自动接收任务；未运行时按设置提示启动。独立自检需先停Worker。
-8. 仅在图形启动器不可用或排障时，才双击 `1-先自检.bat` 和 `2-启动Worker.bat`。
+7. 图形包直接打开 `Soda Compute Worker.exe`，有效配置下自动接收任务；未运行时按设置提示启动。启动后会自动报告可用的 LoRA 和模型目录。
+8. 纯脚本包直接运行 `2-启动Worker.bat`。只有需要单独排查时，才在 Worker 停止后运行 `1-先自检.bat`。
 9. 图形启动器可收起到系统托盘；Worker 会在后台继续等待任务，不显示黑色命令窗口。
 
-自检写出的 `worker-status.json` 包含 `worker_build_sha256`，代表实际启动脚本的 SHA-256。任务成功
+Worker 自动写出的 `worker-status.json` 包含 `worker_build_sha256`，代表实际启动脚本的 SHA-256。任务成功
 或失败时，结果信封也会回显同一字段。它可以确认当前接任务的是刚同步的新版 Worker，而不是仍在
 后台运行的旧实例。若脚本hash不符，先辨认并正常退出对应旧Worker，再从新快捷方式启动；纯脚本维护包才运行bat。
 历史自检不代表实时在线，Mac还会检查心跳与ComfyUI状态。
@@ -76,7 +76,7 @@ Setup安装版：任务空闲时从控制台/托盘停止Worker，退出旧应�
 1. 图形包从控制台/托盘正常停止；纯脚本在窗口按 `Ctrl+C`。不要直接覆盖仍在运行的目录。
 2. 把新版 ZIP 解压到新目录，先运行 `校验发行包.ps1`。
 3. 将旧目录中真实的 `worker-config.json` 复制到新版目录。
-4. 运行新版 `1-先自检.bat`，通过后再运行 `2-启动Worker.bat`。
+4. 直接运行新版 `2-启动Worker.bat`，等待设备上线。
 5. 在 Mac“设备连接”重新检查，确认页面显示的 Worker 版本和协议兼容。
 
 发行 ZIP 不包含真实 `worker-config.json`、任务、模型、预览图或登录信息。新版稳定运行后再归档
@@ -85,9 +85,9 @@ Setup安装版：任务空闲时从控制台/托盘停止Worker，退出旧应�
 ## 同步 LoRA 清单
 
 1. 保持 ComfyUI 和 Worker 运行。
-2. 在 Mac Prompt Hub 的“设备连接 → LoRA”点击“更新清单”，观察任务进度。
+2. 在「模型与 LoRA → 本地 LoRA 库」点击「同步清单」，观察任务进度。
 3. Worker 读取 ComfyUI `LoraLoader` 名称、模型文件属性、同名 `.metadata.json` 和关联的封面/示例图。
-4. 任务返回后，在任务卡点击“验收并导入 LoRA 清单”。
+4. 工作台自动接收清单。若等待超时，到「设备连接」查看任务，完成后点「接收 LoRA 清单」。
 5. Mac 逐文件校验 SHA-256，保存可检索清单与独立预览缓存；不会复制 `.safetensors`。
 
 metadata 中有可靠的 Civitai model/version ID 或模型页 URL 时，Mac 会显示“查看 Civitai / 提示词”。
@@ -100,9 +100,9 @@ metadata 中有可靠的 Civitai model/version ID 或模型页 URL 时，Mac 会
 
 1. 在 `worker-config.json` 的 `model_roots` 中填写这台电脑真实的六类 ComfyUI 模型目录；没有的
    类型可以删除对应条目。
-2. 重新运行 `1-先自检.bat`，确认输出的 `model_roots` 中所需目录为 `exists: true`。
-3. 启动 Worker，在 Mac“设备连接”的底模子页面点击“更新清单”。
-4. 任务返回后，在任务卡点击“验收并导入模型清单”。
+2. 保存配置。若直接编辑了 JSON，重启 Worker 使配置生效。
+3. 在「模型与 LoRA → 本地底模」点击「同步清单」。
+4. 工作台自动接收清单。若等待超时，到「设备连接」查看任务，完成后点「接收底模清单」。
 5. Mac 会显示类型、文件夹、名称、大小、修改时间和可用的同名示例图，不会复制模型权重。
 
 模型清单支持 `.safetensors`、`.ckpt`、`.pt`、`.pth`、`.bin`、`.gguf` 与 `.onnx`。Worker 只调用

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from prompt_hub.remote_nodes_support import (
     LORA_PREVIEW_SUFFIXES,
@@ -9,6 +9,7 @@ from prompt_hub.remote_nodes_support import (
     MAX_LORA_PREVIEW_COUNT,
     MAX_LORA_PREVIEW_TOTAL_BYTES,
     MODEL_ASSET_TYPES,
+    CatalogPendingError,
     RemoteNodeError,
     _catalog_source_url,
     _copy_verified_file,
@@ -17,7 +18,6 @@ from prompt_hub.remote_nodes_support import (
     _normalize_lora_item,
     _normalize_model_item,
     _now,
-    _present,
     _read_json,
     _read_required_json,
     _safe_id,
@@ -36,7 +36,7 @@ class RemoteCatalogMixin:
     model_preview_root: Path
     _lock: Lock
 
-    def diagnostics(self, node_id: str) -> dict[str, Any]:
+    def _catalog_worker_status(self, node_id: str) -> dict[str, Any]:
         raise NotImplementedError
 
     def submit_task(self, node_id: str, values: dict[str, Any]) -> dict[str, Any]:
@@ -60,24 +60,34 @@ class RemoteCatalogMixin:
     def _ready_bridge(self, node_id: str) -> Path:
         raise NotImplementedError
 
-    def submit_lora_catalog_snapshot(self, node_id: str) -> dict[str, Any]:
-        diagnostic = self.diagnostics(node_id)
-        worker_status = diagnostic.get("worker_status", {})
-        if not isinstance(worker_status, dict):
-            worker_status = {}
-        capabilities = worker_status.get("capabilities", [])
-        if not isinstance(capabilities, list) or "lora_catalog_snapshot" not in capabilities:
-            raise RemoteNodeError("Windows Worker 尚未启用 LoRA 清单能力，请先更新并自检")
-        raw_roots = worker_status.get("lora_roots", [])
+    def _catalog_root_ids(self, node_id: str, kind: Literal["lora", "model"]) -> list[str]:
+        worker = self._catalog_worker_status(node_id)
+        label = " LoRA " if kind == "lora" else "底模"
+        setting = "LoRA roots" if kind == "lora" else "Model roots"
+        capabilities = worker.get("capabilities")
+        if not isinstance(capabilities, list) or f"{kind}_catalog_snapshot" not in capabilities:
+            raise RemoteNodeError(f"当前 Worker 不支持{label}清单，请核对 Worker 版本。")
+        raw_roots = worker.get(f"{kind}_roots")
+        if not isinstance(raw_roots, list) or not raw_roots:
+            raise RemoteNodeError(
+                f"尚未配置{label}目录，请在启动器「设置 → {setting}」添加并保存。"
+            )
         root_ids = [
-            str(item.get("root_id", ""))
+            item["root_id"]
             for item in raw_roots
             if isinstance(item, dict)
             and item.get("exists") is True
-            and _present(item.get("root_id"))
+            and isinstance(item.get("root_id"), str)
+            and item["root_id"].strip()
         ]
         if not root_ids:
-            raise RemoteNodeError("Windows Worker 没有可用的 LoRA 根目录")
+            raise RemoteNodeError(f"配置的{label}目录均不可用，请检查路径、磁盘连接和访问权限。")
+        if kind == "lora" and worker.get("comfyui_reachable") is False:
+            raise CatalogPendingError("Worker 无法连接 ComfyUI，请确认已启动并核对启动器中的地址。")
+        return root_ids
+
+    def submit_lora_catalog_snapshot(self, node_id: str) -> dict[str, Any]:
+        root_ids = self._catalog_root_ids(node_id, "lora")
         return self.submit_task(
             node_id,
             {
@@ -345,23 +355,7 @@ class RemoteCatalogMixin:
         return result
 
     def submit_model_catalog_snapshot(self, node_id: str) -> dict[str, Any]:
-        diagnostic = self.diagnostics(node_id)
-        worker_status = diagnostic.get("worker_status", {})
-        if not isinstance(worker_status, dict):
-            worker_status = {}
-        capabilities = worker_status.get("capabilities", [])
-        if not isinstance(capabilities, list) or "model_catalog_snapshot" not in capabilities:
-            raise RemoteNodeError("Windows Worker 尚未启用模型清单能力，请先更新并自检")
-        raw_roots = worker_status.get("model_roots", [])
-        root_ids = [
-            str(item.get("root_id", ""))
-            for item in raw_roots
-            if isinstance(item, dict)
-            and item.get("exists") is True
-            and _present(item.get("root_id"))
-        ]
-        if not root_ids:
-            raise RemoteNodeError("Windows Worker 没有可用的模型根目录")
+        root_ids = self._catalog_root_ids(node_id, "model")
         return self.submit_task(
             node_id,
             {

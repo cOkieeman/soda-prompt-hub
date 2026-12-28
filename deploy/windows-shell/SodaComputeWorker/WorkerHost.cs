@@ -83,7 +83,7 @@ internal sealed class WorkerHost : IDisposable
                 bridgeState: "CONFIG",
                 bridgeDetail: "请检查 worker-config.json",
                 gpuState: "UNKNOWN",
-                gpuDetail: "完成自检后显示设备",
+                gpuDetail: "启动 Worker 后自动读取设备信息",
                 comfyState: "UNKNOWN",
                 comfyDetail: "等待读取本机地址",
                 version: version,
@@ -579,6 +579,16 @@ internal sealed class WorkerHost : IDisposable
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    internal async Task<bool> StopForUpdateAsync()
+    {
+        var config = ReadConfig().Config;
+        if (starting || HasActiveTask() ||
+            (!IsOwnedProcessRunning() && config != null && IsExternalWorkerRunning(config.WorkerId)))
+            return false;
+        if (IsOwnedProcessRunning()) await StopAsync();
+        return !IsOwnedProcessRunning() && !HasActiveTask();
+    }
+
     internal bool HasActiveTask()
     {
         var config = ReadConfig().Config;
@@ -890,7 +900,7 @@ internal sealed class WorkerHost : IDisposable
     {
         if (status is null || !status.TryGetValue("system_stats", out var stats) || stats.ValueKind != JsonValueKind.Object)
         {
-            return new GpuInfo(string.Empty, "完成自检后显示设备", "ComfyUI");
+            return new GpuInfo(string.Empty, "启动 Worker 后自动读取设备信息", "ComfyUI");
         }
         var comfyVersion = "ComfyUI";
         if (stats.TryGetProperty("system", out var system)
@@ -964,7 +974,7 @@ internal sealed class WorkerHost : IDisposable
             ["errorDetail"] = errorDetail,
             ["taskState"] = task?.State ?? "WAITING",
             ["taskTitle"] = task?.Title ?? "等待下一个已校验任务",
-            ["taskDetail"] = task?.Detail ?? (statusReady ? "Worker 已通过最近一次自检。" : "运行自检后写入设备状态。"),
+            ["taskDetail"] = task?.Detail ?? (statusReady ? "已收到设备状态。" : "Worker 启动后会自动更新设备状态。"),
             ["buildLabel"] = "COMPUTE NODE",
         };
     }

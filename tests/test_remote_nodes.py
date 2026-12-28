@@ -14,6 +14,13 @@ from prompt_hub.remote_nodes import (
     RemoteNodeError,
     RemoteNodeStore,
 )
+from prompt_hub.windows_worker import (
+    ComfyUIClient,
+    LoraRootConfig,
+    ModelRootConfig,
+    WindowsWorker,
+    WorkerConfig,
+)
 
 
 def test_primary_device_label_uses_saved_name_and_generic_fallback(tmp_path) -> None:
@@ -212,6 +219,52 @@ def test_civitai_source_url_rejects_local_and_untrusted_links(value: str) -> Non
     normalized = remote_nodes_module._safe_civitai_source_url(value, {})  # noqa: SLF001
 
     assert normalized == ""
+
+
+def test_catalog_startup_retry_and_saved_directories(settings, tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(ComfyUIClient, "system_stats", lambda _: {})
+    base = "/api/remote-nodes/compute-5060ti"
+    bridge = tmp_path / "prompt-hub"
+    paths = {kind: f"{base}/{kind}-catalog/sync" for kind in ("lora", "model")}
+    with TestClient(create_app(settings)) as client:
+        node = {"role": "compute_5060ti", "host": "localhost", "smb_mount": str(tmp_path)}
+        assert client.put(base, json={**node, "enabled": True}).status_code == 200
+        assert client.post(f"{base}/prepare").status_code == 201
+        for url in paths.values():
+            pending = client.post(url)
+            assert pending.status_code == 409
+            assert pending.headers["retry-after"] == "2"
+            assert "自检" not in pending.json()["detail"]
+
+        config = WorkerConfig(
+            bridge_root=bridge, comfyui_url="http://127.0.0.1:8188", worker_id="desktop"
+        )
+        WindowsWorker(config).write_heartbeat()
+        for kind, setting in [("lora", "LoRA roots"), ("model", "Model roots")]:
+            missing = client.post(paths[kind])
+            assert missing.status_code == 422
+            assert "retry-after" not in missing.headers
+            assert setting in missing.json()["detail"]
+        assert not list((bridge / "outbox").iterdir())
+
+        # Saving settings restarts the receiver with a new config and the same bridge.
+        for name in ("first", "second"):
+            directory = tmp_path / name
+            directory.mkdir()
+            updated = WorkerConfig(
+                bridge_root=bridge,
+                comfyui_url=config.comfyui_url,
+                worker_id=config.worker_id,
+                lora_roots=(LoraRootConfig(f"lora-{name}", directory),),
+                model_roots=(ModelRootConfig(f"model-{name}", "checkpoint", directory),),
+            )
+            WindowsWorker(updated).write_heartbeat()
+            for kind, url in paths.items():
+                response = client.post(url)
+                assert response.status_code == 201
+                task_path = bridge / "outbox" / f"{response.json()['task_id']}.json"
+                payload = json.loads(task_path.read_bytes())["payload"]
+                assert payload[f"{kind}_roots"] == [f"{kind}-{name}"]
 
 
 def test_windows_lora_catalog_task_routes_verify_and_import(settings, tmp_path) -> None:

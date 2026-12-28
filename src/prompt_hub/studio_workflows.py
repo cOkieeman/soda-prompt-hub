@@ -27,6 +27,7 @@ GENERATION_INPUT_NODES = {
     "ImpactKSamplerAdvancedBasicPipe",
     "EmptyLatentImage",
     "EmptySD3LatentImage",
+    "EmptyFlux2LatentImage",
     "EmptyAnimaLatentImage",
     "ResolutionMasterSimplify",
     "Seed (rgthree)",
@@ -176,12 +177,34 @@ def scalar_inputs(graph: dict[str, Any]) -> list[dict[str, Any]]:
     return fields
 
 
-def infer_bindings(graph: dict[str, Any]) -> dict[str, list[str]]:  # noqa: C901 - protocol validation and dispatch stay together
+def _seedvr_sampler(graph: dict[str, Any], node: dict[str, Any]) -> bool:
+    if node["class_type"] not in V2_DIRECT_SAMPLERS:
+        return False
+    return any(
+        isinstance(link, list)
+        and len(link) == COMFY_LINK_LENGTH
+        and graph.get(str(link[0]), {}).get("class_type") == "SeedVR2Conditioning"
+        for link in node["inputs"].values()
+    )
+
+
+def infer_bindings(graph: dict[str, Any]) -> dict[str, list[str]]:  # noqa: C901, PLR0912 - protocol validation and dispatch stay together
     bindings: dict[str, list[str]] = {}
+    consumers = _connected_outputs(graph)
     for item in scalar_inputs(graph):
         name = item["input"]
         title = item["title"].lower()
         node_type = item["class_type"]
+        node_id = item["node_id"]
+        if _seedvr_sampler(graph, graph[node_id]):
+            continue
+        targets = consumers.get((node_id, 0), [])
+        if (
+            node_type == "CLIPTextEncode"
+            and targets
+            and all(target["class_type"].startswith("SAM3_") for target in targets)
+        ):
+            continue
         field = ""
         if name in {"seed", "noise_seed"}:
             if node_type in {"Raffle", "ImpactWildcardEncode", "ImpactWildcardProcessor"}:
@@ -190,13 +213,17 @@ def infer_bindings(graph: dict[str, Any]) -> dict[str, list[str]]:  # noqa: C901
                 field = "seed"
         elif name in {"width", "height", "steps", "cfg"} and node_type in GENERATION_INPUT_NODES:
             field = name
-        elif name in TEXT_INPUTS:
+        elif name in TEXT_INPUTS or (
+            node_type in {"PrimitiveString", "PrimitiveStringMultiline"}
+            and name == "value"
+            and targets
+        ):
             if re.search(r"negative|负面|負面|不希望", title):
                 field = "negative"
             elif re.search(r"suffix|signature|后缀|後綴|署名|签名|簽名", title):
                 field = "suffix"
             elif (
-                re.search(r"prefix|前缀|前綴|主题|主題|风格|風格|quality", title)
+                re.search(r"prefix|前缀|前綴|主题|主題|风格|風格|质量词|品質詞|quality", title)
                 or name == "PromptStackState"
             ):
                 field = "prefix"
@@ -257,7 +284,8 @@ def image_output_nodes(graph: dict[str, Any]) -> list[dict[str, str]]:
             "class_type": node["class_type"],
         }
         for key, node in graph.items()
-        if node["class_type"] in {"SaveImage", "PreviewImage", "Image Saver"}
+        if node["class_type"]
+        in {"SaveImage", "PreviewImage", "Image Saver", "Save Image (LoraManager)"}
         or (key not in used and bool({"image", "images"} & node["inputs"].keys()))
     ]
 
@@ -445,7 +473,7 @@ def _apply_v2_conditioning(
                 msg = "Wildcard V2 需要可追蹤的 ToBasicPipe 工作流正向管線"
                 raise StudioError(msg)
             inputs = upstream[1]["inputs"]
-        elif node["class_type"] not in V2_DIRECT_SAMPLERS:
+        elif node["class_type"] not in V2_DIRECT_SAMPLERS or _seedvr_sampler(graph, node):
             continue
         positive_targets.update(_v2_text_encoders(graph, inputs.get("positive")))
         if negative is not None:

@@ -12,6 +12,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import uuid4
 
+from prompt_hub.workflow_import import WorkflowImportError, convert_ui_workflow
+
 PROFILE_FORMAT = "soda-workflow-profile-v1"
 PACKAGE_FORMAT = "soda-comfyui-package-v1"
 MAX_WORKFLOW_BYTES = 2 * 1024 * 1024
@@ -124,7 +126,7 @@ class WorkflowProfileStore:
         replace: bool = False,
     ) -> dict[str, Any]:
         rule = _rule(profile_id)
-        workflow = _parse_workflow(raw)
+        raw, workflow, source = _prepare_import(raw, rule.model_family)
         _validate_workflow(workflow, rule)
         digest = hashlib.sha256(raw).hexdigest()
         directory = self.root / profile_id
@@ -142,6 +144,7 @@ class WorkflowProfileStore:
             "profile_id": profile_id,
             "label": label.strip()[:160] or profile_id,
             "model_family": rule.model_family,
+            **source,
             "source_filename": Path(filename).name[:180],
             "source_sha256": digest,
             "node_count": len(workflow),
@@ -280,7 +283,7 @@ class WorkflowProfileStore:
         filename: str,
         model_family: str = "anima",
     ) -> dict[str, Any]:
-        graph = _parse_workflow(raw)
+        raw, graph, source = _prepare_import(raw, model_family)
         digest = hashlib.sha256(raw).hexdigest()
         profile_id = f"custom-{digest[:20]}"
         directory = self.root / profile_id
@@ -292,6 +295,7 @@ class WorkflowProfileStore:
             "generic": True,
             "label": label.strip()[:160] or Path(filename).stem,
             "model_family": model_family,
+            **source,
             "source_filename": Path(filename).name,
             "source_sha256": digest,
             "node_count": len(graph),
@@ -552,24 +556,86 @@ def _is_node_link(value: Any, workflow: Mapping[str, Any]) -> bool:
     )
 
 
-def _parse_workflow(raw: bytes) -> dict[str, dict[str, Any]]:
+def _decode_workflow(raw: bytes) -> dict[str, Any]:
     if not raw or len(raw) > MAX_WORKFLOW_BYTES:
         raise WorkflowProfileError("Workflow 文件为空或超过 2 MiB")
     try:
         value = json.loads(raw.decode("utf-8-sig"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+    except (ValueError, RecursionError) as error:
         raise WorkflowProfileError("Workflow 不是有效 UTF-8 JSON") from error
     if not isinstance(value, dict) or not value:
-        raise WorkflowProfileError("Workflow 必须是非空 API Format 对象")
+        raise WorkflowProfileError("请选择非空的 ComfyUI 画布或 API 工作流 JSON。")
+    return value
+
+
+def _encode_import(value: dict[str, Any]) -> bytes:
+    # A small subgraph or primitive can be referenced many times on the canvas.
+    # Enforce the storage limit as it expands, before building a large string.
+    data = bytearray()
+    encoder = json.JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    for chunk in encoder.iterencode(value):
+        data.extend(chunk.encode())
+        if len(data) > MAX_WORKFLOW_BYTES:
+            raise WorkflowProfileError("工作流展开后超过 2 MiB，请精简画布后重试。")
+    return bytes(data)
+
+
+def _prepare_import(
+    raw: bytes, model_family: str
+) -> tuple[bytes, dict[str, dict[str, Any]], dict[str, str]]:
+    value = _decode_workflow(raw)
+    # A saved API prompt is authoritative, even when a UI copy is also present.
+    for field in ("api_prompt", "prompt", "workflow"):
+        inner = value.get(field)
+        if isinstance(inner, dict) and (
+            isinstance(inner.get("nodes"), list)
+            or any(isinstance(n, dict) and "class_type" in n for n in inner.values())
+        ):
+            value = inner
+            break
+    else:
+        if not isinstance(value.get("nodes"), list):
+            return raw, _validate_api_nodes(value), {}
+    ui = isinstance(value.get("nodes"), list)
+    try:
+        _reject_credentials(value)
+        if ui:
+            value = convert_ui_workflow(value, model_family)
+        # Store the normalized graph once. Reads and queued jobs then use the same
+        # checked API inputs even if the converter changes in a later release.
+        converted = _encode_import(value)
+    except WorkflowImportError as error:
+        raise WorkflowProfileError(str(error)) from error
+    except WorkflowProfileError:
+        raise
+    except (RecursionError, ValueError) as error:
+        raise WorkflowProfileError("工作流包含无效的数值或嵌套过深。") from error
+    return (
+        converted,
+        _parse_workflow(converted),
+        {
+            "import_format": "comfyui_ui" if ui else "wrapped_api",
+            "original_sha256": hashlib.sha256(raw).hexdigest(),
+        },
+    )
+
+
+def _parse_workflow(raw: bytes) -> dict[str, dict[str, Any]]:
+    return _validate_api_nodes(_decode_workflow(raw))
+
+
+def _validate_api_nodes(value: dict[str, Any]) -> dict[str, dict[str, Any]]:
     workflow: dict[str, dict[str, Any]] = {}
     for raw_id, raw_node in value.items():
         node_id = str(raw_id)
         if not isinstance(raw_node, dict):
-            raise WorkflowProfileError("普通 UI workflow 不能直接运行；请导出 API Format")
+            raise WorkflowProfileError("未识别到 ComfyUI 画布或 API 节点，请检查所选文件。")
         class_type = raw_node.get("class_type")
         inputs = raw_node.get("inputs")
         if not isinstance(class_type, str) or not class_type or not isinstance(inputs, dict):
-            raise WorkflowProfileError("普通 UI workflow 不能直接运行；请导出 API Format")
+            raise WorkflowProfileError(f"节点 {node_id[:80]} 缺少有效的 class_type 或 inputs。")
+        if "_meta" in raw_node and not isinstance(raw_node["_meta"], dict):
+            raise WorkflowProfileError(f"节点 {node_id[:80]} 的标题信息格式无效。")
         _reject_credentials(inputs)
         workflow[node_id] = raw_node
     return workflow

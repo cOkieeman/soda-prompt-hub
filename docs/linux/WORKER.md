@@ -33,7 +33,7 @@
 先改 `comfyui_url` 指向你的 ComfyUI，然后：
 
 ```bash
-soda-worker self-test        # 检查配置、桥接目录写入权限与 ComfyUI 可达性
+soda-worker self-test        # 可选排障。正常启动会自动报告清单目录
 soda-worker once             # 只处理一个任务，便于验证
 systemctl --user enable --now soda-worker   # 常驻（或 soda-worker start 前台运行）
 soda-worker logs             # 跟踪日志

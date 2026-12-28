@@ -83,10 +83,14 @@ def output_source(  # noqa: C901, PLR0911 - protocol validation and dispatch sta
     if kind == "PixaromaSeed" and slot == 0:
         state = json.loads(inputs.get("SeedState", "{}"))
         return prefix + "SeedState#/" + ("runSeed" if "runSeed" in state else "seed")
-    if kind == "PixaromaSizes" and slot in (0, 1):
-        state = json.loads(inputs.get("SizesState", "{}"))
-        axis = ("w", "h")[slot]
-        return prefix + "SizesState#/" + axis if axis in state else None
+    if kind in {"PixaromaSizes", "ResolutionPreset"} and slot in (0, 1):
+        field, axes = (
+            ("SizesState", ("w", "h"))
+            if kind == "PixaromaSizes"
+            else ("resolution_json", ("width", "height"))
+        )
+        state = json.loads(inputs.get(field, "{}"))
+        return prefix + field + "#/" + axes[slot] if axes[slot] in state else None
     if kind == "PixaromaSliders":
         sliders = json.loads(inputs.get("SlidersState", "{}")).get("sliders", [])
         return prefix + f"SlidersState#/sliders/{slot}/value" if 0 <= slot < len(sliders) else None

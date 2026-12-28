@@ -6,9 +6,16 @@ from threading import Event
 
 import pytest
 
+import prompt_hub.windows_worker_core as worker_core
 from prompt_hub.desktop_connection import connection_summary
-from prompt_hub.remote_nodes import RemoteNodeStore
-from prompt_hub.windows_worker import WindowsWorker, WorkerConfig
+from prompt_hub.remote_nodes import RemoteNodeError, RemoteNodeStore
+from prompt_hub.windows_worker import (
+    LoraRootConfig,
+    ModelRootConfig,
+    WindowsWorker,
+    WorkerConfig,
+    WorkerError,
+)
 from prompt_hub.windows_worker_core import ComfyUIClient
 
 
@@ -129,3 +136,117 @@ def test_worker_heartbeat_runs_during_recovery_and_stops_on_exit(tmp_path, monke
     with pytest.raises(KeyboardInterrupt):
         worker.run_forever()
     assert writes == [True, False]
+
+
+@pytest.fixture
+def catalog_worker(connection_store, tmp_path):
+    store, bridge = connection_store
+    loras = tmp_path / "loras"
+    models = tmp_path / "models"
+    loras.mkdir()
+    models.mkdir()
+    worker = WindowsWorker(
+        WorkerConfig(
+            bridge_root=bridge,
+            comfyui_url="http://user:private-test@127.0.0.1:8188",
+            worker_id="test-worker",
+            lora_roots=(LoraRootConfig("styles", loras),),
+            model_roots=(ModelRootConfig("base", "checkpoint", models),),
+        )
+    )
+    return store, bridge, worker
+
+
+def test_live_worker_advertises_both_catalogs_without_scanning(catalog_worker, monkeypatch):
+    store, bridge, worker = catalog_worker
+    status = bridge / "worker-status.json"
+    calls = []
+
+    def stats(_client):
+        calls.append(1)
+        return {
+            "system": {"argv": ["private-test"], "comfyui_version": "1.0"},
+            "devices": [{"name": "GPU", "vram_free": 42}],
+        }
+
+    def no_walk(*_args, **_kwargs):
+        pytest.fail("Heartbeat must not enumerate models")
+
+    monkeypatch.setattr(ComfyUIClient, "system_stats", stats)
+    monkeypatch.setattr(type(bridge), "rglob", no_walk)
+    worker.write_heartbeat()
+    first = status.read_text(encoding="utf-8")
+    assert "private-test" not in first
+    data = json.loads(first)
+    assert data["system_stats"]["devices"][0]["name"] == "GPU"
+    assert data["system_stats"]["system"]["comfyui_version"] == "1.0"
+    assert data["status"] == "ready"
+    assert data["lora_roots"] == [{"root_id": "styles", "exists": True}]
+    assert data["model_roots"][0]["root_id"] == "base"
+    assert "model_count" not in data["model_roots"][0]
+    worker.write_heartbeat()
+    assert len(calls) == 2
+    assert status.read_text(encoding="utf-8") == first
+    for submit, key, expected in [
+        (store.submit_lora_catalog_snapshot, "lora_roots", "styles"),
+        (store.submit_model_catalog_snapshot, "model_roots", "base"),
+    ]:
+        task = submit("compute-5060ti")
+        payload = json.loads((bridge / "outbox" / f"{task['task_id']}.json").read_bytes())
+        assert payload["payload"][key] == [expected]
+    worker.write_heartbeat(running=False)
+    with pytest.raises(RemoteNodeError, match="停止"):
+        store.submit_model_catalog_snapshot("compute-5060ti")
+
+
+def test_catalog_recovers_when_comfy_or_disk_arrives_late(catalog_worker, monkeypatch):
+    store, bridge, worker = catalog_worker
+    status = bridge / "worker-status.json"
+    status.write_text('{"status":"ready","capabilities":["old"]}', encoding="utf-8")
+
+    def offline(_client):
+        raise WorkerError
+
+    monkeypatch.setattr(ComfyUIClient, "system_stats", offline)
+    worker.write_heartbeat()
+    assert not store.diagnostics("compute-5060ti")["worker_ready"]
+    with pytest.raises(RemoteNodeError, match="ComfyUI"):
+        store.submit_lora_catalog_snapshot("compute-5060ti")
+    # Model snapshots only read the configured directories.
+    assert store.submit_model_catalog_snapshot("compute-5060ti")["task_id"]
+    monkeypatch.setattr(ComfyUIClient, "system_stats", lambda _: {})
+    loras = worker.config.lora_roots[0].path
+    loras.rmdir()
+    worker.write_heartbeat()
+    assert store.diagnostics("compute-5060ti")["worker_ready"]
+    with pytest.raises(RemoteNodeError, match="目录"):
+        store.submit_lora_catalog_snapshot("compute-5060ti")
+    loras.mkdir()
+    worker.write_heartbeat()
+    assert store.submit_lora_catalog_snapshot("compute-5060ti")["task_id"]
+    for corrupt in (False, True):
+        if corrupt:
+            status.write_text("{}", encoding="utf-8")
+        else:
+            status.unlink()
+        worker.write_heartbeat()
+        assert store.diagnostics("compute-5060ti")["worker_ready"]
+
+
+def test_catalog_write_failure_does_not_stop_heartbeat(catalog_worker, monkeypatch):
+    store, bridge, worker = catalog_worker
+    monkeypatch.setattr(ComfyUIClient, "system_stats", lambda _: {})
+    original = worker_core._write_json  # noqa: SLF001
+
+    def locked(path, value):
+        if path.name == "worker-status.json":
+            raise PermissionError
+        original(path, value)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(worker_core, "_write_json", locked)
+        worker.write_heartbeat()
+    assert connection_summary(store)["can_compute"]
+    assert not (bridge / "worker-status.json").exists()
+    worker.write_heartbeat()
+    assert store.diagnostics("compute-5060ti")["worker_ready"]

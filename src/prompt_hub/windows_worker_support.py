@@ -226,38 +226,28 @@ def _parse_model_roots(value: object) -> tuple[ModelRootConfig, ...]:
     return tuple(roots)
 
 
-def _lora_root_status(root: LoraRootConfig) -> dict[str, Any]:
-    exists = root.path.is_dir()
-    count = 0
-    if exists:
-        count = sum(
-            path.is_file() and path.suffix.casefold() in LORA_MODEL_SUFFIXES
-            for path in root.path.rglob("*")
+def _catalog_root_status(
+    root: LoraRootConfig | ModelRootConfig, *, detailed: bool
+) -> dict[str, Any]:
+    # A disconnected volume must not hide the other roots or stop the heartbeat.
+    try:
+        exists = root.path.is_dir()
+    except OSError:
+        exists = False
+    result: dict[str, Any] = {"root_id": root.root_id, "exists": exists}
+    if isinstance(root, ModelRootConfig):
+        result.update(asset_type=root.asset_type, model_family=root.model_family)
+    if detailed:
+        suffixes = (
+            MODEL_ASSET_SUFFIXES if isinstance(root, ModelRootConfig) else LORA_MODEL_SUFFIXES
         )
-    return {
-        "root_id": root.root_id,
-        "path": str(root.path),
-        "exists": exists,
-        "model_count": count,
-    }
-
-
-def _model_root_status(root: ModelRootConfig) -> dict[str, Any]:
-    exists = root.path.is_dir()
-    count = 0
-    if exists:
-        count = sum(
-            path.is_file() and path.suffix.casefold() in MODEL_ASSET_SUFFIXES
-            for path in root.path.rglob("*")
+        result["path"] = str(root.path)
+        result["model_count"] = (
+            sum(p.suffix.casefold() in suffixes and p.is_file() for p in root.path.rglob("*"))
+            if exists
+            else 0
         )
-    return {
-        "root_id": root.root_id,
-        "asset_type": root.asset_type,
-        "model_family": root.model_family,
-        "path": str(root.path),
-        "exists": exists,
-        "model_count": count,
-    }
+    return result
 
 
 def _scan_model_root(root: ModelRootConfig) -> list[dict[str, Any]]:
@@ -902,11 +892,16 @@ def _read_json(path: Path) -> dict[str, Any]:
 def _write_json(path: Path, value: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
-    temporary.write_text(
-        json.dumps(value, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    os.replace(temporary, path)
+    try:
+        temporary.write_text(
+            json.dumps(value, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(temporary, path)
+    except OSError:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        raise
 
 
 def _short_json(value: object) -> str:

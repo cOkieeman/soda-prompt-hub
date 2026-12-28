@@ -6010,6 +6010,17 @@ progress::-moz-progress-bar {
   background: var(--bg-hover) !important;
   color: var(--text-primary) !important;
 }
+.activity-error-export:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 14px;
+  gap: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: .75rem;
+  color: var(--text-secondary);
+}
+.activity-error-export .activity-drawer-btn { color: var(--text-primary) !important; }
 .activity-drawer-list {
   max-height: 320px;
   overflow-y: auto;

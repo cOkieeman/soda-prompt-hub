@@ -60,6 +60,7 @@ def test_windows_desktop_bridge_is_allowlisted_and_process_safe() -> None:
         "retryCore",
         "restartCore",
         "openLogs",
+        "exportErrorLog",
         "exportDiagnostics",
         "openDataFolder",
         "toggleLocalWorker",
@@ -67,6 +68,7 @@ def test_windows_desktop_bridge_is_allowlisted_and_process_safe() -> None:
         "getWorkerConfig",
         "chooseFolder",
         "saveWorkerConfig",
+        "checkProgramUpdate",
         "hideWindow",
     }
     assert "CoreWebView2HostResourceAccessKind.DenyCors" in source

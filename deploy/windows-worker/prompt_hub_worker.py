@@ -232,38 +232,28 @@ def _parse_model_roots(value: object) -> tuple[ModelRootConfig, ...]:
     return tuple(roots)
 
 
-def _lora_root_status(root: LoraRootConfig) -> dict[str, Any]:
-    exists = root.path.is_dir()
-    count = 0
-    if exists:
-        count = sum(
-            path.is_file() and path.suffix.casefold() in LORA_MODEL_SUFFIXES
-            for path in root.path.rglob("*")
+def _catalog_root_status(
+    root: LoraRootConfig | ModelRootConfig, *, detailed: bool
+) -> dict[str, Any]:
+    # A disconnected volume must not hide the other roots or stop the heartbeat.
+    try:
+        exists = root.path.is_dir()
+    except OSError:
+        exists = False
+    result: dict[str, Any] = {"root_id": root.root_id, "exists": exists}
+    if isinstance(root, ModelRootConfig):
+        result.update(asset_type=root.asset_type, model_family=root.model_family)
+    if detailed:
+        suffixes = (
+            MODEL_ASSET_SUFFIXES if isinstance(root, ModelRootConfig) else LORA_MODEL_SUFFIXES
         )
-    return {
-        "root_id": root.root_id,
-        "path": str(root.path),
-        "exists": exists,
-        "model_count": count,
-    }
-
-
-def _model_root_status(root: ModelRootConfig) -> dict[str, Any]:
-    exists = root.path.is_dir()
-    count = 0
-    if exists:
-        count = sum(
-            path.is_file() and path.suffix.casefold() in MODEL_ASSET_SUFFIXES
-            for path in root.path.rglob("*")
+        result["path"] = str(root.path)
+        result["model_count"] = (
+            sum(p.suffix.casefold() in suffixes and p.is_file() for p in root.path.rglob("*"))
+            if exists
+            else 0
         )
-    return {
-        "root_id": root.root_id,
-        "asset_type": root.asset_type,
-        "model_family": root.model_family,
-        "path": str(root.path),
-        "exists": exists,
-        "model_count": count,
-    }
+    return result
 
 
 def _scan_model_root(root: ModelRootConfig) -> list[dict[str, Any]]:
@@ -908,11 +898,16 @@ def _read_json(path: Path) -> dict[str, Any]:
 def _write_json(path: Path, value: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
-    temporary.write_text(
-        json.dumps(value, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    os.replace(temporary, path)
+    try:
+        temporary.write_text(
+            json.dumps(value, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(temporary, path)
+    except OSError:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        raise
 
 
 def _short_json(value: object) -> str:
@@ -1079,10 +1074,29 @@ def _split_credentials(base_url: str) -> tuple[str, str]:
     return clean, f"Basic {token}"
 
 
+def _device_summary(stats: dict[str, Any]) -> dict[str, Any]:
+    # Only publish the launcher's display fields. /system_stats can include private argv.
+    system = stats.get("system")
+    devices = stats.get("devices")
+    return {
+        "system": {"comfyui_version": system["comfyui_version"]}
+        if isinstance(system, dict) and isinstance(system.get("comfyui_version"), str)
+        else {},
+        "devices": [
+            {key: item[key] for key in ("name", "vram_free") if key in item}
+            for item in devices
+            if isinstance(item, dict)
+        ]
+        if isinstance(devices, list)
+        else [],
+    }
+
+
 class WindowsWorker:
     def __init__(self, config: WorkerConfig) -> None:
         self.config = config
         self.client = ComfyUIClient(config.comfyui_url, timeout=config.http_timeout_seconds)
+        self._published_catalog: tuple[dict[str, Any], int] | None = None
 
     def initialize(self) -> None:
         self.config.bridge_root.mkdir(parents=True, exist_ok=True)
@@ -1095,11 +1109,26 @@ class WindowsWorker:
         probe.write_text("ok", encoding="utf-8")
         probe.unlink()
         stats = self.client.system_stats()
-        lora_roots = [_lora_root_status(root) for root in self.config.lora_roots]
-        model_roots = [_model_root_status(root) for root in self.config.model_roots]
-        result = {
+        result = self._status(self._catalog_state(reachable=True, detailed=True), stats)
+        result["comfyui_url"] = self.client.base_url
+        _write_json(self.config.bridge_root / "worker-status.json", result)
+        return result
+
+    def _catalog_state(self, *, reachable: bool, detailed: bool = False) -> dict[str, Any]:
+        return {
+            "comfyui_reachable": reachable,
+            "lora_roots": [
+                _catalog_root_status(root, detailed=detailed) for root in self.config.lora_roots
+            ],
+            "model_roots": [
+                _catalog_root_status(root, detailed=detailed) for root in self.config.model_roots
+            ],
+        }
+
+    def _status(self, state: dict[str, Any], stats: dict[str, Any]) -> dict[str, Any]:
+        return {
             "format": "soda-worker-status-v1",
-            "status": "ready",
+            "status": "ready" if state["comfyui_reachable"] else "comfyui_unavailable",
             "worker_id": self.config.worker_id,
             "worker_version": WORKER_VERSION,
             "release_channel": WORKER_RELEASE["release_channel"],
@@ -1109,16 +1138,25 @@ class WindowsWorker:
             "python": sys.version.split()[0],
             "protocol_version": COMPUTE_PROTOCOL_VERSION,
             "role": self.config.role,
-            "comfyui_url": self.config.comfyui_url,
-            "comfyui_reachable": True,
             "capabilities": sorted(SAFE_TASK_TYPES),
-            "lora_roots": lora_roots,
-            "model_roots": model_roots,
+            **state,
             "checked_at": _now(),
             "system_stats": stats,
         }
-        _write_json(self.config.bridge_root / "worker-status.json", result)
-        return result
+
+    def _publish_catalog_status(self, stats: dict[str, Any] | None) -> None:
+        # The first heartbeat replaces any previous process's snapshot. After that,
+        # heal a missing/replaced file but avoid rewriting it on every GPU memory change.
+        path = self.config.bridge_root / "worker-status.json"
+        state = self._catalog_state(reachable=stats is not None)
+        if self._published_catalog is not None:
+            with suppress(FileNotFoundError):
+                if self._published_catalog == (state, path.stat().st_mtime_ns):
+                    return
+        status = self._status(state, _device_summary(stats or {}))
+        status["status_source"] = "heartbeat"
+        _write_json(path, status)
+        self._published_catalog = (state, path.stat().st_mtime_ns)
 
     def run_forever(self) -> None:
         self.initialize()
@@ -1139,13 +1177,12 @@ class WindowsWorker:
                 self.write_heartbeat(running=False)
 
     def write_heartbeat(self, *, running: bool = True) -> None:
-        reachable = False
+        stats = None
         if running:
-            try:
-                ComfyUIClient(self.config.comfyui_url, timeout=3).system_stats()
-                reachable = True
-            except WorkerError:
-                pass
+            with suppress(WorkerError):
+                stats = ComfyUIClient(self.config.comfyui_url, timeout=3).system_stats()
+            with suppress(OSError):
+                self._publish_catalog_status(stats)
         payload = {
             "format": "soda-worker-heartbeat-v1",
             "running": running,
@@ -1156,7 +1193,7 @@ class WindowsWorker:
             "protocol_version": COMPUTE_PROTOCOL_VERSION,
             "role": self.config.role,
             "hostname": socket.gethostname(),
-            "comfyui_reachable": reachable,
+            "comfyui_reachable": stats is not None,
         }
         with suppress(OSError):
             _write_json(self.config.bridge_root / "worker-heartbeat.json", payload)

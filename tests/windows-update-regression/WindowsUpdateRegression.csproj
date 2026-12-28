@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../deploy/windows-shell/SodaComputeWorker/DiagnosticBundle.cs" Link="DiagnosticBundle.cs" />
+    <Compile Include="../../deploy/windows-shell/SodaComputeWorker/ErrorLog.cs" Link="ErrorLog.cs" />
+    <Compile Include="../../deploy/windows-shell/Updates/UpdateCatalog.cs" Link="UpdateCatalog.cs" />
+    <Compile Include="../../deploy/windows-shell/Updates/UpdateCache.cs" Link="UpdateCache.cs" />
+  </ItemGroup>
+</Project>
