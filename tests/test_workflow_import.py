@@ -8,7 +8,11 @@ from fastapi.testclient import TestClient
 
 from prompt_hub.api import create_app
 from prompt_hub.studio_workflows import compile_graph, image_output_nodes, infer_bindings
-from prompt_hub.workflow_profiles import WorkflowProfileError, WorkflowProfileStore
+from prompt_hub.workflow_profiles import (
+    MAX_WORKFLOW_BYTES,
+    WorkflowProfileError,
+    WorkflowProfileStore,
+)
 
 
 def widget(name):
@@ -108,6 +112,21 @@ def test_studio_imports_saved_ui_and_reloads_compiled_profile(settings):
         assert saved["5"]["inputs"] == {"images": ["4:1", 1], "filename_prefix": "MOSS/sample"}
         assert client.post(url, content=raw).json()["profile_id"] == profile["profile_id"]
         assert client.get("/api/studio/bootstrap").json()["workflows"][0]["node_count"] == 3
+
+
+def test_large_workflow_upload_boundary(settings):
+    raw = json.dumps(saved_canvas()).encode().ljust(MAX_WORKFLOW_BYTES)
+    with TestClient(create_app(settings)) as client:
+        url = "/api/studio/workflows?target=moss"
+        assert client.post(url, content=raw).status_code == 201
+        rejected = client.post(url, content=raw + b" ")
+        assert rejected.status_code == 413
+        assert "32 MiB" in rejected.text
+
+
+def test_large_api_graph_reloads(tmp_path):
+    api = {"7": {"class_type": "Custom", "inputs": {"data": "x" * (3 * 1024**2)}}}
+    assert import_graph(tmp_path, api) == api
 
 
 def import_graph(tmp_path, data):
@@ -279,7 +298,7 @@ def test_subgraph_recursion_and_duplicate_inputs_are_rejected(tmp_path):
 def test_reused_primitive_cannot_expand_beyond_profile_size_limit(tmp_path):
     nodes = [{"id": 1, "type": "PrimitiveNode", "widgets_values": ["a" * 600_000]}]
     links = []
-    for key in range(2, 6):
+    for key in range(2, 3 + MAX_WORKFLOW_BYTES // 600_000):
         nodes.append(
             {"id": key, "type": "CLIPTextEncode", "inputs": [{"name": "text", "link": key}]}
         )

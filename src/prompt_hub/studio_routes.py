@@ -50,7 +50,7 @@ async def read_limited(request: Request, maximum: int) -> bytes:
     chunks = bytearray()
     async for chunk in request.stream():
         if len(chunks) + len(chunk) > maximum:
-            raise HTTPException(413, detail="檔案超過大小限制")
+            raise HTTPException(413, detail=f"文件超过 {maximum // (1024 * 1024)} MiB 限制")
         chunks.extend(chunk)
     return bytes(chunks)
 

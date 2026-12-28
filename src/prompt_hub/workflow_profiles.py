@@ -16,7 +16,8 @@ from prompt_hub.workflow_import import WorkflowImportError, convert_ui_workflow
 
 PROFILE_FORMAT = "soda-workflow-profile-v1"
 PACKAGE_FORMAT = "soda-comfyui-package-v1"
-MAX_WORKFLOW_BYTES = 2 * 1024 * 1024
+MAX_WORKFLOW_MIB = 32
+MAX_WORKFLOW_BYTES = MAX_WORKFLOW_MIB * 1024 * 1024
 MAX_PROMPT_LENGTH = 20_000
 MAX_SEED = 2**50
 MAX_ADDITIONAL_LORAS = 64
@@ -558,7 +559,7 @@ def _is_node_link(value: Any, workflow: Mapping[str, Any]) -> bool:
 
 def _decode_workflow(raw: bytes) -> dict[str, Any]:
     if not raw or len(raw) > MAX_WORKFLOW_BYTES:
-        raise WorkflowProfileError("Workflow 文件为空或超过 2 MiB")
+        raise WorkflowProfileError(f"工作流文件为空或超过 {MAX_WORKFLOW_MIB} MiB")
     try:
         value = json.loads(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError) as error:
@@ -576,7 +577,9 @@ def _encode_import(value: dict[str, Any]) -> bytes:
     for chunk in encoder.iterencode(value):
         data.extend(chunk.encode())
         if len(data) > MAX_WORKFLOW_BYTES:
-            raise WorkflowProfileError("工作流展开后超过 2 MiB，请精简画布后重试。")
+            raise WorkflowProfileError(
+                f"工作流展开后超过 {MAX_WORKFLOW_MIB} MiB，请精简画布后重试。"
+            )
     return bytes(data)
 
 
