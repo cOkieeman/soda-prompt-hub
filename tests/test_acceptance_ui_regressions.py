@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 
 from prompt_hub.remote_web import REMOTE_SCRIPT
+from prompt_hub.web_resources import read_web_asset
 from prompt_hub.workspace_web import WORKSPACE_SCRIPT
 
 
@@ -80,6 +80,45 @@ const api=async(url,options)=>{calls.push({url,...options.body});
     )
 
 
+def test_catalog_retries_only_explicit_preflight_conflicts() -> None:
+    api = REMOTE_SCRIPT[
+        REMOTE_SCRIPT.index("  async function api(") : REMOTE_SCRIPT.index(
+            "  function setRemoteTabCount("
+        )
+    ]
+    submit = REMOTE_SCRIPT[
+        REMOTE_SCRIPT.index("  async function submitCatalog(") : REMOTE_SCRIPT.index(
+            "  async function syncCatalogLive("
+        )
+    ]
+    run_js(
+        api
+        + submit
+        + r"""
+const assert=require('node:assert/strict');
+let attempts=0, waits=0;
+const setTimeout=(resolve,ms)=>{assert.equal(ms,2000); waits++; resolve();};
+const reply=(status,delay)=>({status,ok:status===201,headers:{get:()=>delay},
+    json:async()=>status===201?{task_id:'ok'}:{detail:'pending'}});
+let fetch=async()=>++attempts<3?reply(409,'2'):reply(201);
+(async()=>{
+  assert.equal((await submitCatalog('/sync')).task_id,'ok');
+  assert.equal(attempts,3); assert.equal(waits,2);
+  for(const result of [reply(422),reply(409),reply(503,'2'),null]) {
+    attempts=0;
+    fetch=async()=>{attempts++; if(!result) throw Error('connection lost'); return result;};
+    await assert.rejects(submitCatalog('/sync'));
+    assert.equal(attempts,1);
+  }
+  attempts=0;
+  fetch=async()=>{attempts++;return reply(409,'2');};
+  await assert.rejects(submitCatalog('/sync'),/pending/);
+  assert.equal(attempts,5);
+})().catch(error=>{console.error(error);process.exitCode=1;});
+"""
+    )
+
+
 def test_live_offline_status_replaces_old_ready_badge() -> None:
     script = REMOTE_SCRIPT[
         REMOTE_SCRIPT.index("  function renderLiveConnection(") : REMOTE_SCRIPT.index(
@@ -103,9 +142,7 @@ assert.equal(badge.textContent,'已连接');assert.match(badge.className,/ready/
 
 
 def test_result_refresh_preserves_unsaved_prompt_and_asset_draft_and_project_switch() -> None:
-    source = (
-        Path(__file__).resolve().parents[1] / "src/prompt_hub/web_assets/creative.js"
-    ).read_text()
+    source = read_web_asset("creative.js")
     script = source[
         source.index("  async function refreshImportedResults(") : source.index(
             "  window.addEventListener('prompt-hub-results-imported'"

@@ -1,0 +1,171 @@
+/* ── Unified Architectural Controls & Refined Native Forms ─────────────────── */
+html[data-theme] body :is(button, .studio-upload-button) {
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+}
+html[data-theme] :where(button, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select) {
+  min-height: 36px;
+}
+html[data-theme] body :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]),
+  select,
+  textarea
+) {
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  font-weight: 450;
+  line-height: 1.45;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-field);
+  color: var(--text-primary);
+  padding: 7px 10px;
+  box-shadow: none;
+}
+html[data-theme] body :is(input, textarea)::placeholder {
+  color: var(--text-muted);
+  font-weight: 400;
+  opacity: 0.85;
+}
+html[data-theme] select {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+html[data-theme] body :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]),
+  select,
+  textarea
+):hover {
+  border-color: var(--border-strong);
+}
+html[data-theme] body :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]),
+  select,
+  textarea
+):focus,
+html[data-theme] body :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]),
+  select,
+  textarea
+):focus-visible {
+  outline: none;
+  border-color: var(--accent-citrus);
+  box-shadow: 0 0 0 2px var(--accent-citrus-soft);
+}
+html[data-theme] :where(button, summary, a):focus-visible {
+  outline: 2px solid var(--accent-citrus);
+  outline-offset: 2px;
+}
+
+/* Consistent warm flat-architectural buttons */
+.workbench-page button,
+.workbench-dialog button,
+.studio-home button,
+.studio-page button,
+.studio-dialog button,
+.studio-upload-button,
+.gallery-page button,
+.gallery-detail-dialog button,
+.gallery-confirm-dialog button,
+.shelf-action,
+.hub-col-action,
+.library-selection button,
+.library-tabs button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: 500 0.875rem/1.35 var(--font-ui);
+  letter-spacing: 0;
+  box-shadow: none;
+}
+.workbench-page button:hover:not(:disabled),
+.workbench-dialog button:hover:not(:disabled),
+.studio-home button:hover:not(:disabled),
+.studio-page button:hover:not(:disabled),
+.studio-dialog button:hover:not(:disabled),
+.studio-upload-button:hover,
+.gallery-page button:hover:not(:disabled),
+.shelf-action:hover,
+.hub-col-action:hover,
+.library-selection button:hover:not(:disabled),
+.library-tabs button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  transform: none;
+}
+
+/* Restrained Soda selection: warm elevated surface + subtle acid-yellow edge (no blinding neon blocks) */
+.workbench-page button[aria-pressed="true"],
+.workbench-page button[aria-current="step"],
+.workbench-gallery-tabs button[aria-pressed="true"],
+.library-tabs button[aria-pressed="true"],
+.online-gallery-toolbar button[aria-pressed="true"],
+.discovery-mode-button[aria-pressed="true"],
+.source-scope button[aria-pressed="true"],
+.source-quick-filter[aria-pressed="true"],
+.gallery-card-actions button[aria-pressed="true"],
+.studio-steps button[aria-current="step"],
+.studio-image-actions button[aria-pressed="true"],
+.studio-caption-list button[aria-pressed="true"],
+#workbenchCreation .creation-prompt-tabs button[aria-selected="true"],
+#workbenchCreation .creation-prompt-footer button[aria-pressed="true"],
+#workbenchCreation .creation-seed button[aria-pressed="true"],
+#workbenchCreation .studio-wildcard-v2-tag-group > button[aria-pressed="true"],
+#workbenchCreation #creationComfyFields .studio-lock:has(input:checked),
+.tagger-segmented button[aria-pressed="true"],
+.tagger-object-list button.selected {
+  background: var(--bg-selected) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--accent-citrus-border) !important;
+  box-shadow: inset 0 -2px 0 var(--accent-citrus);
+  font-weight: 600;
+}
+
+/* Primary CTA buttons: authentic Soda brick-red, used ONLY for primary actions */
+.workbench-page .studio-primary,
+.workbench-dialog .studio-primary,
+.studio-home .studio-primary,
+.studio-page .studio-primary,
+.studio-dialog .studio-primary,
+.gallery-page .gallery-primary,
+.gallery-detail-dialog .gallery-primary,
+.gallery-confirm-dialog .gallery-primary,
+.home-primary,
+.home-source-actions .primary,
+.discovery-search button,
+.library-selection .library-apply,
+.shelf-action.primary,
+.hub-col-action:first-of-type,
+#loraPage .wf-columns #loraEmpty .wf-action,
+#searchButton {
+  background: var(--accent-primary) !important;
+  border-color: var(--accent-primary) !important;
+  color: #fff8eb !important;
+  font-weight: 600;
+}
+.workbench-page .studio-primary:hover:not(:disabled),
+.workbench-dialog .studio-primary:hover:not(:disabled),
+.studio-page .studio-primary:hover:not(:disabled),
+.gallery-page .gallery-primary:hover:not(:disabled),
+.home-primary:hover:not(:disabled),
+.discovery-search button:hover:not(:disabled),
+.library-selection .library-apply:hover:not(:disabled),
+.shelf-action.primary:hover:not(:disabled),
+.hub-col-action:first-of-type:hover:not(:disabled),
+#searchButton:hover:not(:disabled) {
+  background: var(--accent-primary-hover) !important;
+  border-color: var(--accent-primary-hover) !important;
+  color: #fff8eb !important;
+  transform: none;
+  box-shadow: none;
+}
+.workbench-page .studio-primary:disabled,
+.studio-page .studio-primary:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}

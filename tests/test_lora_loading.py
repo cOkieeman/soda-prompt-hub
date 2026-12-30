@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 
 from prompt_hub.remote_web import REMOTE_SCRIPT
+from prompt_hub.web_resources import read_web_asset
 
 
 def test_catalog_renders_without_waiting_for_labels_and_can_retry() -> None:
@@ -15,7 +15,7 @@ def test_catalog_renders_without_waiting_for_labels_and_can_retry() -> None:
         pytest.skip("Node.js required")
     start = REMOTE_SCRIPT.index("  async function loadLoras(")
     end = REMOTE_SCRIPT.index("  const modelTypeLabels=", start)
-    base = (Path(__file__).resolve().parents[1] / "src/prompt_hub/web_assets/base.js").read_text()
+    base = read_web_asset("base.js")
     catalog_helper = base[
         base.index("    async function loadPromptHubResourceCatalog(") : base.index(
             "    window.loadPromptHubResourceCatalog"
@@ -78,7 +78,7 @@ def test_tag_label_retry_progress_abort_and_cache_race() -> None:
     node = shutil.which("node")
     if not node:
         pytest.skip("Node.js required")
-    base = (Path(__file__).resolve().parents[1] / "src/prompt_hub/web_assets/base.js").read_text()
+    base = read_web_asset("base.js")
     script = base[
         base.index("    async function ensureTagLabels(") : base.index(
             "    function tagValuesFromItem("
@@ -119,7 +119,7 @@ def test_json_requests_have_timeout_abort_and_http_errors() -> None:
     node = shutil.which("node")
     if not node:
         pytest.skip("Node.js required")
-    base = (Path(__file__).resolve().parents[1] / "src/prompt_hub/web_assets/base.js").read_text()
+    base = read_web_asset("base.js")
     script = base[
         base.index("    async function fetchJsonWithTimeout(") : base.index(
             "    window.fetchJsonWithTimeout"

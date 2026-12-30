@@ -1,9 +1,7 @@
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
+const read = require("./web-assets.cjs");
 const vm = require("node:vm");
-const read = name => fs.readFileSync(path.join(__dirname, "../src/prompt_hub/web_assets", name), "utf8");
 const script = read("base.js");
 
 test("source links survive reload and clear when leaving the prompt library", () => {

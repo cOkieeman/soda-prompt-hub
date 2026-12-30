@@ -79,15 +79,36 @@ Checkpoint 和 LoRA 文件很大，也应由 Windows 的模型管理工具维护
 
 ## 程序代码怎样分层
 
-运行时代码位于 `src/prompt_hub`，个人资料不保存在源码目录。P2 重构遵循“公开入口稳定、内部按职责拆分”：
+运行时代码放在 `src/prompt_hub`。应用在 `api.py` 里创建共享服务、注册后台任务并按顺序挂载路由。提示词检索与收藏、项目编辑与结果审核、角色、媒体和标签接口分别由 `library_routes.py`、`creative_routes.py`、`oc_routes.py`、`media_routes.py` 和 `tag_locale_routes.py` 维护。
 
-- `api.py` 负责建立应用并组合各领域路由；
-- `web.py` 只读取包内主页面资源、组装各功能页并处理设备名称转义；
-- `web_assets/index.html`、`base.css`、`base.js` 分别保存主页面结构、样式和交互；
-- `creative_web.py` 只组装 `web_assets/creative.css` 与 `creative.js`；其他功能页继续拥有各自规模可控的页面片段；
+### 页面与静态资源
+
+`web.py` 在启动时把包内资源填入 `web_assets/index.html`，请求到来后再填入使用模式和已转义的设备名称。各页的 `*_web.py` 保留 HTML、样式和脚本常量。改页面时，先找 `web_assets` 中同名的 HTML、CSS 和 JavaScript。设备页还会插入配对说明，模型服务的默认地址由 Python 提供。
+
+较大的入口用独占一行的 `/* @include studio/drafts.js */` 标注加载顺序。路径相对于 `web_assets`，只展开一层。片段使用与入口相同的脚本作用域。新增功能时把完整函数放在对应目录，在入口显式引用一次。无需 npm 构建，浏览器不会发起额外请求。
+
+| 入口 | 相关目录 | 维护内容 |
+| --- | --- | --- |
+| `soda_atelier.css` | `atelier/` | 全站与各页样式，按入口顺序参与层叠 |
+| `base.js` | `shell/` | 导航、资料源、归档搜索和同步 |
+| `studio.js` | `studio/` | 草稿、工作流、任务、打标、LoRA 与事件注册 |
+| `creative.js` | `creative/` | 项目、结果、工作流、角色和场景 |
+| `creation_canvas.js` | `canvas/` | 创作编辑器、参考图和反推 |
+| `library.js` | `library/` | 选取、配方和详情 |
+| `i18n.js` | `locale/` | 词条、匹配规则和简繁转换 |
+
+用 `web_resources.read_web_asset` 读取展开后的内容。Node 测试使用 `tests/web-assets.cjs`。如果修改引用语法，两边要一起更新。发布时递归收录整个 `web_assets` 目录。资源装配、界面行为和发布包检查分别见 `test_web_shell.py`、`test_workbench_interactions.py` 与 `test_packaging_audit.py`。
+
+### 存储与计算
+
+- `studio_store.py` 管理项目与图像记录，`studio_recipe.py` 处理参数默认值、旧版本迁移与校验。
+- `gallery.py` 管理画廊事务与扫描，文件读取和像素核对见 `gallery_files.py`，筛选与记录展示见 `gallery_records.py`。
+- `generation_evidence.py` 汇总生成记录。节点定义、图遍历、LoRA 使用判断分别见 `generation_schemas.py`、`generation_graph.py` 和 `generation_loras.py`。
+- `dataset_workspace.py` 管理目录和导入，`dataset_scan.py` 处理图像检查及重复分组。创作台复用同一套图像指纹算法。
+- `local_model.py` 负责模型请求，`local_model_payloads.py` 处理图像编码、返回内容校验及描述约束。
 - `dataset_curation.py` 保留数据集审核 facade，状态记录、打标/VLM 作业和冻结导出分别位于 `dataset_curation_records.py`、`dataset_curation_jobs.py` 与 `dataset_curation_export.py`；
 - `remote_nodes.py` 保留设备与任务桥 facade，LoRA/底模清单和安全校验分别位于 `remote_catalogs.py` 与 `remote_nodes_support.py`；
 - `database.py` 保留提示词与来源仓储，OC Manager 仓储和 schema/helper 分别位于 `database_oc.py` 与 `database_support.py`；
 - Windows Worker 开发源码位于 `windows_worker_support.py`、`windows_worker_core.py` 与 `windows_worker.py`，发行构建器会确定性合成单文件 `prompt_hub_worker.py`，普通用户部署方式不变。
 
-这种拆分不改变页面 URL、API、SQLite schema、SMB 目录和 Worker 协议。安装包必须包含 `web_assets`，否则应用应在启动时直接报缺失资源，而不是返回残缺页面。自动生成的 Windows Worker 单文件不作为开发源码维护，并由逐字节生成测试约束。
+页面 URL、API、SQLite 表结构、SMB 目录和 Worker 协议保持兼容。修改 Windows Worker 时编辑开发源码，由构建器生成单文件发行物，并用逐字节比对测试验证。

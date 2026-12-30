@@ -74,13 +74,20 @@ def test_search_placeholder_text_stays_readable_on_dark_surface() -> None:
 
 
 def test_stylesheets_use_defined_custom_properties() -> None:
-    styles = {path.name: path.read_text(encoding="utf-8") for path in ASSETS.glob("*.css")}
-    for path in (ROOT / "src/prompt_hub").glob("*_web.py"):
-        styles[path.name] = path.read_text(encoding="utf-8")
+    styles = {
+        str(path.relative_to(ASSETS)): path.read_text(encoding="utf-8")
+        for path in ASSETS.rglob("*.css")
+    }
+    for path in ASSETS.rglob("*.js"):
+        styles[str(path.relative_to(ASSETS))] = path.read_text(encoding="utf-8")
     declarations = set(re.findall(r"(--[\w-]+)\s*:", "\n".join(styles.values())))
-    script_properties = {"--creation-height", "--position-aspect", "--visual-count"}
+    script_properties = set(
+        re.findall(r"""\.setProperty\(\s*["'](--[\w-]+)["']""", "\n".join(styles.values()))
+    )
     for name, style in styles.items():
-        used = set(re.findall(r"var\((--[\w-]+)", style))
+        # Scripts may embed fallback-only properties in optional component styles.
+        pattern = r"var\((--[\w-]+)\s*\)" if name.endswith(".js") else r"var\((--[\w-]+)"
+        used = set(re.findall(pattern, style))
         assert used <= declarations | script_properties, (
             name,
             used - declarations - script_properties,

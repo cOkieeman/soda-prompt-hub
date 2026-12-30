@@ -5,7 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from prompt_hub import __version__, api, local_model
+from prompt_hub import __version__, local_model, tag_locale_routes
 from prompt_hub.api import create_app
 from prompt_hub.creative import CreativeStore
 from prompt_hub.database import EntryInput, PromptDatabase
@@ -735,12 +735,12 @@ class TestCaptionRevision:
             local_model.revise_caption_with_model("A woman.", "改一下", connections=None)
 
     def test_endpoint_reports_failure_as_422(self, settings, monkeypatch) -> None:
-        down = api.LocalModelError(SERVICE_DOWN)
+        down = local_model.LocalModelError(SERVICE_DOWN)
 
         def explode(*_args, **_kwargs):
             raise down
 
-        monkeypatch.setattr(api, "revise_caption_with_model", explode)
+        monkeypatch.setattr(tag_locale_routes, "revise_caption_with_model", explode)
         with TestClient(create_app(settings)) as client:
             response = client.post(
                 "/api/captions/revise",

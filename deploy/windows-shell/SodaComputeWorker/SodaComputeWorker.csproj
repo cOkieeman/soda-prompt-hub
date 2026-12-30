@@ -9,9 +9,9 @@
     <Nullable>enable</Nullable>
     <AssemblyName>Soda Compute Worker</AssemblyName>
     <RootNamespace>SodaPromptHub.ComputeWorker</RootNamespace>
-    <Version>1.4.0</Version>
-    <FileVersion>1.4.0.0</FileVersion>
-    <AssemblyVersion>1.4.0.0</AssemblyVersion>
+    <Version>1.4.1</Version>
+    <FileVersion>1.4.1.0</FileVersion>
+    <AssemblyVersion>1.4.1.0</AssemblyVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\..\desktop-ui\app-icon.ico</ApplicationIcon>
   </PropertyGroup>
@@ -20,6 +20,14 @@
     <DebugSymbols>false</DebugSymbols>
     <DebugType>None</DebugType>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Updates\*.cs" Link="Updates\%(Filename)%(Extension)" />
+    <Content Include="..\Updates\apply.py;..\Updates\revision.txt">
+      <Link>updates\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />

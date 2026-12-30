@@ -6,6 +6,7 @@ from threading import Lock
 from typing import Any
 
 from prompt_hub.compute_bridge import COMPUTE_PROTOCOL_VERSION, compute_contract
+from prompt_hub.desktop_connection import connection_summary
 from prompt_hub.release_info import worker_compatibility
 from prompt_hub.remote_catalogs import RemoteCatalogMixin
 from prompt_hub.remote_nodes_support import (
@@ -19,6 +20,7 @@ from prompt_hub.remote_nodes_support import (
     TASK_LOCATION_PRIORITY,
     TASK_LOCATION_STATUS,
     TASK_RECEIPT_KINDS,
+    CatalogPendingError,
     RemoteNodeError,
     _new_task_id,
     _normalize_task_manifest,
@@ -171,6 +173,28 @@ class RemoteNodeStore(RemoteCatalogMixin):
             "credentials_stored": False,
         }
 
+    def _catalog_worker_status(self, node_id: str) -> dict[str, Any]:
+        diagnostic = self.diagnostics(node_id)
+        worker = diagnostic["worker_status"]
+        # Legacy workers only wrote the explicit diagnostic. An automatic snapshot
+        # must also have a live worker, or we would queue against an old process.
+        if not worker or worker.get("status_source") == "heartbeat":
+            live = connection_summary(self, node_id)
+            if not live["worker_online"]:
+                message = f"{live['label']}。{live['detail']}"
+                if live["state"] in {"unconfirmed", "stale", "stopped"}:
+                    raise CatalogPendingError(message)
+                raise RemoteNodeError(message)
+            if not worker:
+                raise CatalogPendingError(
+                    "还未收到清单信息，请检查 Worker 版本和任务目录的写入权限。"
+                )
+        if diagnostic["worker_compatibility"]["state"] == "incompatible":
+            raise RemoteNodeError("Worker 通信协议不匹配，请使用与工作台配套的版本。")
+        if worker.get("role") != diagnostic["node"]["role"]:
+            raise RemoteNodeError("请检查计算设备和任务目录是否匹配。")
+        return worker
+
     def prepare_bridge(self, node_id: str) -> dict[str, Any]:
         diagnostic = self.diagnostics(node_id)
         if not diagnostic["mount_exists"]:
@@ -205,13 +229,20 @@ class RemoteNodeStore(RemoteCatalogMixin):
         if task_type not in declared_capabilities:
             diagnostic = self.diagnostics(node_id)
             worker_status = diagnostic.get("worker_status", {})
+            # Reading local model metadata does not require a ComfyUI connection.
+            offline_model = (
+                task_type == "model_catalog_snapshot"
+                and worker_status.get("status") == "comfyui_unavailable"
+                and worker_status.get("role") == node.get("role")
+                and worker_status.get("protocol_version") == COMPUTE_PROTOCOL_VERSION
+            )
             runtime_capabilities = (
                 worker_status.get("capabilities", [])
-                if diagnostic.get("worker_ready") and isinstance(worker_status, dict)
+                if diagnostic.get("worker_ready") or offline_model
                 else []
             )
             if not isinstance(runtime_capabilities, list) or task_type not in runtime_capabilities:
-                raise RemoteNodeError("设备与已自检 Worker 均未声明此任务 capability")
+                raise RemoteNodeError("设备和 Worker 均未声明支持此任务。")
         _reject_task_credentials(payload)
         required = task_spec.get("payload_required", [])
         missing = [str(key) for key in required if not _present(payload.get(str(key)))]

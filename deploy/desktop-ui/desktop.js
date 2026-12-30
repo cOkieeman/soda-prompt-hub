@@ -119,7 +119,7 @@
     computeDetail: "CUDA device",
     comfyState: "CHECKING",
     comfyDetail: "127.0.0.1:8188",
-    version: "1.3.1",
+    version: "1.4.1",
     releaseChannel: "Stable · protocol v2",
     primaryCommand: "startWorker",
   } : {
@@ -134,7 +134,7 @@
     computeDetail: product === "desktop" ? "可以稍后启用本机 Worker" : "可以稍后连接 Windows",
     comfyState: "",
     comfyDetail: "",
-    version: "1.3.1",
+    version: "1.4.1",
     releaseChannel: "Stable · Local first",
     canOpenWorkspace: false,
     primaryCommand: "openWorkspace",
@@ -305,7 +305,7 @@
         libraryDetail: "D:\\PromptHub-Bridge\\prompt-hub", computeState: "UNKNOWN",
         computeDetail: "等待自检", comfyState: "OFFLINE", comfyDetail: "127.0.0.1:8188",
         canPrimary: true, primaryCommand: "startWorker", primaryLabel: "启动 Worker",
-        errorTitle: "ComfyUI 尚未就绪", errorDetail: "请先启动 ComfyUI，再运行自检或启动 Worker。",
+        errorTitle: "ComfyUI 尚未就绪", errorDetail: "请启动 ComfyUI，Worker 会自动检测连接。",
       },
     };
     const desktopSamples = {
@@ -386,7 +386,10 @@
     text(elements.taskTitle, latestStatus.taskTitle);
     text(elements.taskDetail, latestStatus.taskDetail);
     text(elements.programVersion, `${productCopy.appName} ${latestStatus.version}`);
-    text(elements.programDetail, latestStatus.releaseChannel);
+    text(document.querySelector(".program-update"), latestStatus.updateAction || "检查更新");
+    text(elements.programDetail, latestStatus.updateRevision
+      ? `${latestStatus.releaseChannel} · 修订 ${latestStatus.updateRevision}`
+      : latestStatus.releaseChannel);
     text(elements.stepIndex, String(latestStatus.step).padStart(2, "0"));
     text(elements.stepTitle, latestStatus.stepTitle);
     text(elements.stepDetail, latestStatus.stepDetail);

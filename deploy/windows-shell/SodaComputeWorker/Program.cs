@@ -21,6 +21,16 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
+        try
+        {
+            SodaPromptHub.Updates.VersionTransition.Finish(AppContext.BaseDirectory, "worker");
+        }
+        catch (Exception error)
+        {
+            MessageBox.Show($"未能完成版本升级。请关闭占用文件的程序后重试，或使用完整安装包。\n{error.Message}",
+                "Soda · 更新未完成", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
         using var shell = new ShellForm();
         var restoreRegistration = ThreadPool.RegisterWaitForSingleObject(
             instanceEvent,

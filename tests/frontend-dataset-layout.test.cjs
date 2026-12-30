@@ -1,10 +1,8 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
+const read = require("./web-assets.cjs");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const read = file => fs.readFileSync(path.join(__dirname, "../src/prompt_hub/web_assets", file), "utf8");
 function section(file, start, end) {
   const code = read(file);
   const from = code.indexOf(start), until = code.indexOf(end, from);
@@ -102,7 +100,7 @@ test("batch count matches the queue for selected, unselected and unavailable fil
 test("LoRA next step and per-format progress reflect the actual readiness report", () => {
   const button = {dataset:{}}, progress = {};
   const context = {window:{}, escapeHtml:String, $:id => id === "#loraNextStep" ? button : progress};
-  vm.runInNewContext(section("../lora_web.py", "function preparationAction(", "function renderReadiness("), context);
+  vm.runInNewContext(section("lora.js", "function preparationAction(", "function renderReadiness("), context);
   const project = {coverage_report:{total_assets:0}, target_families:["anima","krea2"]};
   context.renderPreparation(project, null);
   assert.equal(button.dataset.step, "2");

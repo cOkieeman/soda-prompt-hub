@@ -55,6 +55,7 @@ def test_windows_shell_bridge_is_allowlisted_and_worker_safe() -> None:
         "stopWorker",
         "selfTestWorker",
         "openLogs",
+        "exportErrorLog",
         "exportDiagnostics",
         "openDataFolder",
         "openConfig",
@@ -64,6 +65,7 @@ def test_windows_shell_bridge_is_allowlisted_and_worker_safe() -> None:
         "copyPairingAddress",
         "chooseFolder",
         "saveWorkerConfig",
+        "checkProgramUpdate",
         "hideWindow",
     }
     assert "CoreWebView2HostResourceAccessKind.DenyCors" in source

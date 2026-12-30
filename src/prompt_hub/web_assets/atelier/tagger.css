@@ -1,0 +1,393 @@
+/* ── Tagger Workspace (Aligned to Teacher's Pro Tagger Benchmark) ──────────── */
+#studioTaggerJobs[data-has-active="false"] { display: none !important; }
+body[data-app-view="tagger"] #workbenchTaggerEditor > .workbench-heading { display: none !important; }
+
+@media (min-width: 1001px) {
+  body[data-app-view="tagger"] .shell:has(#workbenchTaggerEditor:not([hidden])) {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  body[data-app-view="tagger"] .shell:has(#workbenchTaggerEditor:not([hidden])) > .app-nav {
+    margin: 0;
+    border-radius: 0;
+    border-inline: 0;
+    border-top: 0;
+    min-height: 44px;
+    padding: 0 12px;
+  }
+  body[data-app-view="tagger"] #workbenchPage:has(#workbenchTaggerEditor:not([hidden])) {
+    margin: 0;
+  }
+  body[data-app-view="tagger"] #workbenchTagger:has(#workbenchTaggerEditor:not([hidden])) {
+    padding: 0;
+    max-width: none;
+  }
+}
+
+body[data-app-view="tagger"] #studioPage .studio-project-heading {
+  min-height: 40px;
+  padding: 4px 12px;
+  margin: 0;
+  gap: 8px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+}
+body[data-app-view="tagger"] #studioPage .studio-project-title {
+  gap: 8px;
+  align-items: center;
+}
+body[data-app-view="tagger"] #studioPage .studio-project-title h1 {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+body[data-app-view="tagger"] #studioPage #studioTargetLabel {
+  font-size: 0.78rem;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+body[data-app-view="tagger"] #workbenchTaggerBack {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 0.8125rem;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+body[data-app-view="tagger"] #workbenchTaggerBack:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+body[data-app-view="tagger"] #studioProjectTaggerActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+body[data-app-view="tagger"] #studioProjectTaggerActions > :is(button, .studio-upload-button) {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 0.8125rem;
+}
+body[data-app-view="tagger"] #studioProjectTaggerActions :is(.tagger-import-tools, .tagger-run-settings) {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+body[data-app-view="tagger"] #studioProjectTaggerActions :is(.tagger-import-tools, .tagger-run-settings) > summary {
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+}
+body[data-app-view="tagger"] #studioProjectTaggerActions .tagger-import-tools[open] > :not(summary) {
+  position: relative;
+  z-index: 35;
+}
+body[data-app-view="tagger"] #studioProjectTaggerActions .tagger-import-tools[open]::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+body[data-app-view="tagger"] #studioProjectTaggerActions .tagger-import-tools[open] {
+  position: relative;
+}
+body[data-app-view="tagger"] #studioProjectTaggerActions .tagger-import-tools[open] > label,
+body[data-app-view="tagger"] #studioProjectTaggerActions .tagger-import-tools[open] > p {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 280px;
+  padding: 10px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+body[data-app-view="tagger"] #studioProjectTaggerActions .tagger-import-tools[open] > p {
+  top: calc(100% + 52px);
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+body[data-app-view="tagger"] #studioProjectTaggerActions .tagger-run-settings .studio-control-row {
+  left: auto;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 35;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+body[data-app-view="tagger"] #studioProjectTaggerActions #studioCaptionBatch {
+  background: var(--accent-primary) !important;
+  color: #fff8eb !important;
+  border-color: var(--accent-primary) !important;
+  min-height: 28px;
+  padding: 4px 11px;
+  font-size: 0.8125rem;
+}
+
+/* Flush 3-column Tagger shell (zero outer border clutter, 1px hairline dividers) */
+body[data-app-view="tagger"] .studio-caption-layout.wf-columns {
+  border: 0;
+  margin: 0;
+  background: var(--bg-canvas);
+}
+body[data-app-view="tagger"] .tagger-image-column {
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border-subtle);
+  padding: 8px;
+  gap: 8px;
+  height: 100% !important;
+  max-height: 100% !important;
+}
+body[data-app-view="tagger"] #taggerRunSettingsHost:empty { display: none; }
+body[data-app-view="tagger"] .tagger-filter-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  margin: 0 0 6px;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+  background: var(--bg-field);
+}
+body[data-app-view="tagger"] .tagger-filter-tabs button {
+  min-height: 30px;
+  padding: 4px 4px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  box-shadow: none !important;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+body[data-app-view="tagger"] .tagger-filter-tabs button[aria-pressed="true"] {
+  background: var(--acid) !important;
+  color: var(--on-acid) !important;
+  font-weight: 650;
+}
+body[data-app-view="tagger"] #taggerImageFilters {
+  gap: 6px;
+  margin-bottom: 4px;
+}
+body[data-app-view="tagger"] #taggerImageSearch {
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 0.8125rem;
+}
+body[data-app-view="tagger"] #taggerImageCount {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+body[data-app-view="tagger"] #studioTaggerSelection {
+  gap: 4px;
+  margin: 0 0 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+body[data-app-view="tagger"] #studioTaggerSelection > span { display: none !important; }
+body[data-app-view="tagger"] #studioBatchCount {
+  width: auto;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+body[data-app-view="tagger"] #studioBatchCount b {
+  min-width: 18px;
+  padding: 1px 5px;
+  font-size: 0.75rem;
+}
+body[data-app-view="tagger"] #studioTaggerSelection button {
+  min-height: 24px;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+  border-color: var(--border-subtle);
+  background: transparent;
+  color: var(--text-secondary);
+}
+body[data-app-view="tagger"] #studioTaggerSelection button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+body[data-app-view="tagger"] .studio-caption-list {
+  gap: 6px;
+}
+body[data-app-view="tagger"] .studio-caption-select > button {
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--bg-field);
+}
+body[data-app-view="tagger"] .studio-caption-select > button[aria-pressed="true"] {
+  background: var(--bg-surface) !important;
+  border-color: #c66e54 !important;
+  box-shadow: inset 0 0 0 1px #c66e54 !important;
+}
+body[data-app-view="tagger"] .studio-caption-list img {
+  height: 112px;
+  object-fit: cover;
+  border-radius: 2px;
+}
+body[data-app-view="tagger"] .studio-caption-list button > span {
+  padding: 4px 2px 1px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+/* Teacher-benchmark center canvas: subtle dot grid + borderless ghost top toolbar */
+body[data-app-view="tagger"] .tagger-canvas-column {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(rgba(232, 229, 217, 0.08) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+html[data-theme="light"] body[data-app-view="tagger"] .tagger-canvas-column {
+  background-image: radial-gradient(rgba(23, 24, 21, 0.09) 1px, transparent 1px);
+}
+body[data-app-view="tagger"] .tagger-canvas-toolbar {
+  min-height: 38px;
+  padding: 4px 12px;
+  gap: 4px 10px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+}
+body[data-app-view="tagger"] .tagger-canvas-toolbar > button {
+  min-height: 28px;
+  min-width: 28px;
+  padding: 4px 8px;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+body[data-app-view="tagger"] .tagger-canvas-toolbar > button:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary);
+}
+body[data-app-view="tagger"] .tagger-canvas-toolbar > button[aria-pressed="true"] {
+  background: var(--bg-selected) !important;
+  color: var(--acid) !important;
+  box-shadow: none !important;
+}
+body[data-app-view="tagger"] #taggerZoomValue {
+  min-width: 42px;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+body[data-app-view="tagger"] .tagger-canvas-toolbar > label {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+body[data-app-view="tagger"] .tagger-canvas-toolbar > label:first-of-type {
+  margin-left: auto;
+}
+body[data-app-view="tagger"] .tagger-canvas-toolbar input[type="checkbox"] {
+  accent-color: #c66e54;
+}
+
+/* Teacher-benchmark right SCENE GRAPH inspector */
+body[data-app-view="tagger"] .tagger-inspector {
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border-subtle);
+  padding: 12px 14px;
+}
+body[data-app-view="tagger"] .tagger-inspector > h2 {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+  margin: 0 0 8px;
+}
+body[data-app-view="tagger"] .tagger-metrics {
+  gap: 0;
+  margin: 0 0 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+body[data-app-view="tagger"] .tagger-metrics > span {
+  padding-inline: 10px;
+  border-right: 1px solid var(--border-subtle);
+  font-size: 0.78rem;
+}
+body[data-app-view="tagger"] .tagger-metrics > span:first-child { padding-left: 0; }
+body[data-app-view="tagger"] .tagger-metrics > span:last-child { border-right: 0; }
+body[data-app-view="tagger"] .tagger-metrics strong {
+  font-size: 1.45rem;
+  font-weight: 400;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+body[data-app-view="tagger"] .tagger-segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  width: 100%;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+  background: var(--bg-field);
+  margin-top: 6px;
+}
+body[data-app-view="tagger"] .tagger-segmented button {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  box-shadow: none !important;
+  font-size: 0.8125rem;
+}
+body[data-app-view="tagger"] .tagger-segmented button[aria-pressed="true"] {
+  background: var(--acid) !important;
+  color: var(--on-acid) !important;
+  font-weight: 650;
+}
+body[data-app-view="tagger"] .tagger-object-list button {
+  min-height: 30px;
+  padding: 5px 6px;
+  border: 0 !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  font-size: 0.8125rem;
+}
+body[data-app-view="tagger"] .tagger-object-list button:hover {
+  background: var(--bg-hover) !important;
+}
+body[data-app-view="tagger"] .tagger-object-list button.selected {
+  background: var(--bg-selected) !important;
+  box-shadow: inset 2.5px 0 #c66e54 !important;
+}
+
+#loraPage .lora-head,
+#loraPage .lora-main {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}

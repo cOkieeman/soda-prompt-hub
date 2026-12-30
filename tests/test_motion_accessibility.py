@@ -5,15 +5,16 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from prompt_hub.web_resources import read_web_asset
+
 ROOT = Path(__file__).resolve().parents[1]
 BASE_CSS = (ROOT / "src/prompt_hub/web_assets/base.css").read_text(encoding="utf-8")
-BASE_JS = (ROOT / "src/prompt_hub/web_assets/base.js").read_text(encoding="utf-8")
+BASE_JS = read_web_asset("base.js")
 CREATIVE_CSS = (ROOT / "src/prompt_hub/web_assets/creative.css").read_text(encoding="utf-8")
-CREATIVE_JS = (ROOT / "src/prompt_hub/web_assets/creative.js").read_text(encoding="utf-8")
-SOURCE_CENTER = (ROOT / "src/prompt_hub/source_center_web.py").read_text(encoding="utf-8")
-CREATIVE_LAYOUT = (ROOT / "src/prompt_hub/creative_web_layout.py").read_text(encoding="utf-8")
-COMFY_WEB = (ROOT / "src/prompt_hub/comfy_web.py").read_text(encoding="utf-8")
-LORA_WEB = (ROOT / "src/prompt_hub/lora_web.py").read_text(encoding="utf-8")
+CREATIVE_JS = read_web_asset("creative.js")
+CREATIVE_LAYOUT = read_web_asset("creative.html")
+COMFY_WEB = read_web_asset("comfy.html") + read_web_asset("comfy.css")
+LORA_WEB = read_web_asset("lora.html") + read_web_asset("lora.css")
 
 
 def _relative_luminance(hex_color: str) -> float:

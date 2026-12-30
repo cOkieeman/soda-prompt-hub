@@ -7,11 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from prompt_hub.web_resources import read_web_asset
 from prompt_hub.workspace_web import WORKSPACE_SCRIPT
 
 ASSETS = Path(__file__).resolve().parents[1] / "src/prompt_hub/web_assets"
-CREATIVE = (ASSETS / "creative.js").read_text(encoding="utf-8")
-BASE = (ASSETS / "base.js").read_text(encoding="utf-8")
+CREATIVE = read_web_asset("creative.js")
+BASE = read_web_asset("base.js")
 GALLERY = (ASSETS / "gallery.js").read_text(encoding="utf-8")
 
 
@@ -619,7 +620,7 @@ const state={captionLocales:{}},alert=()=>{},api=()=>new Promise(r=>resolve=r);
 
 
 def test_language_preserves_user_titles_prompt_and_textarea_values() -> None:
-    source = (ASSETS / "i18n.js").read_text()
+    source = read_web_asset("i18n.js")
     protected = snippet(
         source, "      const protectedContentSelectors", "      function translateTree("
     )

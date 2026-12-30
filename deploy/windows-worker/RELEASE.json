@@ -1,6 +1,7 @@
 {
   "format": "soda-windows-worker-release-v1",
-  "worker_version": "1.4.0",
+  "worker_version": "1.4.1",
+  "release_notes": "与桌面版 1.4.1 同步版本号。沿用现有计算协议和设备配置。",
   "release_channel": "stable",
   "protocol_version": "soda-compute-bridge-v2"
 }

@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
+const read = require("./web-assets.cjs");
 const assets = path.join(__dirname, "../src/prompt_hub/web_assets");
 function storage(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -32,7 +33,7 @@ function navigation(initialUrl, local = storage(), session = storage()) {
   };
   const context = {window, localStorage: local, sessionStorage: session, URL, URLSearchParams,
     requestAnimationFrame: callback => frames.push(callback), setTimeout, clearTimeout};
-  vm.runInNewContext(fs.readFileSync(path.join(assets, "navigation.js"), "utf8"), context);
+  vm.runInNewContext(read("navigation.js"), context);
   return {
     window, listeners, history, nav: window.PromptHubNavigation,
     frame: () => { while (frames.length) frames.shift()(); },
@@ -64,9 +65,9 @@ test("tagger route keeps its project across refresh", () => {
 });
 
 test("tagger global navigation waits for saving before leaving the project", async () => {
-  const source = fs.readFileSync(path.join(assets, "workbench.js"), "utf8");
+  const source = read("workbench.js");
   const handler = source.slice(source.indexOf("  async function saveBeforeNavigation("), source.indexOf("  function hideScreens()"));
-  const base = fs.readFileSync(path.join(assets, "base.js"), "utf8");
+  const base = read("base.js");
   const setView = base.slice(base.indexOf("    async function setView(view"), base.indexOf("      window.SodaWorkbench?.hide();"));
   const calls = [];
   const pendingSaves = [];
@@ -91,7 +92,7 @@ test("tagger global navigation waits for saving before leaving the project", asy
 });
 
 test("a failed save keeps the tagger open and reports the error", async () => {
-  const source = fs.readFileSync(path.join(assets, "workbench.js"), "utf8");
+  const source = read("workbench.js");
   const handler = source.slice(source.indexOf("  async function saveBeforeNavigation("), source.indexOf("  function hideScreens()"));
   const messages = [];
   const context = {
@@ -119,7 +120,7 @@ test("chat model manager retains its subpage on refresh and history navigation",
 });
 
 test("opening chat connections carries an explicit endpoint route", () => {
-  const source = fs.readFileSync(path.join(assets, "../remote_web.py"), "utf8");
+  const source = read("remote.js");
   let observed;
   const context = {window: {setPromptHubView: (view, options) => {observed = {view, options};}}};
   vm.runInNewContext(source.split('\n').find(line => line.includes('window.openModelEndpoints=')), context);
@@ -204,7 +205,7 @@ function studio(fetch, localStorage = storage(), sessionStorage = storage(), nav
   const context = {window, document, localStorage, sessionStorage, structuredClone, crypto:require("node:crypto").webcrypto,
     performance:{getEntriesByType:() => [{type:navigationType}]},
     fetch, File:class File {}, Option:class Option {}, Event, setTimeout, clearTimeout, setInterval:() => {}, URLSearchParams};
-  let source = fs.readFileSync(path.join(assets, "studio.js"), "utf8");
+  let source = read("studio.js");
   if (stubRecipeForm) source = source.replace("  function populateRecipe() {", "  function populateRecipe() { return;");
   source = source.replace('  document.addEventListener("DOMContentLoaded", () => {',
     '  window.testStudio = {state, loadDraft, otherDrafts, bindOtherDrafts, showDraftChoice, markChanged, saveCurrent, resolveDraft, persistCaptionDraft, saveCaption, renderCaptionEditor, previewBatch, usePreview, queueBatch, generationProgress};\n  document.addEventListener("DOMContentLoaded", () => {');
@@ -768,7 +769,7 @@ test("appearance stays synchronized between open pages", () => {
 function palette(dark) {
   const tokens = {};
   for (const name of ["base.css", "studio.css", "theme.css"]) {
-    const css = fs.readFileSync(path.join(assets, name), "utf8");
+    const css = read(name);
     const blocks = [...css.matchAll(/:root\s*\{([^}]+)\}/g)].map(match => match[1]);
     if (dark) blocks.push(...[...css.matchAll(/html\[data-theme="dark"\]\s*\{([^}]+)\}/g)].map(match => match[1]));
     for (const block of blocks) {
@@ -808,7 +809,7 @@ for (const dark of [false, true]) {
 test("legacy panel backgrounds keep their own inverse and action tokens", () => {
   const files = [
     ...["base.css", "creative.css", "gallery.css", "optional_models.css"].map(name => path.join(assets, name)),
-    ...["search", "workspace", "lora", "comfy", "remote", "source_center"].map(name => path.join(assets, `../${name}_web.py`)),
+    ...["search", "workspace", "lora", "comfy", "remote", "source_center"].map(name => path.join(assets, `${name}.css`)),
   ];
   for (const file of files) {
     const source = fs.readFileSync(file, "utf8");
@@ -818,7 +819,7 @@ test("legacy panel backgrounds keep their own inverse and action tokens", () => 
 });
 
 test("dataset preview growth keeps browser scroll anchoring disabled inside its page", () => {
-  const css = fs.readFileSync(path.join(assets, "studio.css"), "utf8");
+  const css = read("studio.css");
   assert.match(css, /\.studio-page\s*\{\s*overflow-anchor:\s*none;\s*\}/);
 });
 
@@ -835,7 +836,7 @@ for (const [locale, title, count, preview] of [
     };
     vm.createContext(context);
     for (const name of ["workbench_i18n.js", "studio_i18n.js", "i18n.js"]) {
-      vm.runInContext(fs.readFileSync(path.join(assets, name), "utf8"), context);
+      vm.runInContext(read(name), context);
     }
     const t = context.window.promptHubI18n.t;
     assert.equal(context.window.promptHubI18n.getLocale(), locale);
@@ -886,7 +887,7 @@ test("a local gallery category can be bookmarked and stays local when switching 
 });
 
 test("Soda gallery cards show both source previews and the selected compiled edition", () => {
-  const source = fs.readFileSync(path.join(assets, "gallery_workbench.js"), "utf8");
+  const source = read("gallery_workbench.js");
   const available = [
     {key:"anima/flex",name:"Anima",text:"tag one, tag two"},
     {key:"moss/wide_21x9",name:"MOSS · 21:9",text:"Wide shot."},
@@ -907,7 +908,7 @@ test("Soda gallery cards show both source previews and the selected compiled edi
 
 test("Soda gallery restores its tab and pages a source-filtered search without stale results", async () => {
   assert.equal(navigation("http://localhost/?view=gallery&tab=soda-wildcards").nav.read().tab, "soda-wildcards");
-  const source = fs.readFileSync(path.join(assets, "gallery_workbench.js"), "utf8");
+  const source = read("gallery_workbench.js");
   assert.match(source, /type="checkbox" name="has_visual" checked/);
   const fields = {category:{value:"cinema_style/geometry_depth",options:[{},{}]}, query:{value:"old"},has_visual:{checked:true}};
   let finishOld;
@@ -950,7 +951,7 @@ test("Soda gallery restores its tab and pages a source-filtered search without s
 
 test("launcher quality and UC presets follow the selected model and preserve user text", () => {
   const context = {window: {}};
-  vm.runInNewContext(fs.readFileSync(path.join(assets, "novelai_presets.js"), "utf8"), context);
+  vm.runInNewContext(read("novelai_presets.js"), context);
   const presets = context.window.SodaNaiPresets;
   assert.equal(presets.quality("nai-diffusion-5-full", "light"), "very aesthetic, amazing quality, no text");
   assert.equal(presets.quality("nai-diffusion-4-5-full", "standard"), "location, very aesthetic, masterpiece, no text");
@@ -966,7 +967,7 @@ test("launcher quality and UC presets follow the selected model and preserve use
 });
 
 test("typing into the canvas seed updates the inputs saved in the recipe immediately", () => {
-  const source = fs.readFileSync(path.join(assets, "creation_canvas.js"), "utf8");
+  const source = read("creation_canvas.js");
   const start = source.indexOf("  function updateSeed(event) {");
   const end = source.indexOf('  $("#creationSeed").addEventListener', start);
   const saved = {seed: 1, seed_mode: "increment"};
@@ -1001,7 +1002,7 @@ test("typing into the canvas seed updates the inputs saved in the recipe immedia
 });
 
 test("reverse extraction only displays and applies a result in its originating project", async () => {
-  const source = fs.readFileSync(path.join(assets, "creation_canvas.js"), "utf8");
+  const source = read("creation_canvas.js");
   const a = {project_id:"a"}, b = {project_id:"b"};
   let project = a, finish;
   const edits = [], finalText = {value:""};
@@ -1033,7 +1034,7 @@ test("reverse extraction only displays and applies a result in its originating p
 });
 
 test("canvas blocks Precise on V4 and reports incompatible active references on V4.5", () => {
-  const source = fs.readFileSync(path.join(assets, "creation_canvas.js"), "utf8");
+  const source = read("creation_canvas.js");
   const inputs = ["vibe","precise","img2img","reverse"].map(kind => ({dataset:{canvasReference:kind}}));
   const notes = {vibe:{}, precise:{}};
   let model = "nai-diffusion-4-full";
@@ -1057,7 +1058,7 @@ test("canvas blocks Precise on V4 and reports incompatible active references on 
 });
 
 test("gallery detail loading hides the previous image and its actions", () => {
-  const source = fs.readFileSync(path.join(assets, "online_gallery_viewer.js"), "utf8");
+  const source = read("online_gallery_viewer.js");
   const fields = {};
   const layout = {hidden: false};
   const state = {item: {id: "previous"}, media: [{url: "previous.png"}]};
@@ -1083,7 +1084,7 @@ test("gallery detail loading hides the previous image and its actions", () => {
 });
 
 test("a slow gallery detail cannot overwrite a newer inspected work", async () => {
-  const source = fs.readFileSync(path.join(assets, "online_gallery.js"), "utf8");
+  const source = read("online_gallery.js");
   const fields = {};
   const pending = [];
   const displayed = [];
@@ -1136,10 +1137,10 @@ async function onlineMediaFixture() {
     const result = url.endsWith("/account") ? {} : url.includes("/search?") ? {items:[item]} : item;
     return Promise.resolve({ok:true,json:async () => result});
   };
-  vm.runInNewContext(fs.readFileSync(path.join(assets, "online_gallery.js"), "utf8"), {
+  vm.runInNewContext(read("online_gallery.js"), {
     document, window, fetch, localStorage:storage(), AbortController, DOMException, URLSearchParams,
   });
-  const viewer = fs.readFileSync(path.join(assets, "online_gallery_viewer.js"), "utf8");
+  const viewer = read("online_gallery_viewer.js");
   const start = viewer.indexOf('  $("#onlineReverse").addEventListener');
   const end = viewer.indexOf('  $("#onlineExpandJson").addEventListener', start);
   assert.ok(start >= 0 && end > start);
@@ -1208,7 +1209,7 @@ test("online gallery can retry a failed save for the same medium", async () => {
 });
 
 test("adding a character preserves the global prompt and enforces the six-character limit", () => {
-  const source = fs.readFileSync(path.join(assets, "novelai_characters.js"), "utf8");
+  const source = read("novelai_characters.js");
   const saved = {body: "garden, watercolor", characters: []};
   const context = {
     recipe: () => saved, state: {}, section: {}, t: value => value,
@@ -1224,7 +1225,7 @@ test("adding a character preserves the global prompt and enforces the six-charac
 });
 
 test("editing a replaced character card does not trigger outside-click collapse", () => {
-  const source = fs.readFileSync(path.join(assets, "novelai_characters.js"), "utf8");
+  const source = read("novelai_characters.js");
   const section = {};
   const state = {selected: "character-one"};
   let handler;
@@ -1244,7 +1245,7 @@ test("editing a replaced character card does not trigger outside-click collapse"
 });
 
 test("position markers number only enabled characters while retaining their saved indices", () => {
-  const source = fs.readFileSync(path.join(assets, "novelai_characters.js"), "utf8");
+  const source = read("novelai_characters.js");
   const fields = {};
   const context = {
     recipe: () => ({width: 1216, height: 832, characters: [
@@ -1263,7 +1264,7 @@ test("position markers number only enabled characters while retaining their save
 });
 
 test("NovelAI login modes submit only their active credentials and reset secret visibility", () => {
-  const source = fs.readFileSync(path.join(assets, "novelai_account.js"), "utf8");
+  const source = read("novelai_account.js");
   const fields = {};
   const form = {elements: {token: {value: "test-only"}, email: {}, password: {value: "test-only"}}};
   const context = {
@@ -1290,7 +1291,7 @@ test("NovelAI login modes submit only their active credentials and reset secret 
 
 for (const switchProject of [false, true]) {
   test(`a closed NovelAI login cannot bind a late result after project switch=${switchProject}`, async () => {
-    const source = fs.readFileSync(path.join(assets, "novelai_account.js"), "utf8");
+    const source = read("novelai_account.js");
     const state = {run: 0, mode: "token"};
     let activeProject = {project_id: "original"};
     let handler;
@@ -1317,7 +1318,7 @@ for (const switchProject of [false, true]) {
 }
 
 test("switching NovelAI accounts loads the new account cache before a failed refresh", async () => {
-  const source = fs.readFileSync(path.join(assets, "novelai_account.js"), "utf8");
+  const source = read("novelai_account.js");
   const state = {session: {provider: {id: "old"}}};
   const provider = {id: "new", has_api_key: true};
   let handler;
@@ -1346,7 +1347,7 @@ test("switching NovelAI accounts loads the new account cache before a failed ref
 });
 
 test("a slow Agent conversation cannot replace a more recently selected conversation", async () => {
-  const source = fs.readFileSync(path.join(assets, "agent.js"), "utf8");
+  const source = read("agent.js");
   const requests = [];
   const state = {busy: false, run: 0, polls: new Map(), bootstrap:{models:[{id:"available"}]}};
   const fields = {};
@@ -1372,7 +1373,7 @@ test("a slow Agent conversation cannot replace a more recently selected conversa
 
 for (const remembered of [false, true]) {
   test(`Agent refresh keeps the chosen image provider with remembered=${remembered}`, async () => {
-    const source = fs.readFileSync(path.join(assets, "agent.js"), "utf8");
+    const source = read("agent.js");
     const fields = {};
     for (const selector of ["#agentModel", "#agentImageProvider", "#agentPackages", "#agentCatalog"]) {
       const field = {value: "", querySelectorAll: () => []};
@@ -1395,7 +1396,7 @@ for (const remembered of [false, true]) {
 }
 
 test("an earlier conversation's image poll cannot update the current conversation", async () => {
-  const source = fs.readFileSync(path.join(assets, "agent.js"), "utf8");
+  const source = read("agent.js");
   let resolveJob;
   const field = {textContent: "current job"};
   const state = {chat: {id: "older"}, polls: new Map()};
@@ -1415,7 +1416,7 @@ test("an earlier conversation's image poll cannot update the current conversatio
 });
 
 test("an image submission finishing after a chat switch cannot attach to the new chat", async () => {
-  const source = fs.readFileSync(path.join(assets, "agent.js"), "utf8");
+  const source = read("agent.js");
   const start = source.indexOf("      if(button.dataset.agentGenerate!==undefined)");
   const end = source.indexOf("    }catch(error)", start);
   let resolveRequest;
@@ -1437,7 +1438,7 @@ test("an image submission finishing after a chat switch cannot attach to the new
 });
 
 test("gallery generation versions use their recorded submitted prompt, including empty negative", () => {
-  const source = fs.readFileSync(path.join(assets, "gallery.js"), "utf8");
+  const source = read("gallery.js");
   const context = {};
   vm.createContext(context);
   vm.runInContext(source.slice(source.indexOf("  function records("), source.indexOf("  function compactEvidence(")), context);
@@ -1450,7 +1451,7 @@ test("gallery generation versions use their recorded submitted prompt, including
 });
 
 test("prompt completion replaces the active tag while preserving weights and neighboring tags", () => {
-  const source = fs.readFileSync(path.join(assets, "prompt_editor.js"), "utf8");
+  const source = read("prompt_editor.js");
   const context = {};
   vm.createContext(context);
   vm.runInContext(source.slice(source.indexOf("  function tokenAt("), source.indexOf("  function closeSuggestions(")), context);
@@ -1463,7 +1464,7 @@ test("prompt completion replaces the active tag while preserving weights and nei
 });
 
 test("prompt history keeps character and positive-negative edits in separate sessions", () => {
-  const source = fs.readFileSync(path.join(assets, "prompt_editor.js"), "utf8");
+  const source = read("prompt_editor.js");
   const context = {localStorage: storage()};
   vm.createContext(context);
   vm.runInContext(source.slice(source.indexOf("  function history("), source.indexOf("  function markup(")), context);
@@ -1479,7 +1480,7 @@ test("prompt history keeps character and positive-negative edits in separate ses
 
 for (const replace of [false, true]) {
   test(`gallery slot restore preserves explicit empty fields with replace=${replace}`, async () => {
-    const source = fs.readFileSync(path.join(assets, "workbench.js"), "utf8");
+    const source = read("workbench.js");
     const recipe = {prefix: "existing prefix", body: "existing body", negative: "existing negative", suffix: "existing suffix"};
     const routes = [];
     let saved = 0;
@@ -1504,7 +1505,7 @@ for (const replace of [false, true]) {
 }
 
 test("explicit library details move keyboard focus while selecting a card keeps it in the grid", async () => {
-  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const source = read("library.js");
   const item = {source_id:"test", external_id:"first"};
   const heading = {focus() { this.focused = true; }, scrollIntoView() { this.scrolled = true; }};
   const selection = [];
@@ -1528,7 +1529,7 @@ test("explicit library details move keyboard focus while selecting a card keeps 
 });
 
 test("cycling preview shots keeps the current controls and updates the picture and its caption", async () => {
-  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const source = read("library.js");
   const image = {}, counter = {}, caption = {};
   const fields = {"#libraryDetail img":image, "[data-library-shot-count]":counter, "[data-library-shot-family]":caption};
   const inspected = {visuals:[{thumbnail_url:"first.webp"}, {thumbnail_url:"second.webp"}],
@@ -1547,7 +1548,7 @@ test("cycling preview shots keeps the current controls and updates the picture a
 });
 
 test("library chooses an available Soda edition and sends its exact text to the ComfyUI draft", async () => {
-  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const source = read("library.js");
   const recipe = {backend:"comfyui", wildcard_v2:{family:"anima"}};
   let received;
   const context = {notice:() => {}, window:{
@@ -1574,7 +1575,7 @@ test("library chooses an available Soda edition and sends its exact text to the 
 });
 
 test("Soda library selections retain their edition and weight across a search or reload", () => {
-  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const source = read("library.js");
   const item = {source_id:"soda-wildcards", external_id:"cs_001", weight:1.25, content:"Krea default", metadata:{compiled:{
     krea2:{flex:"Krea default"}, anima:{wide_21x9:"Anima wide"},
   }}};
@@ -1597,7 +1598,7 @@ test("Soda library selections retain their edition and weight across a search or
 });
 
 test("library marks stay with the submitted entry and preserve newer drafts on return", async () => {
-  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const source = read("library.js");
   const nodes = new Map(), requests = [], listeners = {};
   const find = id => {
     if (!nodes.has(id)) nodes.set(id, {value:"", hidden:true});
@@ -1648,7 +1649,7 @@ test("library marks stay with the submitted entry and preserve newer drafts on r
 });
 
 test("a late source facet response cannot clear Animadex filters or replace its search", async () => {
-  const source = fs.readFileSync(path.join(assets, "base.js"), "utf8");
+  const source = read("base.js");
   for (const fail of [false, true]) {
     const queries = [], delayed = {}, nodes = new Map();
     const select = id => {
@@ -1679,7 +1680,7 @@ test("a late source facet response cannot clear Animadex filters or replace its 
 });
 
 test("an older archive search error cannot replace the status of a newer query", async () => {
-  const source = fs.readFileSync(path.join(assets, "base.js"), "utf8");
+  const source = read("base.js");
   const nodes = new Map();
   const select = id => {
     if (!nodes.has(id)) nodes.set(id, {value:""});
@@ -1701,7 +1702,7 @@ test("an older archive search error cannot replace the status of a newer query",
 });
 
 test("archive reload preserves Animadex filters and page even if facets are unavailable", async () => {
-  const source = fs.readFileSync(path.join(assets, "base.js"), "utf8");
+  const source = read("base.js");
   const session = new Map(), queries = [];
   function newPage(failFacets = false) {
     const nodes = new Map();
@@ -1753,7 +1754,7 @@ test("archive reload preserves Animadex filters and page even if facets are unav
 });
 
 test("applying a Soda combination to the body activates the appended text", async () => {
-  const source = fs.readFileSync(path.join(assets, "library.js"), "utf8");
+  const source = read("library.js");
   const button = {id:"libraryApply", closest:() => null, hasAttribute:() => false};
   const event = {target:{closest:() => button}};
   const calls = [];
@@ -1777,7 +1778,7 @@ test("applying a Soda combination to the body activates the appended text", asyn
 });
 
 test("sending a library prompt replaces a locked Studio body and retains the other fields", async () => {
-  const source = fs.readFileSync(path.join(assets, "workbench.js"), "utf8");
+  const source = read("workbench.js");
   const recipe = {text_mode:"wildcard", body:"old", prefix:"my style", locked_values:{body:"old draw", prefix:"my style"}};
   let saved = false;
   const context = {open:async () => true, window:{SodaStudio:{
@@ -1811,7 +1812,7 @@ for (const [kind, expected, scripts, tools] of [
   ['dsh', 'DSH 插件', ['index.js'], []],
 ]) {
   test(`package ${kind} is labelled by its content without claiming executable tools`, () => {
-    const source = fs.readFileSync(path.join(assets, "agent.js"), "utf8");
+    const source = read("agent.js");
     const field = {innerHTML: ""};
     const context = {
       state: {bootstrap: {packages: [{id: 'package-test', title: 'Example', status: 'ready', kind, tool_files: scripts, tools}]}},
@@ -1826,7 +1827,7 @@ for (const [kind, expected, scripts, tools] of [
 }
 
 test("NovelAI gallery reuse replaces prompt fields and resets preset selectors", async () => {
-  const source = fs.readFileSync(path.join(assets, "gallery_workbench.js"), "utf8");
+  const source = read("gallery_workbench.js");
   let handler;
   let restored;
   const notice = {textContent:""};
@@ -1852,7 +1853,7 @@ test("NovelAI gallery reuse replaces prompt fields and resets preset selectors",
 });
 
 function wildcardV2StudioSource() {
-  return fs.readFileSync(path.join(assets, "studio.js"), "utf8");
+  return read("studio.js");
 }
 
 test("enabling Wildcard V2 and changing model family updates sampling and negative defaults", () => {
@@ -1974,7 +1975,7 @@ test("general Wildcard V2 slot suggestions exclude whole-prompt pools", async ()
 
 test("editorial Wildcard V2 presents ordered independent slots and applies either pool pair", () => {
   const source = wildcardV2StudioSource();
-  const html = fs.readFileSync(path.join(assets, "studio.html"), "utf8");
+  const html = read("studio.html");
   const recipe = {wildcard_v2:{layout:"bundled", layout_mode:"fixed", layout_text:"saved layout",
     outfit_mode:"fixed", layout_pool:"custom layout", scene_light_mode:"none", scene_light_pool:"custom scene"}};
   const context = {
@@ -2066,7 +2067,7 @@ test("Wildcard V2 tag chips use active pool metadata and retain removable saved 
 });
 
 test("workflow controls are compact, named, and exclude unused serialized state", () => {
-  const source = fs.readFileSync(path.join(assets, "studio.js"), "utf8");
+  const source = read("studio.js");
   const start = source.indexOf("  function selectedWorkflow()");
   const end = source.indexOf("  function renderPrefixRows()", start);
   assert.ok(start >= 0 && end > start);
@@ -2160,10 +2161,7 @@ test("workflow controls are compact, named, and exclude unused serialized state"
 });
 
 test("workflow mode buttons update the saved override and expansion state", () => {
-  const source = fs.readFileSync(path.join(assets, "studio.js"), "utf8");
-  const start = source.indexOf('    $("#studioWorkflowParametersToggle").addEventListener("click"');
-  const end = source.indexOf('    $("#studioPage").addEventListener("input"',start);
-  assert.ok(start >= 0 && end > start);
+  const source = read("studio/events_project.js");
   const handlers = {};
   const attributes = {"aria-expanded":"false"};
   const parameterButton = {
@@ -2185,13 +2183,15 @@ test("workflow mode buttons update the saved override and expansion state", () =
   const state = {project:{studio:{overrides:{}}}};
   let changes = 0;
   const context = {
-    $:selector => selector === "#studioWorkflowParametersToggle" ? parameterButton :
-      selector === "#studioWorkflowParameters" ? parameterPanel : controls,
+    bindOtherDrafts() {},
+    $: selector => ({
+      "#studioWorkflowParametersToggle": parameterButton, "#studioWorkflowParameters": parameterPanel,
+      "#studioWorkflowControls": controls,
+    })[selector] || {addEventListener() {}},
     state,
     markChanged:() => {changes++;},
   };
-  vm.createContext(context);
-  vm.runInContext(source.slice(start,end),context);
+  vm.runInNewContext(source+"\nbindProjectEvents();", context);
   handlers.parameters({currentTarget:parameterButton});
   assert.equal(parameterPanel.hidden,false);
   assert.equal(attributes["aria-expanded"],"true");
@@ -2203,8 +2203,8 @@ test("workflow mode buttons update the saved override and expansion state", () =
 });
 
 test("ComfyUI creation keeps the simple workflow controls in its visible workflow strip", () => {
-  const source = fs.readFileSync(path.join(assets, "creation_canvas.js"), "utf8");
-  const layout = fs.readFileSync(path.join(assets, "approved_layout.css"), "utf8");
+  const source = read("creation_canvas.js");
+  const layout = read("approved_layout.css");
   assert.match(source,/workflowTop\.append\(\$\("#studioWorkflowControls"\)\)/);
   assert.match(source,/\$\("#creationComfyContent"\)\.append\(\$\("#studioWorkflowControls"\)\)/);
   assert.doesNotMatch(source,/"#studioWorkflowBindings"\s*,\s*"#studioPostprocess"/);
@@ -2213,7 +2213,7 @@ test("ComfyUI creation keeps the simple workflow controls in its visible workflo
 });
 
 test("Agent Enter submits, Shift+Enter inserts a newline, and IME confirmation is preserved", () => {
-  const source = fs.readFileSync(path.join(assets, "agent.js"), "utf8");
+  const source = read("agent.js");
   const handlers = {};
   let submitted = 0;
   const input = {addEventListener: (name, handler) => {handlers[name] = handler;}};
@@ -2242,7 +2242,7 @@ test("Agent Enter submits, Shift+Enter inserts a newline, and IME confirmation i
 });
 
 function imageProviderForm(api) {
-  const source = fs.readFileSync(path.join(assets, "studio.js"), "utf8");
+  const source = read("studio.js");
   const handlers = {};
   const fields = {};
   for (const name of ['id', 'kind', 'label', 'base_url', 'model', 'api_key']) fields[name] = {value: ''};
@@ -2262,24 +2262,22 @@ function imageProviderForm(api) {
 }
 
 test("workflow directory and output mapping forms submit separate settings", async () => {
-  const html = fs.readFileSync(path.join(assets, "studio.html"), "utf8");
-  const source = fs.readFileSync(path.join(assets, "studio.js"), "utf8");
+  const html = read("studio.html");
+  const source = read("studio/events_settings.js");
   const forms = [
-    ["studioLocalToolsForm", {comfy_root:"workflow-root"}, "studioWorkerForm"],
-    ["studioOutputMappingForm", {comfy_output_url:"http://localhost:8190", comfy_output_root:"shared-output"}, "studioRestoreDraft"],
+    ["studioLocalToolsForm", {comfy_root:"workflow-root"}],
+    ["studioOutputMappingForm", {comfy_output_url:"http://localhost:8190", comfy_output_root:"shared-output"}],
   ];
-  for (const [id, values, next] of forms) {
+  for (const [id, values] of forms) {
     const markup = html.split(`<form id="${id}"`)[1].split("</form>")[0];
     assert.deepEqual([...markup.matchAll(/<input name="([^"]+)"/g)].map(m => m[1]), Object.keys(values));
-    const start = source.indexOf(`    $("#${id}").addEventListener`);
-    const end = source.indexOf(`    $("#${next}").addEventListener`, start);
     const elements = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, {value}]));
     let onSubmit, pending, sent;
     const form = {elements, addEventListener: (_type, fn) => {onSubmit = fn;}};
-    const context = {$: () => form, state: {}, notice() {}, action: (_btn, fn) => {pending = fn();},
+    const context = {$: selector => selector === "#"+id ? form : {addEventListener() {}}, state: {}, notice() {}, action: (_btn, fn) => {pending = fn();},
       api: async (_path, {body}) => {sent = JSON.stringify(body);},
       FormData: class { [Symbol.iterator]() {return Object.entries(values)[Symbol.iterator]();} }};
-    vm.runInNewContext(source.slice(start, end), context);
+    vm.runInNewContext(source+"\nbindToolEvents();", context);
     onSubmit({target:form, submitter:{}, preventDefault() {}});
     await pending;
     assert.deepEqual(JSON.parse(sent), values);
@@ -2314,7 +2312,7 @@ for (const switched of [false, true]) {
 }
 
 test("an earlier provider model fetch cannot populate another connection's editor", async () => {
-  const source = fs.readFileSync(path.join(assets, "studio.js"), "utf8");
+  const source = read("studio.js");
   const fields = {};
   const state = {providerDiscoveryRun: 0};
   let handler;
@@ -2339,7 +2337,7 @@ test("an earlier provider model fetch cannot populate another connection's edito
 });
 
 test("Agent connection management opens the chat model endpoint manager", () => {
-  const source = fs.readFileSync(path.join(assets, "agent.js"), "utf8");
+  const source = read("agent.js");
   let handler;
   let opened = 0;
   vm.runInNewContext(source.split('\n').find(line => line.includes('$("#agentConnections").addEventListener')), {
@@ -2389,7 +2387,7 @@ test("Soda family selection reconciles a pending scan, preserves edits and refre
 
 test("Soda expansion errors keep the pool key visible in the current Studio language", () => {
   const context = {window:{}};
-  vm.runInNewContext(fs.readFileSync(path.join(assets, "studio_i18n.js"), "utf8"), context);
+  vm.runInNewContext(read("studio_i18n.js"), context);
   const message = "本機找不到 Soda-Wildcards 詞池 soda_moss/cinema_style/all，請檢查 ComfyUI 目錄與已同步的詞庫";
   const translate = context.window.promptHubStudioI18n.translate;
   assert.match(translate(message, "en"), /Soda-Wildcards pool soda_moss\/cinema_style\/all was not found/);
@@ -2400,7 +2398,7 @@ test("Soda expansion errors keep the pool key visible in the current Studio lang
 
 function galleryWallLayout() {
   const context = {window:{}};
-  vm.runInNewContext(fs.readFileSync(path.join(assets, "gallery_wall_layout.js"), "utf8"), context);
+  vm.runInNewContext(read("gallery_wall_layout.js"), context);
   return context.window.SodaGalleryWallLayout;
 }
 
@@ -2465,7 +2463,7 @@ function galleryWallBrowser() {
     ResizeObserver: class { observe() {} }, URLSearchParams, CustomEvent,
     fetch: (url, options) => new Promise((resolve, reject) => requests.push({url, options, resolve, reject})),
   };
-  vm.runInNewContext(fs.readFileSync(path.join(assets, "gallery.js"), "utf8"), context);
+  vm.runInNewContext(read("gallery.js"), context);
 
   function clickTab(kind) {
     element(kind).dispatchEvent(new Event("click"));
@@ -2603,7 +2601,7 @@ function artworkViewer() {
   };
   const window = node("window");
   window.SodaGallery = {open: (id, target) => details.push({id, target})};
-  vm.runInNewContext(fs.readFileSync(path.join(assets, "gallery_viewer.js"), "utf8"),
+  vm.runInNewContext(read("gallery_viewer.js"),
     {window, document, CSS: {escape: String}, AbortController});
   const renderCards = items => {
     cards.clear();
@@ -2686,7 +2684,7 @@ test("artwork viewer returns focus and opens details on the current card after k
 });
 
 test("Agent image upload stays isolated to its originating chat after switching sessions", async () => {
-  const source = fs.readFileSync(path.join(assets, "agent.js"), "utf8");
+  const source = read("agent.js");
   const start = source.indexOf("  function savedAttachments(");
   const end = source.indexOf('  $("#agentAttachments").addEventListener("click"', start);
   assert.ok(start >= 0 && end > start);
@@ -2721,7 +2719,7 @@ test("Agent image upload stays isolated to its originating chat after switching 
 });
 
 test("Agent bootstrap deduplicates concurrent requests", async () => {
-  const source = fs.readFileSync(path.join(assets, "agent.js"), "utf8");
+  const source = read("agent.js");
   const fields = {};
   for (const selector of ["#agentModel", "#agentImageProvider", "#agentPackages", "#agentCatalog"]) {
     const field = {value: "", querySelectorAll: () => []};

@@ -70,6 +70,10 @@ class RemoteNodeError(ValueError):
     pass
 
 
+class CatalogPendingError(RemoteNodeError):
+    """The worker can still become ready. No catalog task has been queued."""
+
+
 def _normalize_task_manifest(value: object) -> list[dict[str, Any]]:
     if not isinstance(value, list):
         raise RemoteNodeError("任务 manifest 必须是列表")

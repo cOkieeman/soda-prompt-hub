@@ -2,22 +2,20 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from prompt_hub.api import create_app
 from prompt_hub.background_jobs import BackgroundJobStore
-
-BASE_PATH = Path(__file__).resolve().parents[1] / "src/prompt_hub/web_assets/base.js"
+from prompt_hub.web_resources import read_web_asset
 
 
 def test_local_rebuild_lists_preserved_unresolved_marks():
     node = shutil.which("node")
     if not node:
         pytest.skip("Node.js required")
-    base = BASE_PATH.read_text(encoding="utf-8")
+    base = read_web_asset("base.js")
     script = base[
         base.index("    function unresolvedMarkNotice(") : base.index(
             "    function renderSourceJob("
@@ -68,7 +66,7 @@ def test_source_update_result_survives_status_refresh() -> None:
     node = shutil.which("node")
     if not node:
         pytest.skip("Node.js required")
-    base = BASE_PATH.read_text()
+    base = read_web_asset("base.js")
     script = base[
         base.index("    async function syncPublicSources(") : base.index(
             "    async function cloneSource("
@@ -119,7 +117,7 @@ def test_restore_source_history_does_not_resubmit_and_poll_failure_is_visible() 
     node = shutil.which("node")
     if not node:
         pytest.skip("Node.js required")
-    base = BASE_PATH.read_text()
+    base = read_web_asset("base.js")
     script = base[
         base.index("    function sourceJobActive(") : base.index("    async function loadOcWorlds(")
     ]

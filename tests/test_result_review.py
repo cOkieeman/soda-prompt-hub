@@ -77,7 +77,9 @@ def test_result_upload_media_analyze_and_apply(settings, monkeypatch) -> None:
         captured.update(kwargs)
         return _analysis()
 
-    monkeypatch.setattr("prompt_hub.api.analyze_result_image", fake_analyze_result_image)
+    monkeypatch.setattr(
+        "prompt_hub.creative_routes.analyze_result_image", fake_analyze_result_image
+    )
     with TestClient(create_app(settings)) as client:
         project = client.post("/api/creative/projects", json=_project()).json()
         project_id = project["project_id"]

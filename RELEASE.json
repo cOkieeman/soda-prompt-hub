@@ -1,8 +1,9 @@
 {
   "format": "soda-prompt-hub-release-v1",
-  "product_version": "1.4.0",
+  "product_version": "1.4.1",
+  "release_notes": "修复设备连接页打开和刷新时报错的问题。\nComfyUI 工作流导入上限提高到 32 MiB。\n整理工作台与资料库代码，保留原有布局和操作。",
   "release_channel": "stable",
   "python": "3.12",
-  "worker_version": "1.4.0",
+  "worker_version": "1.4.1",
   "worker_protocol": "soda-compute-bridge-v2"
 }

@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from prompt_hub import api
+from prompt_hub import creative_routes
 from prompt_hub.api import create_app
 from prompt_hub.creative import CreativeStore
 
@@ -38,7 +38,7 @@ def test_iteration_apply_detects_change_during_proposal(client, settings, monkey
         store.update_project(snapshot["project_id"], {"slots": {"action": "user action"}})
         return {"slots": {"action": "older suggestion"}, "applied_slots": ["action"]}
 
-    monkeypatch.setattr(api, "apply_iteration_suggestions", proposal)
+    monkeypatch.setattr(creative_routes, "apply_iteration_suggestions", proposal)
     response = client.post(f"/api/creative/projects/{project['project_id']}/iteration/apply")
     assert response.status_code == 409
     assert store.get_project(project["project_id"])["slots"]["action"] == "user action"
@@ -55,7 +55,7 @@ def test_result_apply_detects_change_during_review(client, settings, monkeypatch
         store.update_project(snapshot["project_id"], {"slots": {"scene": "new scene"}})
         return {"slots": {"scene": "old scene"}}
 
-    monkeypatch.setattr(api, "apply_result_review", review)
+    monkeypatch.setattr(creative_routes, "apply_result_review", review)
     response = client.post(
         f"/api/creative/projects/{project['project_id']}/results/image-1/apply",
         json={"analysis": {}, "fill_empty_slots": True},

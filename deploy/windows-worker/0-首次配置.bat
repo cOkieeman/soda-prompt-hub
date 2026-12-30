@@ -23,6 +23,6 @@ if exist "worker-config.json" (
 
 echo.
 echo Edit bridge_root, lora_roots and model_roots for this Windows PC.
-echo Save the file, start ComfyUI, then run 1-先自检.bat.
+echo Save the file, start ComfyUI, then run 2-启动Worker.bat.
 start "" notepad.exe "worker-config.json"
 pause

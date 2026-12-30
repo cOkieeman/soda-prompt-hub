@@ -213,7 +213,7 @@ def test_empty_profile_has_actionable_warnings() -> None:
 
 def test_creative_api_flow(settings, monkeypatch) -> None:
     monkeypatch.setattr(
-        "prompt_hub.api.list_local_models",
+        "prompt_hub.creative_routes.list_local_models",
         lambda: [{"id": "gemma-4-12b-it-heretic", "name": "Gemma Heretic", "loaded": True}],
     )
     app = create_app(settings)
@@ -326,9 +326,9 @@ def test_local_models_unavailable_is_graceful(settings, monkeypatch) -> None:
         message = "offline"
         raise LocalModelError(message)
 
-    monkeypatch.setattr("prompt_hub.api.list_local_models", unavailable)
+    monkeypatch.setattr("prompt_hub.creative_routes.list_local_models", unavailable)
     monkeypatch.setattr(
-        "prompt_hub.api.organize_slots",
+        "prompt_hub.creative_routes.organize_slots",
         lambda **_kwargs: (_ for _ in ()).throw(LocalModelError("not loaded")),
     )
     with TestClient(create_app(settings)) as client:

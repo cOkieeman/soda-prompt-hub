@@ -1,0 +1,167 @@
+/* ── Unified Creation Workbench (Viewport-Locked, Architectural) ───────────── */
+.workbench-page { margin-top: 0; }
+#workbenchCreation { position: relative; }
+#workbenchCreation > .workbench-switches {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 0 8px;
+  margin: 0 0 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+#workbenchCreation > .workbench-switches > [data-generation-engine] {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  min-height: 32px;
+  padding: 5px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+#workbenchCreation > .workbench-switches > [data-generation-engine]:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+#workbenchCreation > .workbench-switches > [data-generation-engine][aria-pressed="true"] {
+  background: var(--bg-selected) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--accent-citrus-border) !important;
+  box-shadow: inset 0 -2px 0 var(--accent-citrus) !important;
+}
+#workbenchCreation > .workbench-switches > #creationParameterShortcut {
+  margin-left: auto;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 0.875rem;
+}
+#workbenchCreation > .workbench-switches > #naiAccountButton {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 0.875rem;
+}
+
+/* Viewport-locked Creation 3-column layout so #creationFooter NEVER overflows */
+@media (min-width: 901px) {
+  body[data-app-view="creative"] .shell {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+    padding-bottom: 10px;
+  }
+  body[data-app-view="creative"] .app-nav { flex: none; }
+  body[data-app-view="creative"] #workbenchPage:not([hidden]),
+  body[data-app-view="creative"] #workbenchCreation:not([hidden]),
+  body[data-app-view="creative"] #workbenchGenerationHost:not([hidden]),
+  body[data-app-view="creative"] #workbenchAgentHost:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  body[data-app-view="creative"] #workbenchCreation #studioPage:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+  }
+  body[data-app-view="creative"] #workbenchCreation #studioPage [data-studio-panel="generate"]:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  #workbenchCreation #studioPage .studio-generation-layout[data-columns][data-engine] {
+    flex: 1;
+    height: auto !important;
+    min-height: 0 !important;
+    background: transparent;
+  }
+  #workbenchCreation .agent-layout[data-columns] {
+    flex: 1;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+}
+
+#workbenchCreation #studioPage { padding: 0; background: transparent; }
+#workbenchCreation [data-columns] > .studio-editor {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+#workbenchCreation [data-columns] > .workbench-canvas {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  position: static;
+}
+#workbenchCreation [data-columns] > .workbench-canvas .workbench-canvas-image {
+  flex: 1;
+  min-height: 0;
+  background: transparent;
+}
+#workbenchCreation [data-columns] > .workbench-canvas .workbench-actions {
+  justify-content: center;
+  padding-top: 8px;
+}
+#workbenchCreation [data-columns] > .studio-results {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: var(--radius-sm);
+  padding: 14px !important;
+}
+#workbenchCreation [data-columns] > .studio-results h2 {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 10px;
+}
+#workbenchCreation [data-columns] #creationCollapse { display: none; }
+#workbenchCreation .creation-panel-header {
+  min-height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+#workbenchCreation .creation-panel-header h2 { font-size: 0.95rem; font-weight: 600; }
+#workbenchCreation #studioPage [data-columns] > .creation-footer {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+#workbenchCreation #studioPage [data-columns] .creation-parameter-content {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+}
+#workbenchCreation .creation-highlight-editor {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-field);
+}
+#workbenchCreation .creation-section > summary {
+  min-height: 36px;
+  padding: 6px 8px;
+  font-size: 0.875rem;
+}
+#workbenchCreation #studioOtherDrafts {
+  margin: 0 0 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}

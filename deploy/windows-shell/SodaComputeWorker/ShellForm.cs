@@ -16,6 +16,7 @@ internal sealed class ShellForm : Form
     private readonly System.Windows.Forms.Timer statusTimer = new() { Interval = 2500 };
     private readonly SemaphoreSlim refreshGate = new(1, 1);
     private bool allowClose;
+    private readonly SodaPromptHub.Updates.UpdateController updates = new("worker");
     private bool webReady;
     private bool trayHintShown;
     private bool exitRequested;
@@ -40,8 +41,10 @@ internal sealed class ShellForm : Form
         trayMenu.Items.Add("停止 Worker", null, async (_, _) => await RunTrayCommandAsync(host.StopAsync));
         trayMenu.Items.Add("运行自检", null, async (_, _) => await RunTrayCommandAsync(host.SelfTestAsync));
         trayMenu.Items.Add(new ToolStripSeparator());
+        updates.Attach(this, trayMenu, host.StopForUpdateAsync, ExitShell);
         trayMenu.Items.Add("打开日志", null, (_, _) => RunNativeAction(host.OpenLogs));
-        trayMenu.Items.Add("导出诊断包", null, async (_, _) => await RunTrayExportDiagnosticsAsync());
+        trayMenu.Items.Add("导出错误日志", null, async (_, _) => await RunTrayExportAsync(ExportErrorLogAsync));
+        trayMenu.Items.Add("导出诊断包", null, async (_, _) => await RunTrayExportAsync(host.ExportDiagnosticsAsync));
         trayMenu.Items.Add("打开配置", null, (_, _) => RunNativeAction(host.OpenConfig));
         trayMenu.Items.Add(new ToolStripSeparator());
         trayMenu.Items.Add("退出控制台（Worker 继续）", null, (_, _) => ExitShell());
@@ -103,6 +106,7 @@ internal sealed class ShellForm : Form
             exitRequested = true;
             statusTimer.Stop();
             statusTimer.Dispose();
+            updates.Dispose();
             trayIcon.Visible = false;
             trayIcon.Dispose();
             brandIcon.Dispose();
@@ -214,6 +218,12 @@ internal sealed class ShellForm : Form
                     host.OpenLogs();
                     payload = StatusPayload(await host.GetStatusAsync());
                     break;
+                case "exportErrorLog":
+                    if (!eventArgs.Source.StartsWith("https://soda.local/index.html?", StringComparison.Ordinal))
+                        throw new InvalidOperationException("请从本机启动器导出错误日志。");
+                    await ExportErrorLogAsync();
+                    payload = new { message = "错误日志已保存，分享前请检查 TXT 内容。" };
+                    break;
                 case "exportDiagnostics":
                     var diagnosticsPath = await host.ExportDiagnosticsAsync();
                     payload = new Dictionary<string, object?>
@@ -264,6 +274,12 @@ internal sealed class ShellForm : Form
                     host.SaveConfig(configValue);
                     payload = StatusPayload(await host.StartAsync());
                     break;
+                case "checkProgramUpdate":
+                    if (!eventArgs.Source.StartsWith("https://soda.local/index.html?", StringComparison.Ordinal))
+                        throw new InvalidOperationException("请从本机启动器检查更新。");
+                    payload = new { };
+                    BeginInvoke(new Action(() => _ = updates.RunAsync(false)));
+                    break;
                 case "hideWindow":
                     HideToTray();
                     payload = StatusPayload(await host.GetStatusAsync());
@@ -273,7 +289,7 @@ internal sealed class ShellForm : Form
             }
             await ResolveAsync(id, payload);
         }
-        catch (Exception error) when (error is JsonException or KeyNotFoundException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is JsonException or KeyNotFoundException or IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             if (!string.IsNullOrWhiteSpace(id))
             {
@@ -291,6 +307,8 @@ internal sealed class ShellForm : Form
         try
         {
             var status = await host.GetStatusAsync();
+            status["updateRevision"] = SodaPromptHub.Updates.UpdateController.Revision;
+            status["updateAction"] = updates.ActionLabel;
             if (!exitRequested && !IsDisposed)
             {
                 await ExecuteDesktopFunctionAsync("receiveStatus", status);
@@ -317,8 +335,10 @@ internal sealed class ShellForm : Form
         return ExecuteDesktopFunctionAsync("reject", id, message);
     }
 
-    private static Dictionary<string, object?> StatusPayload(Dictionary<string, object?> status)
+    private Dictionary<string, object?> StatusPayload(Dictionary<string, object?> status)
     {
+        status["updateRevision"] = SodaPromptHub.Updates.UpdateController.Revision;
+        status["updateAction"] = updates.ActionLabel;
         return new Dictionary<string, object?> { ["status"] = status };
     }
 
@@ -372,13 +392,17 @@ internal sealed class ShellForm : Form
         }
     }
 
-    private async Task RunTrayExportDiagnosticsAsync()
+    private Task<string> ExportErrorLogAsync() => ErrorLog.ExportAsync(
+        SodaPromptHub.Updates.UpdateController.Revision, host.GetStatusAsync, updates.LastFailure,
+        host.LogsRoot);
+
+    private async Task RunTrayExportAsync(Func<Task<string>> export)
     {
         try
         {
-            _ = await host.ExportDiagnosticsAsync();
+            _ = await export();
         }
-        catch (Exception error) when (error is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             MessageBox.Show(this, error.Message, "Soda Compute Worker", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }

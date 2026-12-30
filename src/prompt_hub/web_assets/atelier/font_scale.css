@@ -1,0 +1,66 @@
+/* ── Selectable Site-Wide Font Scale (Settings -> 字号) ───────────────────── */
+html[data-theme][data-font-size="compact"] {
+  --soda-font-scale: 0.92;
+  font-size: calc(clamp(16px, min(.9091vw, 1.6162dvh), 24px) * 0.92) !important;
+}
+html[data-theme][data-font-size="standard"] {
+  --soda-font-scale: 1;
+}
+html[data-theme][data-font-size="large"] {
+  --soda-font-scale: 1.14;
+  font-size: calc(clamp(16px, min(.9091vw, 1.6162dvh), 24px) * 1.14) !important;
+}
+html[data-theme][data-font-size="xlarge"] {
+  --soda-font-scale: 1.28;
+  font-size: calc(clamp(16px, min(.9091vw, 1.6162dvh), 24px) * 1.28) !important;
+}
+html[data-theme][data-font-size="xxlarge"] {
+  --soda-font-scale: 1.42;
+  font-size: calc(clamp(16px, min(.9091vw, 1.6162dvh), 24px) * 1.42) !important;
+}
+/* Ensure px-locked creation editor & nav controls also scale smoothly with font-size */
+html[data-font-size]:not([data-font-size="standard"]) #workbenchCreation .studio-editor :is(label, input, select, textarea, button, summary, p) {
+  font-size: calc(13px * var(--soda-font-scale, 1));
+}
+html[data-font-size]:not([data-font-size="standard"]) #workbenchCreation #creationComfyFields :is(textarea, .creation-highlight-text) {
+  font-size: calc(15px * var(--soda-font-scale, 1));
+}
+html[data-font-size]:not([data-font-size="standard"]) #workbenchCreation .creation-prompt-tabs button {
+  font-size: calc(12.5px * var(--soda-font-scale, 1));
+}
+html[data-font-size]:not([data-font-size="standard"]) #workbenchCreation .creation-generate-bar button {
+  font-size: calc(14px * var(--soda-font-scale, 1));
+}
+/* Top navigation bar: cap scale smoothly so 10 horizontal items NEVER collide even at 超大 (142%) + 书卷全衬线 */
+@media (min-width: 1181px) {
+  html[data-font-size]:not([data-font-size="standard"]) .app-nav .app-brand .app-brand-name {
+    font-size: clamp(15px, 1.02rem, 18.5px) !important;
+  }
+  html[data-font-size]:not([data-font-size="standard"]) .app-nav .app-nav-items > .app-nav-button {
+    font-size: clamp(13px, 0.86rem, 16px) !important;
+  }
+  html[data-font-size]:not([data-font-size="standard"]) .app-nav .app-settings-menu > summary {
+    font-size: clamp(13px, 0.86rem, 16px) !important;
+  }
+  html[data-font-size="xlarge"] .app-nav .app-nav-items > .app-nav-button,
+  html[data-font-size="xxlarge"] .app-nav .app-nav-items > .app-nav-button {
+    padding: 6px 8px !important;
+    gap: 5px !important;
+  }
+}
+@media (max-width: 1440px) and (min-width: 861px) {
+  html[data-font-size="xlarge"] .app-nav .app-nav-items > .app-nav-button .nav-icon,
+  html[data-font-size="xxlarge"] .app-nav .app-nav-items > .app-nav-button .nav-icon,
+  html[data-font-size="xlarge"] .app-nav .app-settings-menu > summary .nav-icon,
+  html[data-font-size="xxlarge"] .app-nav .app-settings-menu > summary .nav-icon {
+    display: none !important;
+  }
+}
+
+#studioSettingsPage .studio-appearance {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+#studioSettingsPage .studio-page-heading h1 { font-size: 18px !important; font-weight: 650; }

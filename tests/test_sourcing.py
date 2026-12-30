@@ -178,7 +178,7 @@ def test_expand_sourcing_queries_returns_short_lists_and_locks(monkeypatch) -> N
 
 def test_sourcing_expand_api(settings, monkeypatch) -> None:
     monkeypatch.setattr(
-        "prompt_hub.api.expand_sourcing_queries",
+        "prompt_hub.creative_routes.expand_sourcing_queries",
         lambda **_kwargs: {"model": "local", "queries": {"scene": ["library"]}},
     )
     with TestClient(create_app(settings)) as client:

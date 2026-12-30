@@ -1,0 +1,37 @@
+
+<section class="source-center-grid" aria-label="本地提示词来源中心">
+  <details class="source-capture-panel"><summary>保存网页资料</summary>
+    <p class="section-label">保存网页资料</p>
+    <h2 class="source-center-heading">保存网上找到的<br>提示词和模型页面</h2>
+    <p class="source-center-copy">粘贴网页地址，再写一句它有什么用。系统会根据站点规则决定能否保存离线副本，同时保留原始网址。</p>
+    <div class="source-policy">
+      <div><strong>可离线缓存</strong><span>GitHub 页面、raw 文本和直链图片：保存受限副本，断网后仍可检索。</span></div>
+      <div><strong>只收藏链接</strong><span>Civitai、OpenArt、PromptHero、Promptomania：保存标题、网址和个人备注，不自动复制站点内容。</span></div>
+    </div>
+    <form class="source-capture-form" id="sourceCaptureForm">
+      <label>网页地址<input id="sourceCaptureUrl" type="url" required placeholder="https://github.com/… 或 https://civitai.com/…"></label>
+      <label>资料标题<input id="sourceCaptureTitle" maxlength="300" placeholder="例如：电影感灯光提示词 / 某个 LoRA 的 C 站页面"></label>
+      <label>我为什么保存它<textarea id="sourceCaptureNote" maxlength="6000" placeholder="记录适用模型、触发词、构图用途或实测结论"></textarea></label>
+      <div class="source-form-row">
+        <label>内容分级<select id="sourceCaptureSafety"><option value="sfw">普通</option><option value="suggestive">轻度成人向</option><option value="adult">成人向</option><option value="explicit-adult">明确成人向</option></select></label>
+        <label>许可信息<input id="sourceCaptureLicense" maxlength="160" placeholder="例如 MIT、CC-BY；不清楚可以留空"></label>
+      </div>
+      <button class="source-capture-submit" type="submit">＋ 保存这条网页资料</button>
+      <p class="source-capture-message" id="sourceCaptureMessage">保存 Civitai 等链接不会下载作品图；保存 GitHub 资料时会显示是否已经离线缓存。</p>
+    </form>
+  </details>
+  <section class="source-ledger-panel">
+    <p class="section-label">资料来源清单</p>
+    <h2 class="source-center-heading">其他资料来源</h2>
+    <p class="source-center-copy" style="color:var(--muted)">这里可以确认每个资料库何时更新、包含多少提示词和参考图，以及原始来源在哪里。</p>
+    <div class="source-ledger-summary" id="sourceLedgerSummary"></div>
+    <div class="source-ledger" id="sourceLedger"><div class="source-center-empty">正在读取本地来源…</div></div>
+  </section>
+  <details class="source-backup-panel" aria-labelledby="sourceBackupTitle"><summary>个人资料备份</summary>
+    <div class="source-backup-grid"><div><p class="section-label">个人资料维护</p><h2 class="source-center-heading" id="sourceBackupTitle">完整备份与自动校验</h2><p>备份项目、数据集、审核记录、资料来源和索引数据库。公共 Git 仓库、大模型权重与可重建缩略图不重复复制。</p><div class="source-ledger-summary" id="sourceBackupSummary"><span>正在估算资料大小…</span></div></div><div class="source-backup-actions"><label>备份到新目录（留空使用默认位置）<input id="sourceBackupDestination" placeholder="例如 D:\PromptHub-Backups\2026-09-14"></label><button class="source-capture-submit" id="sourceBackupStart" type="button">建立完整备份</button><button class="source-delete-btn" id="sourceBackupCancel" type="button" hidden>取消备份</button><progress id="sourceBackupProgress" hidden></progress><p class="source-backup-message" id="sourceBackupMessage" role="status" aria-live="polite">正在读取备份状态…</p></div></div>
+  </details>
+  <section class="source-capture-list-panel">
+    <p class="section-label">已经保存的网页资料</p>
+    <div class="source-capture-list" id="sourceCaptureList"><div class="source-center-empty">正在读取网页资料…</div></div>
+  </section>
+</section>

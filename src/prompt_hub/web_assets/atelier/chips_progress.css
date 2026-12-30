@@ -1,0 +1,446 @@
+/* --- Role 1: Grouped Filter / Option Chips -> Crisp 4px Toggle Button w/ Dot --- */
+.lora-checks,
+.lora-chip-group,
+.studio-checks,
+.tagger-graph-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lora-chip-group > strong {
+  flex: 1 0 100%;
+  margin: 4px 0 2px !important;
+  color: var(--muted) !important;
+  font-size: 0.75rem !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.03em;
+}
+.lora-checks label,
+.lora-chip-group label,
+.studio-checks label,
+.studio-workflow-binding-option,
+.tagger-canvas-toolbar label,
+.tagger-graph-filters label,
+label.nai-check,
+label.dataset-inline-check {
+  position: relative;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  margin: 0 !important;
+  padding: 4px 9px !important;
+  border-radius: 4px !important;
+  border: 1px solid var(--border-subtle) !important;
+  background: var(--bg-surface) !important;
+  color: var(--text-secondary) !important;
+  font-size: 0.8rem !important;
+  font-weight: 500 !important;
+  line-height: 1.3 !important;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+.lora-checks label::before,
+.lora-chip-group label::before,
+.studio-checks label::before,
+.studio-workflow-binding-option::before,
+.tagger-canvas-toolbar label::before,
+.tagger-graph-filters label::before,
+label.nai-check::before,
+label.dataset-inline-check::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 999px;
+  border: 1.5px solid var(--muted, #7a7d72);
+  background: transparent;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.lora-checks label > input[type="checkbox"],
+.lora-chip-group label > input[type="checkbox"],
+.studio-checks label > input[type="checkbox"],
+.studio-workflow-binding-option > input[type="checkbox"],
+.tagger-canvas-toolbar label > input[type="checkbox"],
+.tagger-graph-filters label > input[type="checkbox"],
+label.nai-check > input[type="checkbox"],
+label.dataset-inline-check > input[type="checkbox"] {
+  position: absolute !important;
+  opacity: 0 !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  pointer-events: none;
+}
+.lora-checks label:hover,
+.lora-chip-group label:hover,
+.studio-checks label:hover,
+.studio-workflow-binding-option:hover,
+.tagger-canvas-toolbar label:hover,
+.tagger-graph-filters label:hover,
+label.nai-check:hover,
+label.dataset-inline-check:hover {
+  border-color: var(--border-default) !important;
+  color: var(--text-primary) !important;
+}
+.lora-checks label:has(> input[type="checkbox"]:focus-visible),
+.lora-chip-group label:has(> input[type="checkbox"]:focus-visible),
+.studio-checks label:has(> input[type="checkbox"]:focus-visible),
+.studio-workflow-binding-option:has(> input[type="checkbox"]:focus-visible),
+.tagger-canvas-toolbar label:has(> input[type="checkbox"]:focus-visible),
+.tagger-graph-filters label:has(> input[type="checkbox"]:focus-visible),
+label.nai-check:has(> input[type="checkbox"]:focus-visible),
+label.dataset-inline-check:has(> input[type="checkbox"]:focus-visible) {
+  box-shadow: 0 0 0 2px rgba(215, 228, 85, 0.35);
+}
+.lora-checks label:has(> input[type="checkbox"]:checked),
+.lora-chip-group label:has(> input[type="checkbox"]:checked),
+.studio-checks label:has(> input[type="checkbox"]:checked),
+.studio-workflow-binding-option:has(> input[type="checkbox"]:checked),
+.tagger-canvas-toolbar label:has(> input[type="checkbox"]:checked),
+.tagger-graph-filters label:has(> input[type="checkbox"]:checked),
+label.nai-check:has(> input[type="checkbox"]:checked),
+label.dataset-inline-check:has(> input[type="checkbox"]:checked) {
+  border-color: rgba(215, 228, 85, 0.62) !important;
+  background: rgba(215, 228, 85, 0.13) !important;
+  color: #eef3b2 !important;
+  font-weight: 600 !important;
+}
+.lora-checks label:has(> input[type="checkbox"]:checked)::before,
+.lora-chip-group label:has(> input[type="checkbox"]:checked)::before,
+.studio-checks label:has(> input[type="checkbox"]:checked)::before,
+.studio-workflow-binding-option:has(> input[type="checkbox"]:checked)::before,
+.tagger-canvas-toolbar label:has(> input[type="checkbox"]:checked)::before,
+.tagger-graph-filters label:has(> input[type="checkbox"]:checked)::before,
+label.nai-check:has(> input[type="checkbox"]:checked)::before,
+label.dataset-inline-check:has(> input[type="checkbox"]:checked)::before {
+  border-color: var(--acid, #d7e455);
+  background: var(--acid, #d7e455);
+  box-shadow: 0 0 6px rgba(215, 228, 85, 0.45);
+}
+.lora-checks label:has(> input[type="checkbox"]:disabled),
+label.nai-check:has(> input[type="checkbox"]:disabled) {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+[data-theme="light"] .lora-checks label:has(> input[type="checkbox"]:checked),
+[data-theme="light"] .lora-chip-group label:has(> input[type="checkbox"]:checked),
+[data-theme="light"] .studio-checks label:has(> input[type="checkbox"]:checked),
+[data-theme="light"] .studio-workflow-binding-option:has(> input[type="checkbox"]:checked),
+[data-theme="light"] .tagger-canvas-toolbar label:has(> input[type="checkbox"]:checked),
+[data-theme="light"] .tagger-graph-filters label:has(> input[type="checkbox"]:checked),
+[data-theme="light"] label.nai-check:has(> input[type="checkbox"]:checked),
+[data-theme="light"] label.dataset-inline-check:has(> input[type="checkbox"]:checked) {
+  border-color: rgba(28, 30, 24, 0.62) !important;
+  background: rgba(28, 30, 24, 0.08) !important;
+  color: #1c1e18 !important;
+}
+[data-theme="light"] .lora-checks label:has(> input[type="checkbox"]:checked)::before,
+[data-theme="light"] .lora-chip-group label:has(> input[type="checkbox"]:checked)::before,
+[data-theme="light"] .studio-checks label:has(> input[type="checkbox"]:checked)::before,
+[data-theme="light"] .studio-workflow-binding-option:has(> input[type="checkbox"]:checked)::before,
+[data-theme="light"] .tagger-canvas-toolbar label:has(> input[type="checkbox"]:checked)::before,
+[data-theme="light"] .tagger-graph-filters label:has(> input[type="checkbox"]:checked)::before,
+[data-theme="light"] label.nai-check:has(> input[type="checkbox"]:checked)::before,
+[data-theme="light"] label.dataset-inline-check:has(> input[type="checkbox"]:checked)::before {
+  border-color: #1c1e18;
+  background: #1c1e18;
+  box-shadow: none;
+}
+
+/* Global unified progress bar polish (no mismatched pink/salmon native bars) */
+progress {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-surface);
+  accent-color: var(--acid);
+}
+progress::-webkit-progress-bar {
+  background: var(--bg-surface);
+  border-radius: 999px;
+}
+progress::-webkit-progress-value {
+  background: var(--acid);
+  border-radius: 999px;
+  transition: width 220ms ease-out;
+}
+progress::-moz-progress-bar {
+  background: var(--acid);
+  border-radius: 999px;
+}
+#visualJob,
+#visualDownloadJob {
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: var(--radius-sm) !important;
+  background: var(--bg-panel) !important;
+  padding: 10px 12px !important;
+  gap: 8px !important;
+}
+#visualJob progress,
+#visualDownloadJob progress {
+  display: none !important;
+}
+
+.soda-activity-dock {
+  position: fixed !important;
+  top: auto !important;
+  left: auto !important;
+  right: 20px !important;
+  bottom: 20px !important;
+  z-index: 90;
+  width: min(380px, calc(100vw - 28px));
+  height: auto !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  display: flex !important;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  pointer-events: none;
+}
+.soda-activity-dock[hidden] { display: none !important; }
+.soda-activity-dock > * { pointer-events: auto; }
+.activity-dock-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  cursor: pointer;
+}
+.activity-dock-pill:hover {
+  border-color: var(--accent-citrus-border);
+}
+.activity-dock-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.soda-activity-dock[data-state="running"] .activity-dock-icon {
+  border: 2px solid var(--accent-citrus-soft);
+  border-top-color: var(--acid);
+  animation: sodaActivitySpin 0.85s linear infinite;
+}
+.soda-activity-dock[data-state="completed"] .activity-dock-icon {
+  background: var(--acid);
+  color: var(--on-acid);
+}
+.soda-activity-dock[data-state="failed"] .activity-dock-icon {
+  background: var(--accent-primary);
+  color: #fff8eb;
+}
+.activity-dock-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.activity-dock-copy strong {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.activity-dock-copy small {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.activity-dock-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-citrus-border);
+  background: var(--accent-citrus-soft);
+  color: var(--text-primary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.activity-dock-toggle,
+.activity-dock-dismiss {
+  flex: none;
+  width: 26px;
+  min-height: 26px !important;
+  padding: 0 !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  font-size: 0.875rem !important;
+}
+.activity-dock-toggle:hover,
+.activity-dock-dismiss:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary) !important;
+}
+.activity-dock-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+.activity-dock-bar > span,
+.activity-item-bar > span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-citrus), #eef58c);
+  transition: width 220ms ease;
+}
+.soda-activity-dock[data-state="failed"] .activity-dock-bar > span,
+.activity-item.is-failed .activity-item-bar > span {
+  background: var(--accent-primary);
+}
+.activity-dock-bar > span.is-indeterminate,
+.activity-item-bar > span.is-indeterminate {
+  animation: sodaActivityFlow 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.activity-dock-drawer {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.activity-dock-drawer[hidden] { display: none !important; }
+.activity-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.activity-drawer-head strong {
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.activity-drawer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.activity-drawer-btn {
+  min-height: 24px !important;
+  padding: 2px 8px !important;
+  font-size: 0.75rem !important;
+  border: 1px solid var(--border-subtle) !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+}
+.activity-drawer-btn:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary) !important;
+}
+.activity-error-export:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 14px;
+  gap: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: .75rem;
+  color: var(--text-secondary);
+}
+.activity-error-export .activity-drawer-btn { color: var(--text-primary) !important; }
+.activity-drawer-list {
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+  scrollbar-width: thin;
+}
+.activity-item {
+  padding: 9px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  display: grid;
+  gap: 5px;
+}
+.activity-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.activity-item-head strong {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.activity-item-tag {
+  flex: none;
+  font-size: 0.72rem;
+  font-family: var(--font-code);
+  color: var(--text-secondary);
+}
+.activity-item-cancel {
+  flex: none;
+  min-height: 22px !important;
+  padding: 1px 7px !important;
+  font-size: 0.72rem !important;
+}
+.activity-item p {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.activity-item-bar {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .soda-activity-dock[data-state="running"] .activity-dock-icon,
+  .activity-dock-bar > span.is-indeterminate,
+  .activity-item-bar > span.is-indeterminate {
+    animation: none;
+  }
+}
+
+/* Dialogs & Modals */
+dialog {
+  border: 1px solid var(--border-default) !important;
+  border-radius: var(--radius-lg) !important;
+  background: var(--bg-elevated) !important;
+  color: var(--text-primary) !important;
+  box-shadow: var(--shadow-lg) !important;
+}
+dialog::backdrop {
+  background: rgba(12, 14, 10, 0.65) !important;
+  backdrop-filter: blur(3px);
+}

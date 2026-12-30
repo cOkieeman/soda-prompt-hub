@@ -263,3 +263,17 @@ def test_catalog_mounts_on_comfy_and_saves_only_enabled_triggers(hub):
     recipe = client.get("/api/studio/projects/" + project).json()["project"]["studio"]
     assert recipe["backend"] == "comfyui"
     assert recipe["loras"][0]["active_triggers"] == ["first"]
+
+
+def test_local_device_page_initializes_and_refreshes_without_legacy_guide(hub):
+    page, _, calls, _ = hub
+    page.goto("http://localhost/?view=remote&tab=tasks")
+    page.locator("#remoteNodeGrid [data-remote-node]").first.wait_for()
+    page.wait_for_function(
+        """() => document.querySelector("#remoteTaskSummary").textContent.includes("历史记录")"""
+    )
+    assert page.locator("#remotePage").get_attribute("data-usage-mode") == "windows_local"
+    assert "本机 Windows" in page.locator("#remoteNodeGrid").inner_text()
+    assert ("GET", "/api/remote-nodes") in calls
+    page.locator("#remoteTaskRefresh").click()
+    assert "读取失败" not in page.locator("#remoteTaskSummary").inner_text()

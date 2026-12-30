@@ -1,14 +1,14 @@
 # 商业分发与安装说明
 
-Windows 请从 [Windows 1.4.0 修订 5](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0-windows-r5) 下载，核对[Windows 安装包校验值](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.0-windows-r5/Soda-Windows-1.4.0.5-Setup-SHA256SUMS.txt)。[其他平台](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)的软件和校验值保留在原发行页。
+Windows 请从 [Windows 1.4.1](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.1) 下载，核对[Windows 安装包校验值](https://github.com/cOkieeman/soda-prompt-hub/releases/download/v1.4.1/SHA256SUMS.txt)。[其他平台](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)的软件和校验值保留在原发行页。
 
 | 我用的设备 | 下载哪个文件 |
 | --- | --- |
-| Windows 10／11 x64 单机 | `Soda-Prompt-Hub-Desktop-1.4.0.5-Setup.exe` |
+| Windows 10／11 x64 单机 | `Soda-Prompt-Hub-Desktop-1.4.1-Setup.exe` |
 | Apple Silicon Mac | `Soda-Prompt-Hub-1.4.0-macOS-arm64.dmg` |
-| 另一台负责计算的 Windows x64 电脑 | `Soda-Compute-Worker-1.4.0.5-Setup.exe` |
+| 另一台负责计算的 Windows x64 电脑 | `Soda-Compute-Worker-1.4.1-Setup.exe` |
 | Linux x86_64 | [实验性源码包](linux/INSTALL.md) `soda-prompt-hub-linux-x86_64-1.4.0-20261227.tar.gz` |
-| 需要源码和构建脚本 | `Soda-Prompt-Hub-Source-1.4.0.zip` |
+| 需要源码和构建脚本 | `Soda-Prompt-Hub-Source-1.4.1.zip` |
 
 Windows 单机版管理本机 Core 和 Worker，无需配置共享目录。如果是用 Mac 管理另一台 Windows，就在 Windows 那台电脑上安装独立 Worker 并配置共享，两边保持同一个发行版本。
 

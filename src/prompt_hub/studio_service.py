@@ -14,7 +14,7 @@ from urllib.request import Request
 
 from PIL import Image
 
-from prompt_hub.dataset_workspace import _near_duplicate_groups, _phash
+from prompt_hub.dataset_scan import _near_duplicate_groups, _phash
 from prompt_hub.studio_export import native_moss_export
 from prompt_hub.studio_outputs import ComfyImage, collect_comfy_images
 from prompt_hub.studio_prompts import prepare_batch

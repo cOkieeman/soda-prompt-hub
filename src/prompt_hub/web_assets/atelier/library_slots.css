@@ -1,0 +1,236 @@
+/* Prompt Library Slot Occupancy Board (NAI-Launcher inspired clear slot state) */
+.library-selection-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.library-selection-head h2 {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  font-size: 0.95rem !important;
+  font-weight: 600 !important;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.library-selection-head #librarySelectionCount {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.library-clear-btn {
+  min-height: 26px !important;
+  padding: 2px 8px !important;
+  font-size: 0.78rem !important;
+  border: 1px solid var(--border-subtle) !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+}
+.library-clear-btn:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary) !important;
+}
+.library-slot-board {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.library-slot-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  padding: 9px 10px;
+  display: grid;
+  gap: 7px;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.library-slot-card.is-occupied {
+  border-color: var(--accent-citrus-border);
+  box-shadow: inset 2.5px 0 var(--accent-citrus);
+  background: var(--bg-selected);
+}
+.library-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.library-slot-head strong {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.library-slot-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-field);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.library-slot-badge.is-occupied {
+  border-color: var(--accent-citrus-border);
+  background: var(--accent-citrus-soft);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.library-slot-body {
+  display: grid;
+  gap: 6px;
+}
+.library-slot-empty {
+  margin: 0 !important;
+  padding: 6px 8px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-xs);
+  font-size: 0.78rem !important;
+  line-height: 1.45;
+  color: var(--text-muted) !important;
+}
+.library-slot-card .library-selection-row {
+  display: grid !important;
+  grid-template-columns: 24px minmax(0, 1fr) !important;
+  gap: 8px !important;
+  align-items: start !important;
+  padding: 7px 8px !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: var(--radius-xs);
+  background: var(--bg-panel);
+}
+.library-slot-card .library-selection-row.is-muted {
+  opacity: 0.56;
+}
+.library-slot-toggle {
+  width: 24px !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--border-default) !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  font-size: 0.78rem !important;
+  display: inline-grid;
+  place-items: center;
+  margin-top: 1px;
+}
+.library-slot-toggle[aria-pressed="true"] {
+  background: var(--acid) !important;
+  color: var(--on-acid) !important;
+  border-color: var(--acid) !important;
+  font-weight: 700;
+}
+.library-selection-meta {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.library-selection-title {
+  font-size: 0.84rem;
+  font-weight: 550;
+  color: var(--text-primary);
+  line-height: 1.38;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.library-selection-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.library-selection-controls .library-slot-move {
+  width: auto !important;
+  min-height: 26px !important;
+  height: 26px !important;
+  padding: 2px 6px !important;
+  font-size: 0.75rem !important;
+}
+.library-selection-controls input[data-library-weight] {
+  width: 56px !important;
+  min-height: 26px !important;
+  height: 26px !important;
+  padding: 2px 5px !important;
+  font-size: 0.75rem !important;
+}
+.library-selection-controls button {
+  min-width: 26px !important;
+  min-height: 26px !important;
+  padding: 2px 6px !important;
+  font-size: 0.78rem !important;
+}
+.library-selection .library-compose {
+  margin-top: 10px !important;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+.library-selection .library-compose h3 {
+  font-size: 0.875rem !important;
+  margin: 0 0 6px !important;
+  color: var(--text-secondary);
+}
+
+/* Prompt Library: Source Groups + Dual-Track Switcher + Compact Negative Slot */
+#sourceQuickFilters .source-group-heading {
+  margin: 10px 0 4px;
+  padding: 6px 8px 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border-subtle);
+}
+.library-track-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-field);
+}
+.library-track-switch button {
+  min-height: 32px !important;
+  padding: 4px 8px !important;
+  border: 0 !important;
+  border-radius: var(--radius-xs) !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  font-size: 0.8125rem !important;
+  font-weight: 550;
+}
+.library-track-switch button[aria-selected="true"] {
+  background: var(--acid) !important;
+  color: var(--on-acid) !important;
+  font-weight: 650;
+}
+.library-add-char-btn {
+  width: 100%;
+  min-height: 32px !important;
+  margin: -4px 0 12px !important;
+  border: 1px dashed var(--border-default) !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  font-size: 0.8125rem !important;
+}
+.library-add-char-btn:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary) !important;
+}
+.library-slot-card.is-compact-empty {
+  padding: 7px 10px;
+}
+.library-slot-card.is-compact-empty .library-slot-body { display: none; }

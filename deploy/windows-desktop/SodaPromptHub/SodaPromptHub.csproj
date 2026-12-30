@@ -9,9 +9,9 @@
     <Nullable>enable</Nullable>
     <AssemblyName>Soda Prompt Hub</AssemblyName>
     <RootNamespace>SodaPromptHub.Desktop</RootNamespace>
-    <Version>1.4.0</Version>
-    <FileVersion>1.4.0.0</FileVersion>
-    <AssemblyVersion>1.4.0.0</AssemblyVersion>
+    <Version>1.4.1</Version>
+    <FileVersion>1.4.1.0</FileVersion>
+    <AssemblyVersion>1.4.1.0</AssemblyVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\..\desktop-ui\app-icon.ico</ApplicationIcon>
   </PropertyGroup>
@@ -22,6 +22,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\windows-shell\Updates\*.cs" Link="Updates\%(Filename)%(Extension)" />
+    <Content Include="..\..\windows-shell\Updates\apply.py;..\..\windows-shell\Updates\revision.txt">
+      <Link>updates\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <EmbeddedResource Include="..\..\desktop-ui\app-icon.ico" LogicalName="PromptHub.AppIcon" />
   </ItemGroup>
@@ -29,6 +37,7 @@
   <ItemGroup>
     <Compile Include="..\..\windows-shell\SodaComputeWorker\BrandIcon.cs" Link="Shared\BrandIcon.cs" />
     <Compile Include="..\..\windows-shell\SodaComputeWorker\DiagnosticBundle.cs" Link="Shared\DiagnosticBundle.cs" />
+    <Compile Include="..\..\windows-shell\SodaComputeWorker\ErrorLog.cs" Link="Shared\ErrorLog.cs" />
     <Compile Include="..\..\windows-shell\SodaComputeWorker\WorkerHost.cs" Link="Shared\WorkerHost.cs" />
   </ItemGroup>
 

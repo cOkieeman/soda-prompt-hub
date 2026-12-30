@@ -1,12 +1,8 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
+const read = require("./web-assets.cjs");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function read(name) {
-  return fs.readFileSync(path.join(__dirname, "../src/prompt_hub/web_assets", name), "utf8");
-}
 
 class Element {
   constructor(text = "", value = "") {

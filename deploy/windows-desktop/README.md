@@ -4,7 +4,7 @@
 在同一台Windows上管理Prompt Hub Core，默认自动准备并启动本机Compute Worker。用户可手动停止本机Worker，
 但不需要再开独立的Soda Compute Worker，也不经过SMB配对。
 
-普通用户从 [Windows 1.4.0 修订 5](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0-windows-r5)下载 `Soda-Prompt-Hub-Desktop-1.4.0.5-Setup.exe`。安装步骤见[快速开始](../../docs/QUICK_START.md)，下方构建命令供维护人员使用。
+普通用户从 [Windows 1.4.1](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.1)下载 `Soda-Prompt-Hub-Desktop-1.4.1-Setup.exe`。安装步骤见[快速开始](../../docs/QUICK_START.md)，下方构建命令供维护人员使用。
 
 ## 产品行为
 

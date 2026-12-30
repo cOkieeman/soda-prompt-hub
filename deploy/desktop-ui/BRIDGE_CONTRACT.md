@@ -37,8 +37,10 @@ window.SodaDesktop.receiveStatus(status)
 | `restartCore` | `{}` | `{ status }` | 重启当前宿主持有的 Core |
 | `retryCore` | `{}` | `{ status }` | 从错误状态重新检查并启动 Core |
 | `openLogs` | `{}` | `{ status }` | 用系统文件管理器打开日志目录 |
+| `exportErrorLog` | `{}` | `{ message }` | Windows 本地导出近期错误摘要 TXT 并选中文件。只读已知日志，调用方不能传入路径 |
 | `exportDiagnostics` | `{}` | `{ path, message }` | Windows 导出白名单状态、发布元数据与脱敏日志尾部，明确排除配置、数据库、任务和素材 |
 | `openDataFolder` | `{}` | `{ status }` | 打开现有用户资料根目录，不创建或迁移数据 |
+| `checkProgramUpdate` | `{}` | `{}` | Windows 启动器检查签名更新并弹出原生确认框，不接收下载地址或本地路径 |
 | `hideWindow` | `{}` | `{ status }` | 收起启动器窗口，后台服务继续运行 |
 | `stopServiceAndQuit` | `{}` | `{ status }` | Mac先确认请求，再异步安全停Core并退出；回执不等于已停服 |
 | `toggleLocalWorker` | `{}` | `{ status }` | Windows Desktop切换本机Worker；不是启动独立Worker控制台 |
@@ -60,7 +62,7 @@ window.SodaDesktop.receiveStatus(status)
 - 三端共有：`getStatus`、`openLogs`、`openDataFolder`、`hideWindow`。
 - Mac与Windows Desktop：`openWorkspace`、`retryCore`、`restartCore`。
 - 仅Mac：`checkConnection`、`reconnectDevice`、`openDeviceSettings`、`stopServiceAndQuit`。
-- 两个Windows宿主：`exportDiagnostics`、`openConfig`、`getWorkerConfig`、`chooseFolder`、`saveWorkerConfig`。
+- 两个Windows宿主：`exportErrorLog`、`exportDiagnostics`、`openConfig`、`getWorkerConfig`、`chooseFolder`、`saveWorkerConfig`。
 - 仅Windows Desktop：`toggleLocalWorker`；使用独立的Desktop Worker配置目录。
 - 仅独立Worker：`startWorker`、`stopWorker`、`selfTestWorker`、`getPairingInfo`、`openShareFolder`、`copyPairingAddress`。
 

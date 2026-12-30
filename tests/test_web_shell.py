@@ -1,16 +1,18 @@
 import re
 from importlib.resources import files
+from pathlib import Path
 
 from prompt_hub.remote_web import REMOTE_STYLES
 from prompt_hub.web import INDEX_HTML, render_index_html
+from prompt_hub.web_resources import read_web_asset
 
 
 def test_web_shell_assembles_packaged_assets() -> None:
     asset_root = files("prompt_hub").joinpath("web_assets")
     template = asset_root.joinpath("index.html").read_text(encoding="utf-8")
     styles = asset_root.joinpath("base.css").read_text(encoding="utf-8")
-    script = asset_root.joinpath("base.js").read_text(encoding="utf-8")
-    i18n_script = asset_root.joinpath("i18n.js").read_text(encoding="utf-8")
+    script = read_web_asset("base.js")
+    i18n_script = read_web_asset("i18n.js")
 
     assert "__PROMPT_HUB_BASE_STYLES__" in template
     assert "__PROMPT_HUB_BASE_SCRIPT__" in template
@@ -23,7 +25,7 @@ def test_web_shell_assembles_packaged_assets() -> None:
     assert i18n_script in INDEX_HTML
 
     creative_styles = asset_root.joinpath("creative.css").read_text(encoding="utf-8")
-    creative_script = asset_root.joinpath("creative.js").read_text(encoding="utf-8")
+    creative_script = read_web_asset("creative.js")
     assert creative_styles in INDEX_HTML
     assert (
         re.sub(r"<button\b(?![^>]*\btype\s*=)", '<button type="button"', creative_script)
@@ -124,3 +126,38 @@ def test_pr11_dataset_copy_has_three_language_entries() -> None:
     assert '"图片类型": "Image Type"' in INDEX_HTML
     assert '"二次元与插画": "Anime & Illustration"' in INDEX_HTML
     assert '"真人与摄影": "People & Photography"' in INDEX_HTML
+
+
+def test_ordered_web_parts_are_complete_and_included_once() -> None:
+    assets = Path(__file__).resolve().parents[1] / "src/prompt_hub/web_assets"
+    parts = {p.relative_to(assets).as_posix() for p in assets.glob("*/*") if p.is_file()}
+    references: list[str] = []
+    for entry in assets.iterdir():
+        if not entry.is_file() or entry.suffix not in {".js", ".css"}:
+            continue
+        source = entry.read_text(encoding="utf-8")
+        includes = re.findall(r"/\* @include (\S+) \*/", source)
+        if includes:
+            assert all(part.endswith(entry.suffix) for part in includes)
+            references.extend(includes)
+            assembled = read_web_asset(entry.name)
+            assert "/* @include " not in assembled
+            # The shell supplies a default type for legacy action buttons.
+            rendered = re.sub(r"<button\b(?![^>]*\btype\s*=)", '<button type="button"', assembled)
+            assert rendered in INDEX_HTML, entry.name
+    assert sorted(references) == sorted(parts)
+    assert "/* @include " not in INDEX_HTML
+    assert set(re.findall(r"__PROMPT_HUB_(\w+)__", INDEX_HTML)) == {
+        "USAGE_MODE",
+        "DEVICE_NAME_HTML",
+        "DEVICE_NAME_JSON",
+        "DATASET_PATH",
+        "MODEL_PATH",
+    }
+
+
+def test_font_scale_is_defined_once_at_its_final_cascade_position() -> None:
+    css = read_web_asset("soda_atelier.css")
+    for scale in ("compact", "standard", "large", "xlarge", "xxlarge"):
+        assert css.count(f'html[data-theme][data-font-size="{scale}"] {{') == 1
+    assert css.index(".studio-appearance") < css.index("--soda-font-scale: 1.42;")

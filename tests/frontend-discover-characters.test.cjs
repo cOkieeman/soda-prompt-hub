@@ -5,8 +5,8 @@ const {test} = require('node:test');
 const vm = require('node:vm');
 
 const source = file => readFileSync(path.join(__dirname, '../src/prompt_hub', file), 'utf8');
-const discovery = source('search_web.py');
-const searchScript = discovery.split('<script>')[1].split('</script>')[0];
+const discovery = source('web_assets/search.html');
+const searchScript = source('web_assets/search.js');
 const browser = source('web_assets/character_browser.js');
 const escapeHtml = text => String(text ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const tick = () => new Promise(resolve => setImmediate(resolve));

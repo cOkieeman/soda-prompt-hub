@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN" data-usage-mode="__PROMPT_HUB_USAGE_MODE__">
-<head>
+<head>__PROMPT_HUB_THEME__
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Soda Prompt Hub</title>
@@ -9,28 +9,10 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23171815'/%3E%3Cpath d='M12 16h40v10H12zm0 22h26v10H12z' fill='%23d84b2a'/%3E%3Ccircle cx='48' cy='43' r='7' fill='%23d7e455'/%3E%3C/svg%3E">
   <style>
 __PROMPT_HUB_BASE_STYLES__  </style>
-</head>
+__PROMPT_HUB_PAGE_STYLES__</head>
 <body>
   <div class="shell">
-    <nav class="app-nav" aria-label="主导航" data-menu-open="false">
-      <button class="app-brand" data-view="home">Soda Prompt Hub<span>本地绘图与数据集</span></button>
-      <button class="app-nav-toggle" id="appNavToggle" type="button" aria-controls="appNavItems" aria-expanded="false"><span id="appNavCurrent">当前：首页</span><small>打开菜单</small></button>
-      <div class="app-nav-items" id="appNavItems">
-        <button class="app-nav-button" data-view="creative">创作台</button>
-        <button class="app-nav-button" data-view="prompts">提示词库</button>
-        <button class="app-nav-button" data-view="discover">智能检索</button>
-        <button class="app-nav-button" data-view="comfy">出图</button>
-        <button class="app-nav-button" data-view="gallery">画廊</button>
-        <button class="app-nav-button" data-view="characters">角色库</button>
-        <button class="app-nav-button" data-view="datasets">数据集</button>
-        <button class="app-nav-button" data-view="lora">LoRA 项目</button>
-        <details class="app-settings-menu" id="appSettingsMenu"><summary>设置 ▾</summary><div class="app-settings-items">
-        <button class="app-nav-button" data-view="management">资料管理</button>
-        <button class="app-nav-button" data-view="remote">设备连接</button>
-        <button class="app-nav-button language-settings-button" id="languageSettingsToggle" type="button" aria-haspopup="dialog" aria-controls="languageSettings" aria-expanded="false">语言 ▾</button>
-        </div></details>
-      </div>
-    </nav>
+__PROMPT_HUB_NAVIGATION__
     <section class="language-settings" id="languageSettings" role="dialog" aria-labelledby="languageSettingsTitle" hidden>
       <div class="language-settings-head"><h2 id="languageSettingsTitle">语言设置</h2><button id="closeLanguageSettings" type="button" aria-label="关闭语言设置">×</button></div>
       <label class="ui-language-control"><span>界面语言</span><select id="uiLanguageSelect" aria-label="界面语言"><option value="zh-CN" data-i18n-ignore>简体中文</option><option value="zh-TW" data-i18n-ignore>繁體中文</option><option value="en" data-i18n-ignore>English</option></select></label>
@@ -103,7 +85,8 @@ __PROMPT_HUB_BASE_STYLES__  </style>
       </div>
     </section>
 
-    <section class="management-page" id="managementPage" hidden>
+__PROMPT_HUB_STUDIO_PAGES__
+    __PROMPT_HUB_PAGES__<section class="management-page" id="managementPage" hidden>
       <header class="archive-header">
         <section class="masthead">
           <div class="eyebrow">本地资料管理</div>
@@ -144,6 +127,7 @@ __PROMPT_HUB_BASE_STYLES__  </style>
         <div class="source-sync-list" id="sourceSyncList"></div>
         <p id="sourceScopeEmpty" role="status" hidden>没有符合条件的资料来源。</p>
       </section>
+__PROMPT_HUB_SOURCE_CENTER__
     </section>
 
     <div class="workspace" id="archiveWorkspace" hidden>
@@ -196,5 +180,5 @@ __PROMPT_HUB_BASE_STYLES__  </style>
 __PROMPT_HUB_I18N_SCRIPT__  </script>
   <script>
 __PROMPT_HUB_BASE_SCRIPT__  </script>
-</body>
+__PROMPT_HUB_PAGE_MODULES__</body>
 </html>

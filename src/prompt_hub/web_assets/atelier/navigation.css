@@ -1,0 +1,333 @@
+/* Keep original balanced shell width and padding */
+.shell {
+  width: min(2400px, calc(100% - clamp(28px, 4vw, 96px)));
+  margin: 0 auto;
+  padding: 12px 0 28px;
+}
+body[data-app-view="creative"] .shell { padding-bottom: 10px; }
+
+/* ── Top Application Bar (Authentic Soda Brand + Clean Studio Nav) ─────────── */
+.app-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  margin: 0 0 12px;
+  padding: 0 10px;
+  min-height: 50px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  gap: 6px;
+  align-items: center;
+}
+.app-nav .app-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 12px 6px 6px;
+  margin: 0 4px 0 0;
+  width: max-content !important;
+  min-width: max-content !important;
+  min-height: 38px;
+  border: 0;
+  border-right: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: 500 1.08rem/1.25 Georgia, "Times New Roman", serif;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+}
+.app-nav .app-brand::before { content: none; display: none; }
+.app-nav .app-brand:hover { background: var(--bg-hover); }
+.app-nav .app-brand .soda-brand-mark {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: block;
+}
+.app-nav .app-brand .app-brand-name {
+  display: inline;
+  margin: 0;
+  color: var(--text-primary);
+  font: 500 1.12rem/1.25 Georgia, "Times New Roman", serif;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+.app-nav .app-brand .app-brand-sub { display: none; }
+
+.app-nav .app-nav-items {
+  display: flex;
+  flex: 1 1 auto !important;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  background: transparent;
+  overflow: visible;
+}
+.app-nav .app-nav-items > .app-nav-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 auto !important;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 0.9rem/1.25 var(--font-ui);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.app-nav .app-nav-items > .app-nav-button .nav-icon,
+.app-nav .app-settings-menu > summary .nav-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.72;
+}
+.app-nav .app-nav-items > .app-nav-button:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.app-nav .app-nav-items > .app-nav-button:hover .nav-icon { opacity: 0.95; }
+.app-nav .app-nav-items > .app-nav-button[aria-current="page"] {
+  background: var(--bg-selected);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.app-nav .app-nav-items > .app-nav-button[aria-current="page"] .nav-icon {
+  opacity: 1;
+  color: var(--accent-citrus);
+}
+.app-nav .app-nav-items > .app-nav-button[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -7px;
+  height: 2px;
+  background: var(--accent-citrus);
+}
+
+.app-nav-layout-slot {
+  margin-left: auto !important;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto !important;
+  padding-inline: 4px;
+}
+
+.app-nav .app-settings-menu {
+  position: relative;
+  flex: 0 0 auto !important;
+}
+.app-nav .app-settings-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 0.9rem/1.25 var(--font-ui);
+  list-style: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.app-nav .app-settings-menu > summary::-webkit-details-marker { display: none; }
+.app-nav .app-settings-menu > summary:hover,
+.app-nav .app-settings-menu[open] > summary {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+html[data-theme] .app-settings-menu:has([aria-current="page"]) > summary {
+  background: var(--bg-selected);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.app-nav .app-settings-items {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 60;
+  min-width: 236px;
+  padding: 5px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+  display: grid;
+  gap: 2px;
+}
+.app-nav .app-settings-items button.app-nav-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: 500 13px/1.35 var(--font-ui);
+  letter-spacing: 0;
+  text-align: left;
+}
+.app-nav .app-settings-items button.app-nav-button:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.app-nav .app-settings-items button.app-nav-button[aria-current="page"] {
+  background: var(--bg-selected);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: inset 2px 0 var(--accent-citrus);
+}
+html[data-theme] .app-nav .app-settings-items .language-settings-button {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  margin-top: 4px;
+}
+html[data-theme] .app-nav .app-settings-items .language-settings-button:hover,
+html[data-theme] .app-nav .app-settings-items .language-settings-button[aria-expanded="true"] {
+  background: var(--bg-selected);
+  color: var(--text-primary);
+  border-color: var(--accent-citrus-border);
+}
+.app-nav .app-settings-items .app-theme-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  margin: 2px 0;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font: 500 13px/1.3 var(--font-ui);
+}
+.app-nav .app-settings-items .app-font-control {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 2px;
+}
+.app-nav .app-settings-items .app-size-control {
+  border-top: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-top: 0;
+  padding-top: 2px;
+}
+.app-nav .app-settings-items .app-theme-control select {
+  min-width: 7.4em;
+  width: auto;
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 0.8125rem;
+}
+
+/* Language settings popover */
+.language-settings {
+  border: 1px solid var(--border-default) !important;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated) !important;
+  color: var(--text-primary) !important;
+  box-shadow: var(--shadow-lg) !important;
+  padding: 16px;
+}
+.language-settings .tag-language-button {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+}
+.language-settings .tag-language-button:hover { background: var(--bg-hover); }
+
+/* Responsive nav: stay sleek single-row down to 860px (half-screen desktop!) */
+@media (min-width: 861px) {
+  .app-nav { display: flex !important; align-items: center; }
+  .app-nav .app-nav-toggle { display: none !important; }
+  .app-nav .app-nav-items { display: flex !important; flex: 1; min-width: 0; align-items: center; }
+}
+@media (max-width: 1340px) and (min-width: 861px) {
+  .app-nav { padding: 0 10px !important; gap: 2px !important; }
+  .app-nav .app-brand { padding: 6px 10px 6px 4px !important; gap: 6px !important; }
+  .app-nav .app-brand-name { font-size: 0.92rem !important; white-space: nowrap; }
+  .app-nav .app-nav-items { gap: 1px !important; }
+  .app-nav .app-nav-items > .app-nav-button { padding: 6px 7px !important; font-size: 0.82rem !important; gap: 4px !important; white-space: nowrap; }
+  .app-nav .app-nav-items > .app-nav-button .nav-icon { width: 14px; height: 14px; }
+  .app-nav .app-settings-menu > summary { padding: 6px 8px !important; font-size: 0.82rem !important; }
+}
+@media (max-width: 1180px) and (min-width: 861px) {
+  .app-nav .app-brand-name { font-size: clamp(13px, 0.84rem, 15px) !important; }
+  .app-nav .app-nav-items > .app-nav-button .nav-icon,
+  .app-nav .app-settings-menu > summary .nav-icon { display: none !important; }
+  .app-nav .app-nav-items > .app-nav-button { padding: 6px 6px !important; font-size: clamp(12.5px, 0.8rem, 14.5px) !important; }
+  .app-nav .app-settings-menu > summary { padding: 6px 7px !important; font-size: clamp(12.5px, 0.8rem, 14.5px) !important; }
+  #sodaLayoutBar[data-docked="nav"] button { width: 28px !important; height: 28px !important; }
+}
+@media (max-width: 1080px) and (min-width: 861px) {
+  html[data-font-size="xlarge"] .app-nav .app-brand-name,
+  html[data-font-size="xxlarge"] .app-nav .app-brand-name { display: none !important; }
+}
+@media (max-width: 980px) and (min-width: 861px) {
+  .app-nav .app-brand-name { display: none !important; }
+  .app-nav .app-brand { padding: 6px 8px 6px 2px !important; }
+}
+@media (max-width: 860px) {
+  .app-nav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 6px 12px;
+  }
+  .app-nav .app-brand { border-right: 0; }
+  .app-nav .app-nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px 12px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+  }
+  .app-nav .app-nav-toggle span { font-size: 0.875rem; font-weight: 600; }
+  .app-nav .app-nav-toggle small { font-size: 0.8125rem; color: var(--text-secondary); margin: 0; }
+  .app-nav .app-nav-items {
+    display: none;
+    grid-column: 1 / -1;
+    width: 100%;
+    padding: 8px 0 4px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .app-nav[data-menu-open="true"] .app-nav-items { display: grid; }
+  .app-nav .app-nav-items > .app-nav-button[aria-current="page"]::after { display: none; }
+  .app-nav-layout-slot { grid-column: 1 / -1; margin-left: 0; justify-content: flex-start; }
+  .app-nav .app-settings-menu { grid-column: 1 / -1; }
+  .app-nav .app-settings-items { position: static; box-shadow: none; margin-top: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .app-nav .app-nav-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app-nav .app-settings-items { grid-template-columns: minmax(0, 1fr); }
+}

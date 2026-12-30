@@ -81,7 +81,7 @@ def worker_compatibility(worker_status: dict[str, Any] | None) -> dict[str, Any]
             **base,
             "state": "not_checked",
             "compatible": False,
-            "message": "Windows Worker 尚未运行自检。",
+            "message": "等待 Worker 自动报告版本和清单信息。",
         }
     if protocol_version != COMPUTE_PROTOCOL_VERSION:
         return {

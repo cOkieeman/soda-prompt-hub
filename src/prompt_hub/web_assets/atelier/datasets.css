@@ -1,0 +1,95 @@
+/* Datasets, Tagger, LoRA */
+#workbenchDatasets,
+#workbenchTaggerProjects,
+#workbenchPage .wf-columns {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+#workbenchDatasets > .workbench-heading,
+#workbenchTaggerProjects > .workbench-heading { margin-bottom: 10px; }
+#workbenchDatasets > .workbench-heading h1,
+#workbenchTaggerProjects > .workbench-heading h1 { font-size: 1.25rem; font-weight: 650; }
+#workbenchPage .wf-columns .dataset-project-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+#workbenchPage .wf-columns .dataset-project-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+#workbenchPage .wf-columns .dataset-project-search output {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.workbench-dataset-row {
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: var(--radius-sm);
+  margin-bottom: 8px;
+  background: var(--bg-panel) !important;
+}
+#workbenchPage .wf-columns .workbench-dataset-row.wf-selected {
+  background: var(--bg-selected) !important;
+  border-color: var(--accent-citrus-border) !important;
+  box-shadow: inset 2.5px 0 var(--accent-citrus) !important;
+}
+#workbenchPage .wf-rail button[aria-pressed="true"] {
+  box-shadow: inset 2.5px 0 var(--accent-citrus) !important;
+}
+
+/* Datasets detail view: compact single bar + full-height 3 columns */
+#workbenchPage[data-dataset-open="true"] #workbenchDatasetTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 0 0 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+#workbenchPage[data-dataset-open="true"] #workbenchDatasetTools .workbench-switches {
+  margin: 0;
+  gap: 2px;
+  background: var(--bg-field);
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+#workbenchPage[data-dataset-open="true"] #workbenchDatasetTools .workbench-switches button {
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 0;
+  background: transparent;
+}
+#workbenchPage[data-dataset-open="true"] #workbenchDatasetTools .workbench-switches button[aria-pressed="true"] {
+  background: var(--acid) !important;
+  color: var(--on-acid) !important;
+  box-shadow: none !important;
+}
+#workbenchPage[data-dataset-open="true"] #workbenchDatasetHost .studio-page {
+  padding: 0;
+  background: transparent;
+}
+#workbenchPage[data-dataset-open="true"] #workbenchDatasetHost .studio-project-heading {
+  margin: 0 0 6px;
+  padding: 2px 0 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+#workbenchPage[data-dataset-open="true"] #workbenchDatasetHost .studio-section-heading {
+  margin: 0 0 8px;
+  padding: 0;
+}
+#workbenchPage[data-dataset-open="true"] #workbenchDatasetHost .wf-grid {
+  min-height: calc(100dvh - 210px);
+  align-items: stretch;
+}
+#workbenchPage[data-dataset-open="true"] #workbenchDatasetHost .wf-columns > .wf-rail {
+  max-height: calc(100dvh - 210px);
+  min-height: calc(100dvh - 210px);
+}

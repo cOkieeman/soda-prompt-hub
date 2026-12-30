@@ -1,0 +1,199 @@
+/* ============================================================================
+   Soda Prompt Hub — Restrained Editorial Studio Refinement
+   Preserves Soda's authentic warm charcoal-olive (#1b1d19), cream ink (#e8e5d9),
+   warm paper light mode (#f3f0e6), restrained acid-yellow (#d7e455) & brick-red
+   (#9a321f) brand identity — refined proportions, crisp architectural lines,
+   redesigned Agent ergonomics, and zero generic rounded SaaS card look.
+   ============================================================================ */
+
+:root {
+  --bg-app: #f3f0e6;
+  --bg-panel: #f7f4eb;
+  --bg-surface: #fffdf7;
+  --bg-elevated: #fffdf7;
+  --bg-field: #fffaf0;
+  --bg-hover: #eae5d7;
+  --bg-selected: #e7e1d1;
+  --bg-canvas: #e7e3d7;
+
+  --border-subtle: rgba(23, 24, 21, 0.11);
+  --border-default: rgba(23, 24, 21, 0.18);
+  --border-strong: rgba(23, 24, 21, 0.30);
+
+  --text-primary: #171815;
+  --text-secondary: #58574f;
+  --text-muted: #77756a;
+
+  --accent-primary: #9a321f;
+  --accent-primary-hover: #7c2717;
+  --accent-primary-active: #682012;
+  --accent-soft: rgba(154, 50, 31, 0.10);
+  --accent-border: rgba(154, 50, 31, 0.38);
+
+  --accent-citrus: #889614;
+  --accent-citrus-bright: #d7e455;
+  --accent-citrus-soft: rgba(215, 228, 85, 0.22);
+  --accent-citrus-border: rgba(136, 150, 20, 0.42);
+
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 5px;
+  --radius-lg: 6px;
+  --radius-pill: 999px;
+
+  --shadow-sm: none;
+  --shadow-md: 0 8px 22px rgba(23, 24, 21, 0.12);
+  --shadow-lg: 0 18px 46px rgba(23, 24, 21, 0.18);
+}
+
+html[data-theme="dark"] {
+  --bg-app: #161814;
+  --bg-panel: #1b1d19;
+  --bg-surface: #22251f;
+  --bg-elevated: #252822;
+  --bg-field: #151713;
+  --bg-hover: #2a2e26;
+  --bg-selected: #2d3127;
+  --bg-canvas: #121410;
+
+  --border-subtle: rgba(232, 229, 217, 0.10);
+  --border-default: rgba(232, 229, 217, 0.17);
+  --border-strong: rgba(232, 229, 217, 0.28);
+
+  --text-primary: #e8e5d9;
+  --text-secondary: #b2b3a4;
+  --text-muted: #848679;
+
+  --accent-primary: #9a321f;
+  --accent-primary-hover: #b33c26;
+  --accent-primary-active: #822818;
+  --accent-soft: rgba(154, 50, 31, 0.18);
+  --accent-border: rgba(228, 163, 140, 0.42);
+
+  --accent-citrus: #d7e455;
+  --accent-citrus-bright: #d7e455;
+  --accent-citrus-soft: rgba(215, 228, 85, 0.12);
+  --accent-citrus-border: rgba(215, 228, 85, 0.40);
+
+  --shadow-sm: none;
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 20px 52px rgba(0, 0, 0, 0.50);
+}
+
+/* ── Global Canvas & Browser Surfaces ──────────────────────────────────────── */
+html[data-theme] {
+  background: var(--bg-app);
+  scroll-behavior: auto;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  --font-editorial: Georgia, Cambria, "Noto Serif SC", "Songti SC", serif;
+}
+
+/* ── Selectable Site-Wide Typography Presets (Settings -> 字体) ─────────────── */
+html[data-font-style="editorial"] {
+  --font-ui: "Inter", "Noto Sans SC", "Segoe UI", "PingFang SC", sans-serif;
+  --font-editorial: "Anthropic Serif Web Text", "Anthropic Serif Web", "Noto Serif SC", "Songti SC", Georgia, serif;
+  --font-code: "Cascadia Code", Consolas, "Noto Sans SC", monospace;
+}
+html[data-font-style="editorial"] :is(
+  h1, h2,
+  .app-brand-name,
+  #galleryDetailDialog .gallery-detail-head h2,
+  #remotePreviewDialog .remote-preview-dialog-head h3,
+  .lora-project-head h2,
+  .remote-lora h2,
+  .agent-message[data-role="assistant"] .agent-message-body,
+  .agent-message[data-role="assistant"] .agent-markdown
+) {
+  font-family: var(--font-editorial) !important;
+  font-weight: 400 !important;
+  font-synthesis-weight: none;
+  letter-spacing: -0.01em;
+}
+html[data-font-style="editorial"] body {
+  letter-spacing: 0.004em;
+  line-height: 1.56;
+}
+
+html[data-font-style="serif"] {
+  --font-ui: "Anthropic Serif Web Text", "Anthropic Serif Web", "Noto Serif SC", "Songti SC", Georgia, serif;
+  --font-editorial: "Anthropic Serif Web Text", "Anthropic Serif Web", "Noto Serif SC", "Songti SC", Georgia, serif;
+  --font-code: "Cascadia Code", Consolas, "Noto Sans SC", monospace;
+}
+html[data-font-style="serif"] :is(h1, h2, h3, .app-brand-name, #galleryDetailDialog .gallery-detail-head h2, #remotePreviewDialog .remote-preview-dialog-head h3) {
+  font-weight: 400 !important;
+  font-synthesis-weight: none;
+}
+html[data-font-style="serif"] :is(button, select, input, .app-nav-button, .workbench-switches button) {
+  font-family: "Inter", "Noto Sans SC", "Segoe UI", sans-serif;
+}
+html[data-font-style="serif"] body {
+  line-height: 1.62;
+}
+
+html[data-font-style="modern"] {
+  --font-ui: "Inter", "Noto Sans SC", "Segoe UI", "PingFang SC", sans-serif;
+  --font-editorial: "Inter", "Noto Sans SC", "Segoe UI", "PingFang SC", sans-serif;
+  --font-code: "Cascadia Code", Consolas, "Noto Sans SC", monospace;
+}
+html[data-font-style="modern"] :is(h1, h2, h3) {
+  font-family: var(--font-ui) !important;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+html[data-font-style="system"] {
+  --font-ui: "Avenir Next", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --font-editorial: "Iowan Old Style", Georgia, "Songti SC", serif;
+  --font-code: "Cascadia Code", Consolas, monospace;
+}
+
+#studioSettingsPage .studio-appearance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+}
+#studioSettingsPage .studio-appearance label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+#studioSettingsPage .studio-appearance select {
+  min-width: 170px;
+}
+html[data-theme] body {
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  line-height: 1.5;
+  overflow-x: clip;
+}
+html[data-theme] ::selection {
+  background: var(--accent-citrus-soft);
+  color: var(--text-primary);
+}
+html[data-theme] .sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+html[data-theme] * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--studio-scroll-thumb) transparent;
+}
+html[data-theme] ::-webkit-scrollbar { width: 7px; height: 7px; }
+html[data-theme] ::-webkit-scrollbar-track { background: transparent; }
+html[data-theme] ::-webkit-scrollbar-thumb {
+  background: var(--studio-scroll-thumb);
+  border-radius: 3px;
+}
+html[data-theme] ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }

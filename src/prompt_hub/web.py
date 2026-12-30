@@ -2,6 +2,7 @@ import html
 import json
 import re
 
+from prompt_hub import __version__
 from prompt_hub.comfy_web import COMFY_HTML, COMFY_SCRIPT, COMFY_STYLES
 from prompt_hub.creative_web import CREATIVE_HTML, CREATIVE_SCRIPT, CREATIVE_STYLES
 from prompt_hub.gallery_web import GALLERY_HTML, GALLERY_SCRIPT, GALLERY_STYLES
@@ -22,200 +23,128 @@ from prompt_hub.usage_modes import LINUX_LOCAL, USAGE_MODES, platform_usage_mode
 from prompt_hub.web_resources import read_web_asset
 from prompt_hub.workspace_web import WORKSPACE_HTML, WORKSPACE_SCRIPT, WORKSPACE_STYLES
 
-INDEX_HTML = (
-    read_web_asset("index.html")
-    .replace("__PROMPT_HUB_BASE_STYLES__", read_web_asset("base.css"), 1)
-    .replace(
-        "__PROMPT_HUB_I18N_SCRIPT__",
-        read_web_asset("workbench_i18n.js")
-        + "\n"
-        + read_web_asset("studio_i18n.js")
-        + "\n"
-        + read_web_asset("i18n.js"),
-        1,
-    )
-    .replace(
-        "__PROMPT_HUB_BASE_SCRIPT__",
-        read_web_asset("navigation.js") + "\n" + read_web_asset("base.js"),
-        1,
-    )
-)
-
-navigation_start = INDEX_HTML.index('    <nav class="app-nav"')
-navigation_end = INDEX_HTML.index("    </nav>", navigation_start) + len("    </nav>")
-INDEX_HTML = (
-    INDEX_HTML[:navigation_start] + read_web_asset("studio_nav.html") + INDEX_HTML[navigation_end:]
-)
-INDEX_HTML = INDEX_HTML.replace(
-    '    <section class="management-page"',
-    read_web_asset("studio_home.html")
-    + "\n"
-    + read_web_asset("studio.html")
-    + '\n    <section class="management-page"',
-    1,
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "__PROMPT_HUB_LANDSCAPE__", read_web_asset("home_landscape.html"), 1
-)
-
-INDEX_HTML = INDEX_HTML.replace(
-    "</head>",
-    f"{CREATIVE_STYLES}{GALLERY_STYLES}{WORKSPACE_STYLES}{LORA_STYLES}{COMFY_STYLES}{SEARCH_STYLES}{REMOTE_STYLES}{SOURCE_CENTER_STYLES}</head>",
-    1,
-)
-
-INDEX_HTML = INDEX_HTML.replace(
-    '<section class="management-page" id="managementPage" hidden>',
-    f'{CREATIVE_HTML}{GALLERY_HTML}{SEARCH_HTML}{WORKSPACE_HTML}{LORA_HTML}{COMFY_HTML}{REMOTE_HTML}<section class="management-page" id="managementPage" hidden>',
-    1,
-)
-INDEX_HTML = INDEX_HTML.replace(
-    '      </section>\n    </section>\n\n    <div class="workspace" id="archiveWorkspace" hidden>',
-    f'      </section>\n{SOURCE_CENTER_HTML}\n    </section>\n\n    <div class="workspace" id="archiveWorkspace" hidden>',
-    1,
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</body>",
-    f"{OPTIONAL_MODELS_STYLES}{OPTIONAL_MODELS_HTML}{CREATIVE_SCRIPT}{GALLERY_SCRIPT}{SEARCH_SCRIPT}{WORKSPACE_SCRIPT}{LORA_SCRIPT}{COMFY_SCRIPT}{REMOTE_SCRIPT}{SOURCE_CENTER_SCRIPT}{OPTIONAL_MODELS_SCRIPT}<script>{read_web_asset('studio.js')}</script></body>",
-    1,
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</head>", f"<style>{read_web_asset('studio.css')}</style></head>", 1
-)
-INDEX_HTML = INDEX_HTML.replace("<head>", f"<head><script>{read_web_asset('theme.js')}</script>", 1)
-INDEX_HTML = INDEX_HTML.replace(
-    "</head>", f"<style>{read_web_asset('theme.css')}</style></head>", 1
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</head>", f"<style>{read_web_asset('library.css')}</style></head>", 1
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</body>",
-    "".join(
-        f"<script>{read_web_asset(name)}</script>"
-        for name in ("nai_compare.js", "nai_history.js", "nai_browser.js", "library.js")
-    )
-    + "</body>",
-    1,
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</head>", f"<style>{read_web_asset('workbench.css')}</style></head>", 1
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</body>",
-    read_web_asset("workbench.html") + f"<script>{read_web_asset('workbench.js')}</script></body>",
-    1,
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</head>", f"<style>{read_web_asset('workbench_extra.css')}</style></head>", 1
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</body>",
-    "".join(
-        f"<script>{read_web_asset(name)}</script>"
-        for name in (
-            "gallery_workbench.js",
-            "online_gallery.js",
-            "artist_gallery.js",
-            "artist_pipeline.js",
-            "prompt_review.js",
-            "agent_clients.js",
-            "agent.js",
-            "novelai.js",
-            "local_styles_settings.js",
-        )
-    )
-    + "</body>",
-    1,
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</head>",
-    f"<style>{read_web_asset('creation_canvas.css')}{read_web_asset('draw_panel.css')}</style></head>",
-    1,
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</head>", f"<style>{read_web_asset('prompt_editor.css')}</style></head>", 1
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</body>", f"<script>{read_web_asset('prompt_editor.js')}</script></body>", 1
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</body>",
-    read_web_asset("creation_canvas.html")
-    + "".join(
-        f"<script>{read_web_asset(name)}</script>"
-        for name in ("novelai_presets.js", "creation_canvas.js", "draw_panel.js")
-    )
-    + "</body>",
-    1,
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</head>", f"<style>{read_web_asset('online_gallery_viewer.css')}</style></head>", 1
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</body>", f"<script>{read_web_asset('online_gallery_viewer.js')}</script></body>", 1
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</head>",
-    "".join(
-        f"<style>{read_web_asset(name)}</style>"
-        for name in (
-            "approved_layout.css",
-            "hub_shell.css",
-            "character_browser.css",
-            "dataset_layout.css",
-            "nai_browser.css",
-            "nai_compare.css",
-            "nai_history.css",
-            "prompt_review.css",
-            "first_run.css",
-        )
-    )
-    + "</head>",
-    1,
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</body>",
-    f"<script>{read_web_asset('first_run.js')}</script>"
-    f"<script>{read_web_asset('approved_layout.js')}</script>"
-    f"<script>{read_web_asset('character_browser.js')}</script></body>",
-    1,
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</head>", f"<style>{read_web_asset('novelai_characters.css')}</style></head>", 1
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</body>", f"<script>{read_web_asset('novelai_characters.js')}</script></body>", 1
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</head>", f"<style>{read_web_asset('novelai_account.css')}</style></head>", 1
-)
-INDEX_HTML = INDEX_HTML.replace(
-    "</body>",
-    read_web_asset("novelai_account.html")
-    + f"<script>{read_web_asset('novelai_account.js')}</script></body>",
-    1,
-)
 _COLUMN_MODULES = ("columns_creation", "columns_library", "columns_workflow", "columns_pages")
-INDEX_HTML = INDEX_HTML.replace(
-    "</head>",
-    f'<style id="sodaColumnsStyle">{read_web_asset("columns.css")}</style>'
-    + "".join(f"<style>{read_web_asset(name + '.css')}</style>" for name in _COLUMN_MODULES)
-    + f'<style id="sodaAtelierStyle">{read_web_asset("soda_atelier.css")}</style>'
-    + f'<style id="sodaMotionStyle">{read_web_asset("soda_motion.css")}</style>'
-    + "</head>",
-    1,
-).replace(
-    "</body>",
-    "".join(
-        f"<script>{read_web_asset(name + '.js')}</script>" for name in ("columns", *_COLUMN_MODULES)
+
+
+def _styles(*names: str) -> str:
+    return "".join(f"<style>{read_web_asset(name + '.css')}</style>" for name in names)
+
+
+def _scripts(*names: str) -> str:
+    return "".join(f"<script>{read_web_asset(name + '.js')}</script>" for name in names)
+
+
+def _page_styles() -> str:
+    # Later styles override earlier components. Keep the cascade in one place.
+    return "".join(
+        (
+            CREATIVE_STYLES,
+            GALLERY_STYLES,
+            WORKSPACE_STYLES,
+            LORA_STYLES,
+            COMFY_STYLES,
+            SEARCH_STYLES,
+            REMOTE_STYLES,
+            SOURCE_CENTER_STYLES,
+            _styles("studio", "theme", "library", "workbench", "workbench_extra"),
+            f"<style>{read_web_asset('creation_canvas.css')}{read_web_asset('draw_panel.css')}</style>",
+            _styles(
+                "prompt_editor",
+                "online_gallery_viewer",
+                "approved_layout",
+                "hub_shell",
+                "character_browser",
+                "dataset_layout",
+                "nai_browser",
+                "nai_compare",
+                "nai_history",
+                "prompt_review",
+                "first_run",
+                "novelai_characters",
+                "novelai_account",
+            ),
+            f'<style id="sodaColumnsStyle">{read_web_asset("columns.css")}</style>',
+            _styles(*_COLUMN_MODULES),
+            f'<style id="sodaAtelierStyle">{read_web_asset("soda_atelier.css")}</style>',
+            f'<style id="sodaMotionStyle">{read_web_asset("soda_motion.css")}</style>',
+        )
     )
-    + f"<script>{read_web_asset('activity_dock.js')}</script>"
-    + "</body>",
-    1,
-)
-# Legacy action buttons and template strings also receive explicit semantics.
-INDEX_HTML = re.sub(r"<button\b(?![^>]*\btype\s*=)", '<button type="button"', INDEX_HTML)
+
+
+def _page_modules() -> str:
+    # Controls must exist before their scripts run. Columns then move the mounted controls.
+    return "".join(
+        (
+            OPTIONAL_MODELS_STYLES,
+            OPTIONAL_MODELS_HTML,
+            CREATIVE_SCRIPT,
+            GALLERY_SCRIPT,
+            SEARCH_SCRIPT,
+            WORKSPACE_SCRIPT,
+            LORA_SCRIPT,
+            COMFY_SCRIPT,
+            REMOTE_SCRIPT,
+            SOURCE_CENTER_SCRIPT,
+            OPTIONAL_MODELS_SCRIPT,
+            _scripts("studio", "nai_compare", "nai_history", "nai_browser", "library"),
+            read_web_asset("workbench.html"),
+            _scripts(
+                "workbench",
+                "gallery_workbench",
+                "online_gallery",
+                "artist_gallery",
+                "artist_pipeline",
+                "prompt_review",
+                "agent_clients",
+                "agent",
+                "novelai",
+                "local_styles_settings",
+                "prompt_editor",
+            ),
+            read_web_asset("creation_canvas.html"),
+            _scripts(
+                "novelai_presets",
+                "creation_canvas",
+                "draw_panel",
+                "online_gallery_viewer",
+                "first_run",
+                "approved_layout",
+                "character_browser",
+                "novelai_characters",
+            ),
+            read_web_asset("novelai_account.html"),
+            _scripts("novelai_account", "columns", *_COLUMN_MODULES),
+            f'<script data-version="{html.escape(__version__)}">'
+            + read_web_asset("activity_dock.js")
+            + "</script>",
+        )
+    )
+
+
+def _assemble_index() -> str:
+    parts = {
+        "THEME": _scripts("theme"),
+        "BASE_STYLES": read_web_asset("base.css"),
+        "PAGE_STYLES": _page_styles(),
+        "NAVIGATION": read_web_asset("studio_nav.html"),
+        "LANDSCAPE": read_web_asset("home_landscape.html"),
+        "STUDIO_PAGES": read_web_asset("studio_home.html") + "\n" + read_web_asset("studio.html"),
+        "PAGES": f"{CREATIVE_HTML}{GALLERY_HTML}{SEARCH_HTML}{WORKSPACE_HTML}{LORA_HTML}{COMFY_HTML}{REMOTE_HTML}",
+        "SOURCE_CENTER": SOURCE_CENTER_HTML,
+        "I18N_SCRIPT": "\n".join(
+            read_web_asset(name) for name in ("workbench_i18n.js", "studio_i18n.js", "i18n.js")
+        ),
+        "BASE_SCRIPT": read_web_asset("navigation.js") + "\n" + read_web_asset("base.js"),
+        "PAGE_MODULES": _page_modules(),
+    }
+    # Runtime placeholders for device name, mode and example paths survive this pass.
+    slots = r"__PROMPT_HUB_(" + "|".join(parts) + r")__"
+    page = re.sub(slots, lambda match: parts[match[1]], read_web_asset("index.html"))
+    # Legacy action buttons and template strings also receive explicit semantics.
+    return re.sub(r"<button\b(?![^>]*\btype\s*=)", '<button type="button"', page)
+
+
+INDEX_HTML = _assemble_index()
 
 
 def render_index_html(device_name: str, *, usage_mode: str | None = None) -> str:

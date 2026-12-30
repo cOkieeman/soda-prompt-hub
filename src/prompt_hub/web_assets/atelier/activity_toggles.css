@@ -1,0 +1,301 @@
+/* Settings Page Clean Card Separation */
+#studioSettingsPage.hub-cols .studio-settings-layout > section,
+#studioSettingsPage.hub-cols .studio-settings-layout > form,
+#studioSettingsPage.hub-cols #studioConnectionList {
+  padding: 16px 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+}
+
+/* Global Bottom-Right Activity Progress Dock & Mini Task Drawer */
+@keyframes sodaActivitySpin {
+  to { transform: rotate(360deg); }
+}
+@keyframes sodaActivityFlow {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}
+/* ==========================================================================
+   Unified Site-Wide Boolean & Selection Control System (3 Consistent Roles)
+   1. Batch Selection Checkboxes  -> Bespoke 15x15 crisp 4px checkbox
+   2. Standalone Feature Toggles  -> Sleek 30x16 sliding Toggle Switch
+   3. Grouped Filter/Option Chips -> Bordered 4px Toggle Button w/ status dot
+   ========================================================================== */
+
+/* --- Role 3 (Base): Batch Selection Checkbox (cards, lists, bulk actions) --- */
+input[type="checkbox"] {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 15px !important;
+  height: 15px !important;
+  min-width: 15px !important;
+  min-height: 15px !important;
+  flex: 0 0 15px;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 4px !important;
+  border: 1.5px solid var(--border-strong, rgba(232, 229, 217, 0.28)) !important;
+  background-color: var(--bg-field, #141612) !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  background-size: 10px 10px !important;
+  display: inline-grid !important;
+  place-items: center !important;
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 90ms ease;
+}
+input[type="checkbox"]:hover:not(:disabled) {
+  border-color: var(--acid, #d7e455) !important;
+  background-color: rgba(215, 228, 85, 0.08) !important;
+}
+input[type="checkbox"]:active:not(:disabled) {
+  transform: scale(0.92);
+}
+input[type="checkbox"]:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 2px rgba(215, 228, 85, 0.35) !important;
+}
+input[type="checkbox"]:checked {
+  border-color: var(--acid, #d7e455) !important;
+  background-color: var(--acid, #d7e455) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23141612' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.2 6.2 4.8 8.8 9.8 3.2'/%3E%3C/svg%3E") !important;
+}
+input[type="checkbox"]:indeterminate {
+  border-color: var(--acid, #d7e455) !important;
+  background-color: var(--acid, #d7e455) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23141612' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M2.5 6h7'/%3E%3C/svg%3E") !important;
+}
+input[type="checkbox"]:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+[data-theme="light"] input[type="checkbox"] {
+  border-color: rgba(28, 30, 24, 0.34) !important;
+  background-color: #fbfaf5 !important;
+}
+[data-theme="light"] input[type="checkbox"]:checked {
+  border-color: #1c1e18 !important;
+  background-color: #1c1e18 !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23f3f0e6' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.2 6.2 4.8 8.8 9.8 3.2'/%3E%3C/svg%3E") !important;
+}
+
+/* --- Role 2: Standalone Feature Toggles -> Sleek 30x16 Toggle Switch --- */
+.gallery-check,
+.studio-lock,
+.tagger-include-unscored,
+.studio-wildcard-v2-toggle,
+.scene-check,
+.comfy-check,
+.remote-check,
+.nai-show-secret {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  cursor: pointer;
+  user-select: none;
+  color: var(--text-secondary) !important;
+  font-size: 0.8125rem !important;
+  line-height: 1.35 !important;
+}
+.gallery-check:hover,
+.studio-lock:hover,
+.tagger-include-unscored:hover,
+.scene-check:hover,
+.comfy-check:hover,
+.remote-check:hover {
+  color: var(--text-primary) !important;
+}
+.gallery-check:has(> input[type="checkbox"]:checked),
+.studio-lock:has(> input[type="checkbox"]:checked),
+.tagger-include-unscored:has(> input[type="checkbox"]:checked) {
+  color: var(--text-primary) !important;
+}
+
+.gallery-check input[type="checkbox"],
+.studio-lock input[type="checkbox"],
+.tagger-include-unscored input[type="checkbox"],
+.studio-wildcard-v2-toggle input[type="checkbox"],
+input[type="checkbox"][data-v2-setting="enabled"],
+.scene-check input[type="checkbox"],
+.workflow-cost input[type="checkbox"],
+.oc-seed-toggle input[type="checkbox"],
+.comfy-check input[type="checkbox"],
+.remote-check input[type="checkbox"],
+.nai-show-secret input[type="checkbox"],
+.dataset-caption-rules input[type="checkbox"],
+input[type="checkbox"][data-endpoint-model-vision],
+#pairingEnabled {
+  position: relative !important;
+  width: 30px !important;
+  height: 16px !important;
+  min-width: 30px !important;
+  min-height: 16px !important;
+  flex: 0 0 30px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--border-strong, rgba(232, 229, 217, 0.24)) !important;
+  background-color: var(--bg-field, #141612) !important;
+  background-image: none !important;
+  display: inline-block !important;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease !important;
+}
+.gallery-check input[type="checkbox"]::after,
+.studio-lock input[type="checkbox"]::after,
+.tagger-include-unscored input[type="checkbox"]::after,
+.studio-wildcard-v2-toggle input[type="checkbox"]::after,
+input[type="checkbox"][data-v2-setting="enabled"]::after,
+.scene-check input[type="checkbox"]::after,
+.workflow-cost input[type="checkbox"]::after,
+.oc-seed-toggle input[type="checkbox"]::after,
+.comfy-check input[type="checkbox"]::after,
+.remote-check input[type="checkbox"]::after,
+.nai-show-secret input[type="checkbox"]::after,
+.dataset-caption-rules input[type="checkbox"]::after,
+input[type="checkbox"][data-endpoint-model-vision]::after,
+#pairingEnabled::after {
+  content: "" !important;
+  position: absolute !important;
+  top: 2px !important;
+  left: 2px !important;
+  width: 10px !important;
+  height: 10px !important;
+  border-radius: 999px !important;
+  background: #84877c !important;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease !important;
+}
+.gallery-check input[type="checkbox"]:checked,
+.studio-lock input[type="checkbox"]:checked,
+.tagger-include-unscored input[type="checkbox"]:checked,
+.studio-wildcard-v2-toggle input[type="checkbox"]:checked,
+input[type="checkbox"][data-v2-setting="enabled"]:checked,
+.scene-check input[type="checkbox"]:checked,
+.workflow-cost input[type="checkbox"]:checked,
+.oc-seed-toggle input[type="checkbox"]:checked,
+.comfy-check input[type="checkbox"]:checked,
+.remote-check input[type="checkbox"]:checked,
+.nai-show-secret input[type="checkbox"]:checked,
+.dataset-caption-rules input[type="checkbox"]:checked,
+input[type="checkbox"][data-endpoint-model-vision]:checked,
+#pairingEnabled:checked {
+  border-color: var(--acid, #d7e455) !important;
+  background-color: rgba(215, 228, 85, 0.86) !important;
+  background-image: none !important;
+}
+.gallery-check input[type="checkbox"]:checked::after,
+.studio-lock input[type="checkbox"]:checked::after,
+.tagger-include-unscored input[type="checkbox"]:checked::after,
+.studio-wildcard-v2-toggle input[type="checkbox"]:checked::after,
+input[type="checkbox"][data-v2-setting="enabled"]:checked::after,
+.scene-check input[type="checkbox"]:checked::after,
+.workflow-cost input[type="checkbox"]:checked::after,
+.oc-seed-toggle input[type="checkbox"]:checked::after,
+.comfy-check input[type="checkbox"]:checked::after,
+.remote-check input[type="checkbox"]:checked::after,
+.nai-show-secret input[type="checkbox"]:checked::after,
+.dataset-caption-rules input[type="checkbox"]:checked::after,
+input[type="checkbox"][data-endpoint-model-vision]:checked::after,
+#pairingEnabled:checked::after {
+  transform: translateX(14px) !important;
+  background: #141612 !important;
+}
+.gallery-check input[type="checkbox"]:active:not(:disabled),
+.studio-lock input[type="checkbox"]:active:not(:disabled),
+.tagger-include-unscored input[type="checkbox"]:active:not(:disabled) {
+  transform: none !important;
+}
+[data-theme="light"] .gallery-check input[type="checkbox"],
+[data-theme="light"] .studio-lock input[type="checkbox"],
+[data-theme="light"] .tagger-include-unscored input[type="checkbox"],
+[data-theme="light"] .studio-wildcard-v2-toggle input[type="checkbox"],
+[data-theme="light"] input[type="checkbox"][data-v2-setting="enabled"],
+[data-theme="light"] .scene-check input[type="checkbox"],
+[data-theme="light"] .workflow-cost input[type="checkbox"],
+[data-theme="light"] .oc-seed-toggle input[type="checkbox"],
+[data-theme="light"] .comfy-check input[type="checkbox"],
+[data-theme="light"] .remote-check input[type="checkbox"],
+[data-theme="light"] .nai-show-secret input[type="checkbox"],
+[data-theme="light"] .dataset-caption-rules input[type="checkbox"],
+[data-theme="light"] input[type="checkbox"][data-endpoint-model-vision],
+[data-theme="light"] #pairingEnabled {
+  border-color: rgba(28, 30, 24, 0.28) !important;
+  background-color: #e4e0d3 !important;
+  background-image: none !important;
+}
+[data-theme="light"] .gallery-check input[type="checkbox"]::after,
+[data-theme="light"] .studio-lock input[type="checkbox"]::after,
+[data-theme="light"] .tagger-include-unscored input[type="checkbox"]::after,
+[data-theme="light"] .studio-wildcard-v2-toggle input[type="checkbox"]::after,
+[data-theme="light"] input[type="checkbox"][data-v2-setting="enabled"]::after,
+[data-theme="light"] .scene-check input[type="checkbox"]::after,
+[data-theme="light"] .workflow-cost input[type="checkbox"]::after,
+[data-theme="light"] .oc-seed-toggle input[type="checkbox"]::after,
+[data-theme="light"] .comfy-check input[type="checkbox"]::after,
+[data-theme="light"] .remote-check input[type="checkbox"]::after,
+[data-theme="light"] .nai-show-secret input[type="checkbox"]::after,
+[data-theme="light"] .dataset-caption-rules input[type="checkbox"]::after,
+[data-theme="light"] input[type="checkbox"][data-endpoint-model-vision]::after,
+[data-theme="light"] #pairingEnabled::after {
+  background: #6d7066 !important;
+}
+[data-theme="light"] .gallery-check input[type="checkbox"]:checked,
+[data-theme="light"] .studio-lock input[type="checkbox"]:checked,
+[data-theme="light"] .tagger-include-unscored input[type="checkbox"]:checked,
+[data-theme="light"] .studio-wildcard-v2-toggle input[type="checkbox"]:checked,
+[data-theme="light"] input[type="checkbox"][data-v2-setting="enabled"]:checked,
+[data-theme="light"] .scene-check input[type="checkbox"]:checked,
+[data-theme="light"] .workflow-cost input[type="checkbox"]:checked,
+[data-theme="light"] .oc-seed-toggle input[type="checkbox"]:checked,
+[data-theme="light"] .comfy-check input[type="checkbox"]:checked,
+[data-theme="light"] .remote-check input[type="checkbox"]:checked,
+[data-theme="light"] .nai-show-secret input[type="checkbox"]:checked,
+[data-theme="light"] .dataset-caption-rules input[type="checkbox"]:checked,
+[data-theme="light"] input[type="checkbox"][data-endpoint-model-vision]:checked,
+[data-theme="light"] #pairingEnabled:checked {
+  border-color: #1c1e18 !important;
+  background-color: #1c1e18 !important;
+  background-image: none !important;
+}
+[data-theme="light"] .gallery-check input[type="checkbox"]:checked::after,
+[data-theme="light"] .studio-lock input[type="checkbox"]:checked::after,
+[data-theme="light"] .tagger-include-unscored input[type="checkbox"]:checked::after,
+[data-theme="light"] .studio-wildcard-v2-toggle input[type="checkbox"]:checked::after,
+[data-theme="light"] input[type="checkbox"][data-v2-setting="enabled"]:checked::after,
+[data-theme="light"] .scene-check input[type="checkbox"]:checked::after,
+[data-theme="light"] .workflow-cost input[type="checkbox"]:checked::after,
+[data-theme="light"] .oc-seed-toggle input[type="checkbox"]:checked::after,
+[data-theme="light"] .comfy-check input[type="checkbox"]:checked::after,
+[data-theme="light"] .remote-check input[type="checkbox"]:checked::after,
+[data-theme="light"] .nai-show-secret input[type="checkbox"]:checked::after,
+[data-theme="light"] .dataset-caption-rules input[type="checkbox"]:checked::after,
+[data-theme="light"] input[type="checkbox"][data-endpoint-model-vision]:checked::after,
+[data-theme="light"] #pairingEnabled:checked::after {
+  background: #f3f0e6 !important;
+}
+
+/* Keep #creationComfyFields .studio-lock as a clean compact toggle button without ghost switch gap */
+#workbenchCreation #creationComfyFields .studio-lock {
+  position: relative;
+  gap: 0 !important;
+  justify-content: center;
+  padding: 4px 10px !important;
+  min-height: 28px !important;
+  border-radius: 4px !important;
+  border: 1px solid var(--border-subtle) !important;
+  background: var(--bg-surface) !important;
+  font-size: 0.78rem !important;
+}
+#workbenchCreation #creationComfyFields .studio-lock input[type="checkbox"] {
+  position: absolute !important;
+  opacity: 0 !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  pointer-events: none !important;
+}
+#workbenchCreation #creationComfyFields .studio-lock:has(input:checked) {
+  border-color: rgba(215, 228, 85, 0.58) !important;
+  background: rgba(215, 228, 85, 0.14) !important;
+  color: var(--acid) !important;
+}

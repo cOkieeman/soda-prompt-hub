@@ -1,0 +1,87 @@
+
+<section class="lora-page" id="loraPage" hidden>
+  <header class="lora-titlebar">
+    <h1>模型与 LoRA</h1>
+    <div class="lora-hub-tabs" id="loraHubTabs" role="tablist" aria-label="模型与 LoRA 分区">
+      <button type="button" role="tab" data-lora-hub-tab="loras" aria-selected="true">本地 LoRA 库</button>
+      <button type="button" role="tab" data-lora-hub-tab="models" aria-selected="false">本地底模</button>
+      <button type="button" role="tab" data-lora-hub-tab="projects" aria-selected="false">LoRA 训练项目</button>
+    </div>
+    <details id="loraProjectHelp" hidden>
+      <summary>说明</summary>
+      <p>整理 LoRA 目标特征与训练集素材，导出独立数据包（不修改原图与原始标注）。</p>
+    </details>
+  </header>
+  <section id="loraHubCatalogHost" class="lora-hub-catalog-host"></section>
+  <section class="lora-desk" hidden>
+    <aside class="lora-sidebar">
+      <details id="loraCreatePanel">
+      <summary>新建 LoRA 项目</summary>
+      <form class="lora-form" id="loraCreateForm">
+        <label>项目名<input id="loraCreateName" maxlength="160" placeholder="例如：林翩翩角色 LoRA"></label>
+        <label>训练类型<select id="loraCreateType"><option value="character">角色</option><option value="outfit">服装</option><option value="character_outfit">角色和固定服装</option><option value="style">画风</option></select></label>
+        <label>触发词<input id="loraCreateTrigger" required pattern="[a-z][a-z0-9_]{2,63}" placeholder="例如：linpianpian"></label>
+        <label>关联角色（可选）<select id="loraCreateOc"><option value="">不关联角色</option></select></label>
+        <fieldset class="lora-fieldset"><span>导出格式</span><div class="lora-checks"><label><input type="checkbox" name="loraFamily" value="anima" checked> Anima · 英文标签</label><label><input type="checkbox" name="loraFamily" value="krea2" checked> Krea 2 · 英文自然语言</label></div><p class="lora-format-help">多选时会分别生成对应格式的独立数据集。</p></fieldset>
+        <button class="lora-primary" type="submit">创建项目 →</button>
+      </form>
+      </details>
+      <div class="lora-project-list" id="loraProjectList"></div>
+    </aside>
+    <main class="lora-main">
+      <div class="lora-empty" id="loraEmpty"><div><strong>尚未选择 LoRA 项目</strong><p>新建或从左侧选择一个项目后，即可选图、审核并导出训练集。</p></div></div>
+      <div id="loraProjectDetail" hidden>
+        <div class="lora-project-head"><div><span class="section-label" id="loraProjectType"></span><h2 id="loraProjectTitle" data-i18n-ignore></h2><details><summary>项目目录</summary><p id="loraProjectPath" data-i18n-ignore></p></details></div><button class="lora-secondary" id="loraSaveProject">保存设置</button></div>
+        <div class="lora-stats" id="loraStats"></div>
+        <section class="lora-preparation" aria-label="导出就绪度">
+          <strong>导出就绪度</strong>
+          <div id="loraCaptionProgress" aria-live="polite"></div>
+          <button type="button" id="loraNextStep" class="lora-secondary" disabled>检查中…</button>
+        </section>
+        <nav class="lora-journey" id="loraJourney" aria-label="LoRA 数据集五步流程">
+          <button type="button" data-lora-step="1" aria-current="step"><span>01</span><strong>目标定义</strong></button>
+          <button type="button" data-lora-step="2"><span>02</span><strong>选择图片</strong></button>
+          <button type="button" data-lora-step="3"><span>03</span><strong>审核图片</strong></button>
+          <button type="button" data-lora-step="4"><span>04</span><strong>缺口检查</strong></button>
+          <button type="button" data-lora-step="5"><span>05</span><strong>打包导出</strong></button>
+        </nav>
+        <section class="lora-panel lora-step-panel" data-lora-panel="1">
+          <div class="lora-panel-head"><h3>1. 目标定义</h3><span class="section-label">可先只填触发词</span></div>
+          <div class="lora-form">
+            <label>触发词<input id="loraEditTrigger"></label>
+            <fieldset class="lora-fieldset"><span>导出格式</span><div class="lora-checks"><label><input type="checkbox" name="loraEditFamily" value="anima"> Anima · 英文标签</label><label><input type="checkbox" name="loraEditFamily" value="krea2"> Krea 2 · 英文自然语言</label></div><p class="lora-format-help">Anima 适用标签格式；Krea 2 适用英文自然语言。</p></fieldset>
+            <label>固定特征<textarea id="loraFixed" placeholder="每行一项，例如发色、瞳色、标志性配饰"></textarea></label>
+            <label>可控特征<textarea id="loraControllable" placeholder="每行一项，例如不同服装、可摘戴饰品"></textarea></label>
+            <label>可变内容<textarea id="loraVariable" placeholder="每行一项，例如构图、光影、表情、背景"></textarea></label>
+            <label>排除特征<textarea id="loraForbidden" placeholder="每行一项，不希望学入的水印、文字或杂物"></textarea></label>
+            <label>备注<textarea id="loraDatasetNotes"></textarea></label>
+            <label>训练尺寸<select id="loraResolution"><option>512</option><option>768</option><option selected>1024</option><option>1280</option><option>1536</option></select></label>
+            <label>训练目标设备<input id="loraTrainingNode" value="本机 GPU"></label>
+            <label>测试计划<textarea id="loraTestPlan" placeholder="例如：仅触发词对照、换装测试、不同景别与底模测试"></textarea></label>
+          </div>
+        </section>
+        <section class="lora-panel lora-step-panel" data-lora-panel="2" hidden>
+          <div class="lora-panel-head"><h3>2. 选择图片</h3><span class="section-label">只读引用，不改原图</span></div>
+          <div class="lora-workspace-picker"><select id="loraWorkspaceSelect"><option value="">选择数据集工作区</option></select><button class="lora-secondary" id="loraLoadWorkspace">加载图片</button></div>
+          <div id="loraWorkspaceAssets"></div>
+        </section>
+        <section class="lora-panel lora-step-panel" data-lora-panel="3" hidden>
+          <div class="lora-panel-head"><h3>3. 审核图片</h3><span class="section-label">逐张标记保留或排除</span></div>
+          <nav class="lora-pagination" id="loraPagination" aria-label="LoRA 图片分页" hidden><button id="loraPreviousPage" type="button">上一页</button><span id="loraPageStatus">第 1 / 1 页</span><button id="loraNextPage" type="button">下一页</button></nav>
+          <div class="lora-asset-grid" id="loraAssetGrid"></div>
+        </section>
+        <section class="lora-panel lora-step-panel" data-lora-panel="4" hidden>
+          <div class="lora-panel-head"><div><h3>4. 缺口检查</h3><span class="section-label">角度、动作、表情、服装与背景分布</span></div><div class="lora-coverage-actions"><button class="lora-secondary" id="loraCoveragePreview">扫描分布</button><button class="lora-primary" id="loraCoverageApply" disabled>应用检测结果</button></div></div>
+          <p class="lora-coverage-result" id="loraCoverageResult">按文件名、标注与尺寸统计画面覆盖情况。</p>
+          <div id="loraWarnings"></div><div class="lora-matrix" id="loraMatrix"></div>
+        </section>
+        <section class="lora-panel lora-step-panel" data-lora-panel="5" hidden>
+          <div class="lora-panel-head"><h3>5. 打包导出</h3><button class="lora-primary" id="loraFreezeProject">打包导出</button></div>
+          <p class="archive-notice">导出已保留的图片与配对标注副本，不会覆盖旧版本。</p>
+          <div class="lora-delivery-readiness" id="loraDeliveryReadiness"><p class="archive-notice">正在检查标注完整度…</p></div>
+          <div id="loraExports"></div>
+        </section>
+      </div>
+    </main>
+  </section>
+</section>

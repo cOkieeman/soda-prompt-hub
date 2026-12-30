@@ -1,0 +1,223 @@
+/* Settings, Data Management, Devices, About */
+#managementPage.hub-cols .source-scope {
+  display: grid !important;
+  gap: 3px !important;
+  margin: 0 0 14px !important;
+  padding: 0 !important;
+}
+#managementPage .source-scope button {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px !important;
+  border: 1px solid transparent !important;
+  border-radius: var(--radius-sm) !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  font-size: 0.875rem !important;
+  text-align: left;
+  white-space: nowrap;
+}
+#managementPage .source-scope button:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary) !important;
+}
+#managementPage .source-scope button[aria-pressed="true"] {
+  background: var(--bg-selected) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-default) !important;
+  box-shadow: inset 2.5px 0 var(--accent-citrus) !important;
+}
+#managementPage .source-scope button b {
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-inline-start: auto;
+}
+#managementPage .sync-button {
+  background: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-default) !important;
+  border-radius: var(--radius-sm);
+  min-height: 36px;
+  font-weight: 550;
+  font-size: 0.875rem;
+}
+#managementPage .sync-button:hover:not(:disabled) {
+  background: var(--bg-hover) !important;
+  border-color: var(--border-strong) !important;
+}
+#managementPage #importButton {
+  background: var(--accent-primary) !important;
+  color: #fff8eb !important;
+  border-color: var(--accent-primary) !important;
+}
+#managementPage #importButton:hover:not(:disabled) {
+  background: var(--accent-primary-hover) !important;
+}
+#managementPage .management-sources {
+  padding: 18px 20px !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel) !important;
+}
+#managementPage.hub-cols .source-sync-list {
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)) !important;
+  gap: 14px !important;
+  border-top: 0 !important;
+  margin-top: 14px !important;
+}
+#managementPage .source-sync-row {
+  display: flex !important;
+  flex-direction: column !important;
+  flex-wrap: nowrap !important;
+  align-items: stretch !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  padding: 14px 16px !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: var(--radius-sm) !important;
+}
+#managementPage .source-sync-row > div,
+#managementPage .source-sync-row .source-row-details {
+  flex: 0 0 auto !important;
+  flex-basis: auto !important;
+  width: 100%;
+}
+#managementPage .source-sync-row:hover {
+  border-color: var(--border-default) !important;
+}
+#managementPage .source-sync-row > div strong {
+  font-size: 0.95rem !important;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+#managementPage .source-sync-row > div small {
+  font-size: 0.8125rem !important;
+  color: var(--text-secondary);
+  margin-top: 4px !important;
+}
+#managementPage .source-sync-row .source-sync-status {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px !important;
+}
+#managementPage .source-sync-row .source-sync-fetch {
+  min-height: 30px !important;
+  padding: 4px 10px !important;
+  font-size: 0.8125rem !important;
+  border-radius: var(--radius-xs) !important;
+  background: var(--bg-field) !important;
+  border: 1px solid var(--border-default) !important;
+  color: var(--text-primary) !important;
+}
+#managementPage .source-sync-row .source-sync-fetch:hover:not(:disabled) {
+  background: var(--bg-hover) !important;
+  border-color: var(--border-strong) !important;
+}
+#managementPage .source-sync-row .source-sync-state {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 2px 9px !important;
+  border-radius: var(--radius-xs) !important;
+  font-size: 0.78rem !important;
+  font-weight: 550 !important;
+  border: 1px solid var(--border-subtle) !important;
+  background: var(--bg-field) !important;
+  color: var(--text-secondary) !important;
+}
+#managementPage .source-sync-row .source-sync-state.local,
+#managementPage .source-sync-row .source-sync-state.ready {
+  background: var(--accent-citrus-soft) !important;
+  border-color: var(--accent-citrus-border) !important;
+  color: var(--text-primary) !important;
+}
+#managementPage .source-sync-row .source-sync-state.dirty,
+#managementPage .source-sync-row .source-sync-state.failed,
+#managementPage .source-sync-row .source-sync-state.missing {
+  background: var(--accent-soft) !important;
+  border-color: var(--accent-border) !important;
+  color: var(--text-primary) !important;
+}
+#managementPage .source-sync-row .source-sync-status a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 9px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.8125rem;
+  text-decoration: none;
+  color: var(--text-secondary);
+}
+#managementPage .source-sync-row .source-sync-status a:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+#managementPage .source-sync-row .source-row-details {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 8px;
+  margin-top: 2px;
+  font-size: 0.8125rem;
+}
+#managementPage .stats-panel {
+  background: transparent !important;
+  color: var(--text-primary) !important;
+  border: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+}
+#managementPage.hub-cols .stats-grid {
+  gap: 8px !important;
+}
+#managementPage .stat {
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: var(--radius-sm);
+  padding: 12px !important;
+}
+#managementPage .stat strong {
+  color: var(--text-primary) !important;
+  font-size: 1.25rem !important;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#managementPage .stat span,
+#managementPage .personal-summary {
+  color: var(--text-secondary) !important;
+  font-size: 0.8125rem !important;
+}
+#managementPage .personal-summary {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+#managementPage .personal-summary strong { color: var(--text-primary) !important; }
+#managementPage.hub-cols .source-ledger-row {
+  grid-template-columns: minmax(120px, 1fr) repeat(2, minmax(84px, auto)) auto;
+}
+#managementPage.hub-cols .source-ledger-row strong {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+#homePage.hub-cols .home-lead {
+  padding: 24px 28px !important;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  box-shadow: none;
+}
+#homePage .home-example {
+  padding: 8px 4px;
+  text-align: left;
+  color: var(--accent-primary);
+}

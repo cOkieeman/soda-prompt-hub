@@ -1,7 +1,6 @@
 import io
 import json
 import re
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -13,6 +12,7 @@ from prompt_hub import studio_reverse as rev
 from prompt_hub.api import create_app
 from prompt_hub.model_connections import ModelConnectionStore
 from prompt_hub.web import INDEX_HTML
+from prompt_hub.web_resources import read_web_asset
 
 
 def test_reverse_api(settings, monkeypatch):
@@ -132,11 +132,7 @@ def test_canvas_browser():  # noqa: PLR0915 - one continuous interaction
             '<div id="workbenchGenerationHost"><div class="workbench-canvas"></div></div>')"""
         )
         for script in ["novelai.js", "creation_canvas.js"]:
-            page.add_script_tag(
-                content=(Path(rev.__file__).parent / "web_assets" / script).read_text(
-                    encoding="utf8"
-                )
-            )
+            page.add_script_tag(content=read_web_asset(script))
         page.evaluate("""() => {
           window.dispatchEvent(new Event("soda-studio-images"));
           creationReverse.open=true;

@@ -1,10 +1,9 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
+const read = require("./web-assets.cjs");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const source = fs.readFileSync(path.join(__dirname, "../src/prompt_hub/web_assets/creation_canvas.js"), "utf8");
+const source = read("creation_canvas.js");
 function functions(from, until, globals) {
   const start = source.indexOf(from);
   const end = source.indexOf(until, start);

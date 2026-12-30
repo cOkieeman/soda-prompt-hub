@@ -35,6 +35,8 @@ Soda Prompt Hub 使用 `主版本.次版本.修订版本`：
 
 ## 桌面发行包
 
+[Windows 1.4.1](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.1) 提供 Desktop、独立 Worker、增量补丁和源码。1.4.0 用户见[更新指南](WINDOWS_UPDATES.md)。
+
 [1.4.0 发行页](https://github.com/cOkieeman/soda-prompt-hub/releases/tag/v1.4.0)提供 Windows Desktop、Windows Compute Worker、Apple Silicon Mac DMG、Linux x86_64 实验性源码包和全平台源码 ZIP。文件名、平台要求和个人资料路径见[安装说明](COMMERCIAL_RELEASE.md)。
 
 Windows Desktop 自带本机 Worker。使用另一台 Windows 电脑计算时才需单独安装 Compute Worker。下方的纯脚本便携包用于维护。
@@ -52,6 +54,10 @@ uv run python scripts/build_windows_worker_release.py
 ZIP 内文件时间和权限使用固定值；同一提交、同一工具链重复构建应得到相同 SHA-256，便于核对发布包。
 
 发布前必须解压并重新计算清单中每个文件的 SHA-256，还要扫描绝对个人路径、token 和真实配置。
+
+## Windows 增量更新
+
+1.4.0 修订 2 及以上可在启动器检查更新。原版和 Fix1 可使用同一发行页上的小型升级程序。构建、签名、发布附件和验证流程见 [Windows 程序更新](WINDOWS_UPDATES.md)。
 
 ## Mac 更新策略
 
@@ -77,6 +83,12 @@ ZIP 内文件时间和权限使用固定值；同一提交、同一工具链重�
 ## Git 标签与 Release
 
 版本使用 `v<版本>` 标签。已经发布的标签和附件保留原样，后续修复另发新版本。
+
+### 2026-12-30 · 1.4.1
+
+- Windows 桌面端和独立 Worker 均为 1.4.1 修订 1。计算协议仍为 soda-compute-bridge-v2。
+- 1.4.0 桌面版通过修订 7、独立 Worker 通过修订 6 升级。新装和升级后的程序清单一致。
+- 此次发布面向 Windows x64。macOS 与 Linux 的下载仍在 1.4.0 发行页。
 
 ### 2026-12-27 · 1.4.0
 

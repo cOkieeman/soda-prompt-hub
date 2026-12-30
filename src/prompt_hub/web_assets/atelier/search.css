@@ -1,0 +1,122 @@
+/* Smart Search cards — clean spacious grid, zero cluttered extra button */
+#discoveryPage[data-columns] .discovery-grid {
+  grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)) !important;
+  gap: 14px !important;
+}
+#discoveryPage .discovery-visual {
+  display: block;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-subtle);
+}
+#discoveryPage .discovery-visual img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+#discoveryPage .discovery-card-body {
+  padding: 12px 14px !important;
+  display: grid;
+  gap: 6px;
+}
+#discoveryPage .discovery-card h3 {
+  margin: 0 !important;
+  font-size: 0.9375rem !important;
+  line-height: 1.4;
+}
+#discoveryPage .discovery-meta {
+  font-size: 0.8125rem !important;
+  color: var(--text-secondary) !important;
+}
+#discoveryPage .discovery-card-body p {
+  font-size: 0.8125rem !important;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+#discoveryPage[data-columns] .discovery-hero h1 {
+  font-size: 0.95rem !important;
+  font-weight: 600 !important;
+  margin: 0 0 10px !important;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+#archiveWorkspace aside .search-box { border: 0; background: transparent; padding: 0; margin-bottom: 10px; }
+#archiveWorkspace aside #query { width: 100%; padding-inline: 10px; font-size: 0.875rem; }
+@media (min-width: 1071px) {
+  body[data-app-view="prompts"] #archiveWorkspace #source { display: none !important; }
+}
+#archiveWorkspace aside #source {
+  min-height: 36px;
+  height: 36px;
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+body[data-app-view="prompts"] #archiveWorkspace aside #sourceQuickFilters {
+  gap: 3px;
+  padding-bottom: 10px;
+  margin: 6px 0 12px;
+}
+body[data-app-view="prompts"] #archiveWorkspace aside #sourceQuickFilters button {
+  min-height: 36px;
+  padding: 7px 10px;
+  font-size: 0.875rem !important;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+}
+body[data-app-view="prompts"] #archiveWorkspace aside #sourceQuickFilters button small {
+  font-size: 0.8125rem !important;
+}
+body[data-app-view="prompts"] #archiveWorkspace aside #sourceQuickFilters button:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary) !important;
+  text-decoration: none !important;
+}
+body[data-app-view="prompts"] #archiveWorkspace aside #sourceQuickFilters button[aria-pressed="true"] {
+  background: var(--bg-selected) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-default) !important;
+  box-shadow: inset 2.5px 0 var(--accent-citrus) !important;
+}
+#archiveWorkspace aside .advanced-filters {
+  border-block: 1px solid var(--border-subtle);
+  padding: 8px 0;
+  margin: 8px 0 12px;
+}
+#archiveWorkspace aside .advanced-filters summary {
+  font-size: 0.875rem;
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+#archiveWorkspace aside #searchButton,
+#archiveWorkspace aside #onlyWithVisuals,
+#archiveWorkspace aside #favoritesOnly {
+  width: 100%;
+  min-height: 36px;
+  margin-top: 6px;
+  font-size: 0.875rem !important;
+}
+.library-toolbar button {
+  min-height: 34px;
+  padding: 5px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+}
+.library-toolbar button:hover { background: var(--bg-hover); }
+#discoveryPage .discovery-settings summary {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  cursor: pointer;
+}
+#discoveryPage[data-columns] .discovery-mode-button[aria-pressed="true"] {
+  box-shadow: inset 2.5px 0 var(--accent-citrus) !important;
+}

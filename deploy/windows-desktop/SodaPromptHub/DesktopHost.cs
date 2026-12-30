@@ -47,6 +47,7 @@ internal sealed class DesktopHost : IDisposable
     internal string LocalBridgeMount { get; }
     internal string LocalBridgeRoot { get; }
     internal string LogsRoot { get; }
+    internal string WorkerLogsRoot => worker.LogsRoot;
     internal event EventHandler? StatusChanged;
 
     internal async Task<Dictionary<string, object?>> GetStatusAsync()
@@ -316,6 +317,18 @@ internal sealed class DesktopHost : IDisposable
         }
         await StartLocalWorkspaceAsync();
         return await GetStatusAsync();
+    }
+
+    internal async Task<bool> StopForUpdateAsync()
+    {
+        if (starting || localStartGate.CurrentCount == 0) return false;
+        var health = await ReadHealthAsync();
+        if (health.IsPromptHub && !IsOwnedCoreRunning()) return false;
+        if (IsOwnedCoreRunning() && !await httpClient.GetFromJsonAsync<bool>("http://127.0.0.1:8777/api/system/update-idle"))
+            return false;
+        if (!await worker.StopForUpdateAsync()) return false;
+        await StopCoreAsync();
+        return !IsOwnedCoreRunning();
     }
 
     internal async Task<bool> StopOwnedServicesAsync()
@@ -697,7 +710,7 @@ internal sealed class DesktopHost : IDisposable
             }
             lock (gate)
             {
-                File.AppendAllText(path, eventArgs.Data + Environment.NewLine, Encoding.UTF8);
+                File.AppendAllText(path, $"[{DateTimeOffset.Now:O}] {eventArgs.Data}{Environment.NewLine}", Encoding.UTF8);
             }
         }
         process.OutputDataReceived += WriteLine;

@@ -38,9 +38,17 @@ from prompt_hub.windows_worker_support import WorkerConfig
 
 GALLERY_RUNTIME_FILES = (
     "gallery.py",
+    "gallery_files.py",
+    "gallery_records.py",
     "gallery_routes.py",
     "gallery_web.py",
     "generation_evidence.py",
+    "generation_graph.py",
+    "generation_schemas.py",
+    "generation_loras.py",
+    "web_assets/gallery.html",
+    "web_assets/atelier/gallery_detail.css",
+    "web_assets/atelier/gallery_generation.css",
     "scene_planning.py",
     "scene_routes.py",
     "web_assets/gallery.css",

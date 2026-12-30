@@ -12,6 +12,7 @@ def test_public_document_layers_exist_and_readme_routes_users() -> None:
         "WORKFLOWS.md",
         "MAC_GUIDE.md",
         "WINDOWS_WORKER.md",
+        "WINDOWS_UPDATES.md",
         "OPTIONAL_MODELS.md",
         "DESKTOP_PRODUCT_PLAN.md",
         "DESKTOP_UI_SPEC.md",
